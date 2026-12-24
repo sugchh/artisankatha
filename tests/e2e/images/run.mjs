@@ -9,9 +9,10 @@ import { setTimeout as sleep } from "node:timers/promises"
 
 // The image check (ADR 0162), as `npm run test:images` runs it on GitHub and on the Mac. It builds
 // the three images a release builds, starts the store from them behind Caddy as a Compose project of
-// its own (deploy/compose.images.yml), and runs the Caddy cases (caddy.spec.ts) against it. Then it
-// removes all it made but Docker's build cache: when it passes, when anything fails, and when it is
-// interrupted. It pushes nothing, and touches no other project's containers.
+// its own (deploy/compose.images.yml), and runs the Caddy cases (caddy.spec.ts) and Admin's
+// (images/admin.spec.ts) against it. Then it removes all it made but Docker's build cache: when it
+// passes, when anything fails, and when it is interrupted. It pushes nothing, and touches no other
+// project's containers.
 
 const ROOT = path.join(import.meta.dirname, "../../..")
 const PROJECT = "artisankatha-images"
@@ -290,7 +291,7 @@ async function check() {
   await needPort()
   await compose("show", "up", "--detach", "--wait")
 
-  say("Running the Caddy cases")
+  say("Running the cases")
   const cases = ["playwright", "test", "--config", "images/playwright.config.ts"]
   await run("show", "npx", ["--no-install", ...cases, "--output", path.join(FOLDER, "results")], {
     cwd: path.join(ROOT, "tests/e2e"),

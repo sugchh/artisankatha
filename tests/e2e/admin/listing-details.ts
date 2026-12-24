@@ -5,8 +5,8 @@ import type { AdminApi, Json } from "../admin-api"
 // What Admin's journeys through a piece's listing details share: a draft piece to work on, the
 // Listing details widget and its drawer, and whether the store serves the piece.
 
-// A 1x1 PNG: the photograph's pixels do not matter to the widget.
-const PIXEL_PNG = Buffer.from(
+// A 1x1 PNG: the photograph's pixels do not matter to the widget, nor to the About editor.
+export const PIXEL_PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
   "base64"
 )

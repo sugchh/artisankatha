@@ -8,6 +8,9 @@ set -eu
 cd "$(dirname "$0")"
 LHCI_CPU_SLOWDOWN=$(node calibrate.mjs)
 export LHCI_CPU_SLOWDOWN
+# The operator that stack.sh's backend makes, and that session.cjs signs in as to save About.
+export OPERATOR_EMAIL=lhci-operator@artisankatha.test
+export OPERATOR_PASSWORD=speed-run-password-not-for-production
 # --no-install: run the lockfile's Lighthouse CI, and stop if it is missing rather than fetch one.
 LHCI_THROTTLING=simulate npx --no-install lhci collect --config lighthouserc.cjs
 LHCI_THROTTLING=devtools npx --no-install lhci collect --config lighthouserc.cjs --additive

@@ -5,12 +5,14 @@ import { craftByHandle, slugify, type Craft } from "@artisankatha/shared"
 import { cacheLife } from "next/cache"
 import { z } from "zod"
 
-// The content files: content/crafts/*.md, one for each craft, and the information pages', about.md,
-// help.md and content/policies/*.md. Each is a block of `key: value` lines between two `---` lines
-// and the Markdown body after it. A list or an object is written as one line of JSON, and a blank
-// value means none. The files ship with a release and are changed in a pull request, so the readers
-// below keep each for hours under no tag: a release starts with an empty cache, and `next dev`
-// shows an edit after a restart. The business values their words name are in business-settings.ts.
+// The content files: content/crafts/*.md, one for each craft, the information pages', help.md and
+// content/policies/*.md, and about.md, the home's three statements of how the stall works. Each is
+// a block of `key: value` lines between two `---` lines and the Markdown body after it. A list or an
+// object is written as one line of JSON, and a blank value means none. The files ship with a release
+// and are changed in a pull request, so the readers below keep each for hours under no tag: a
+// release starts with an empty cache, and `next dev` shows an edit after a restart. The business
+// values their words name are in business-settings.ts. About's own words are the operator's
+// (lib/data/about.ts).
 
 /** A content file as it is written: its front matter's values as text, and its Markdown. */
 export type ContentFile = Readonly<{ fields: Readonly<Record<string, string>>; body: string }>
@@ -165,34 +167,10 @@ export async function readHelpContent(): Promise<HelpContentDTO> {
   return { ...HelpFields.parse(fields), questions: faqQuestions(body) }
 }
 
-const AboutFields = InfoPageContent.extend({ crafts_line: line })
-
-export type AboutContentDTO = z.infer<typeof AboutFields> &
-  Readonly<{
-    /**
-     * "Who runs the stall", the body's Markdown: the owner's own words, or null while there are
-     * none.
-     */
-    owner: string | null
-    /** "How the stall works", in About's fuller words where it has them. */
-    statements: StallStatement[]
-  }>
-
-export async function readAboutContent(): Promise<AboutContentDTO> {
-  "use cache"
-  cacheLife("hours")
-  const { fields, body } = await readContent("about")
-  return {
-    ...AboutFields.parse(fields),
-    owner: body.trim() || null,
-    statements: AboutStatements.parse(fields),
-  }
-}
-
 /**
- * "How the stall works": three statements in About's front matter, each a title, one or two
- * sentences, the fuller wording About gives it when it has one, and who said so and when. The
- * source stays in the file, for whoever changes the words.
+ * The home's "How the stall works": three statements in about.md's front matter, each a title, a
+ * sentence, and who said so and when. The source stays in the file, for whoever changes the words.
+ * About has statements of its own, which the operator edits (ADR 0175).
  */
 const STATEMENTS = ["sourcing", "photography", "packing"] as const
 
@@ -200,7 +178,6 @@ const Statement = jsonLine(
   z.object({
     title: line,
     statement: line,
-    in_full: line.optional(),
     source: line,
   })
 )

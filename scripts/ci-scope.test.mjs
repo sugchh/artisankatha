@@ -114,6 +114,7 @@ test("docs, the browser tests, the fakes, scripts and .claude/ skip the image ch
 test("what the image check is made of runs it, each file alone, where the places beside it don't", () => {
   for (const file of [
     "tests/e2e/caddy.spec.ts",
+    "tests/e2e/admin-api.ts",
     "tests/e2e/images/run.mjs",
     "tests/e2e/images/playwright.config.ts",
     "tests/e2e/images/new.md",

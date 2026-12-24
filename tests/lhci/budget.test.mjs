@@ -75,6 +75,7 @@ test("every page loads again, with Chrome itself slowed (ADR 0044)", () => {
     `${ACCOUNT}/addresses#slowed`,
     `${ACCOUNT}/addresses/new#slowed`,
     `${ACCOUNT}/details#slowed`,
+    `${STOREFRONT_URL}/about#slowed`,
     `${STOREFRONT_URL}/policies/delivery-and-returns#slowed`,
   ])
 })

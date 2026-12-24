@@ -11,7 +11,6 @@ export function PhotoWell({
   alt = "",
   sizes,
   fetch,
-  look = "fill",
   className,
 }: {
   src: string | null
@@ -19,15 +18,13 @@ export function PhotoWell({
   /** How wide the well is in each layout, for the browser to pick a file. */
   sizes: string
   fetch: PhotoFetch
-  /** How the photograph fills the well: cropped, or, in About's trio, whole from 768 to 1,023 px. */
-  look?: "fill" | "trio"
   /** The well's shape and corner: "aspect-landscape rounded-lg". */
   className: string
 }) {
   return (
     <div className={cn("relative overflow-clip bg-khadi", className)}>
       <div className="absolute inset-0">
-        <Photograph src={src} alt={alt} width={640} sizes={sizes} fetch={fetch} look={look} />
+        <Photograph src={src} alt={alt} width={640} sizes={sizes} fetch={fetch} look="fill" />
       </div>
     </div>
   )

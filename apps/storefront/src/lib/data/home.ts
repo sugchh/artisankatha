@@ -19,7 +19,7 @@ export type Home = Readonly<{
   craftPhotos: ReadonlyMap<string, CatalogImageDTO | null>
   /** Shop by type: the item types with pieces for sale, most sold first, each with one photograph. */
   types: readonly CatalogTypeFacetValueDTO[]
-  /** "How the stall works", from About's content file. */
+  /** "How the stall works", the home's three short statements, from content/about.md. */
   statements: readonly StallStatement[]
 }>
 

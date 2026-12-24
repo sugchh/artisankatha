@@ -84,7 +84,7 @@ Every pull request runs the audit and `npm run check`. Before them, the Scope st
 | docs, browser tests outside `tests/e2e/stack/`, fakes, `scripts/` or `.claude/` | the speed budget                                         | skipped, but for the files below |
 | anywhere else                                                                   | nothing                                                  | runs                             |
 
-A mix skips only what each of its files would skip alone. The image check runs for four things in the third row's places, which it reads: the Caddy cases (`tests/e2e/caddy.spec.ts`), its own files (`tests/e2e/images/`), the browser tests' `package.json`, which both apps' Dockerfiles copy, and `scripts/check-image-tree.mjs`, which the backend's Dockerfile runs.
+A mix skips only what each of its files would skip alone. The image check runs for five things in the third row's places, which it reads: the Caddy cases (`tests/e2e/caddy.spec.ts`), its own files (`tests/e2e/images/`), the sign-in to Admin (`tests/e2e/admin-api.ts`), the browser tests' `package.json`, which both apps' Dockerfiles copy, and `scripts/check-image-tree.mjs`, which the backend's Dockerfile runs.
 
 ## Measured on 28 November 2026
 

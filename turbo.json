@@ -10,6 +10,10 @@
       "dependsOn": ["^typecheck"],
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/DESIGN.md"]
     },
+    "@artisankatha/backend#test": {
+      "dependsOn": ["^typecheck"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/apps/storefront/src/app/fonts/**"]
+    },
     "@artisankatha/e2e#test": {
       "dependsOn": ["^typecheck"],
       "inputs": [

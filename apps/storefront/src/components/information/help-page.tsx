@@ -18,6 +18,7 @@ import { LandOnPart } from "@/components/layout/land-on-part"
 import { CRUMBS, HELP_AND_CONTACT, POLICY_LINKS } from "@/components/layout/navigation"
 import { PageBreadcrumb } from "@/components/layout/page-breadcrumb"
 import { buttonVariants, flushLink } from "@/components/ui/button-variants"
+import { plainText } from "@/lib/business-settings"
 import { readHelpContent, type FaqQuestion } from "@/lib/content"
 import {
   factRow,
@@ -167,7 +168,7 @@ export async function HelpPage() {
       <div className="mt-6 lg:mt-10">
         <ChalkAside state="help" />
         <h1 className="mt-2 text-h1 text-kajal">{help.title}</h1>
-        <Lead text={help.lead} />
+        <Lead text={plainText(help.lead)} />
         <p className="mt-3 flex max-w-measure items-start gap-2 text-body text-kajal">
           <ClockIcon
             size={20}

@@ -1,28 +1,16 @@
-import { isLocalHost, isPublicHttpsUrl } from "@artisankatha/shared"
+import { IMAGE_WIDTHS, behindCloudflare, isLocalHost } from "@artisankatha/shared"
 import type { NextConfig } from "next"
-
-import { IMAGE_WIDTHS } from "./image-loader"
 
 // Where the photographs the backend names are served from, and who resizes them (ADR 0115).
 // NEXT_PUBLIC_MEDIA_URL holds one address, or several parted by commas: on your Mac, the backend's
 // own folder, which keeps the photographs saved before R2, and the bucket's r2.dev address, where
-// new uploads go. The security policy names each (security-headers.ts).
+// new uploads go. The security policy names each (security-headers.ts). The shared rule says whether
+// Cloudflare resizes a build's photographs. The re-export is for the old cases in media.test.ts.
+export { behindCloudflare }
 
 /** Each address in NEXT_PUBLIC_MEDIA_URL, in order; none when it is unset. */
 export function mediaUrls(value: string | undefined): URL[] {
   return value ? value.split(",").map((url) => new URL(url.trim())) : []
-}
-
-/**
- * Whether a build's photographs are resized at Cloudflare's edge: every address is https on a
- * public host, and none is on r2.dev. A local name is the backend's folder, which no zone serves,
- * and r2.dev is Cloudflare's own name, outside any zone of the store's.
- */
-export function behindCloudflare(media: readonly URL[]): boolean {
-  return (
-    media.length > 0 &&
-    media.every((url) => isPublicHttpsUrl(url.href) && !url.hostname.endsWith(".r2.dev"))
-  )
 }
 
 /**
