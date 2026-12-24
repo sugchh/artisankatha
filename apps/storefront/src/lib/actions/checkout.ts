@@ -60,7 +60,7 @@ import { isMedusaId, isRateLimited, isUnauthorized, refusalCode } from "@/lib/me
 import { medusa } from "@/lib/medusa/sdk"
 import { onlineClosedWords } from "@/lib/pay-limits"
 import { holdSecondsLeft, holdSentence, type PaymentHold } from "@/lib/payment-hold"
-import { readBag, type CartPath } from "@/lib/data/bag"
+import { readBag, readOrderedBagId, type CartPath } from "@/lib/data/bag"
 import { bearer, type Bearer } from "@/lib/data/session"
 import { askedClaim, toHandoff, type Handoff } from "@/lib/razorpay"
 import { reportFailure } from "@/lib/report"
@@ -298,6 +298,31 @@ async function whileOnlineClosed(
   return { ...refusal, message } as PressRefusal
 }
 
+/**
+ * How long a press goes on asking for a bag that another press has: the 15 seconds that the start itself
+ * waits, and so often at the most, since each write waits two of them.
+ */
+const BUSY_BAG = { ms: 15_000, tries: 8 } as const
+
+/**
+ * Opens the order that another press made of the bag while this one was on its way, as when Place order goes
+ * out twice at once. Medusa changes no bag that is an order, so this press never reached its start, which
+ * answers such a bag with its order and makes no other (ADR 0137). So the start is asked now, with the press
+ * as it was sent. Comes back when the bag is no order, or when nobody answers for it.
+ */
+async function openOrderMade(formData: FormData): Promise<void> {
+  const [token, bagId] = await Promise.all([
+    readSessionToken(),
+    readOrderedBagId().catch(() => null),
+  ])
+  if (!token || !bagId) return
+  const provider = paymentModeOf(formData.get("payment_mode")) === "cod" ? "cod" : "razorpay"
+  const body: PaymentAttemptBody = { provider, total_paise: shownTotal(formData) ?? 0 }
+  const check = field(formData, "turnstile_token")
+  const made = await startAttempt(bagId, body, bearer({ token }), check).catch(() => null)
+  if (made?.order) await openOrder(made.order.id)
+}
+
 /** What Pay's answer says of the hold it started: the deadline counted on this server's clock. */
 function holdOf(attempt: PaymentAttemptDTO): PaymentHold {
   return {
@@ -314,12 +339,28 @@ function holdOf(attempt: PaymentAttemptDTO): PaymentHold {
  * Razorpay's window needs, with the hold's deadline. A refused field comes back with its sentence,
  * and every refusal with every field as it was typed. The backend asks the courier about the
  * delivery PIN code and reads the pause at each start, and its refusal comes back in the shared
- * words.
+ * words. Of two presses at once, the one that comes second opens the order that the first one made.
  */
 export async function startPayment(
   _previous: PaymentState,
   formData: FormData
 ): Promise<PaymentState> {
+  const until = Date.now() + BUSY_BAG.ms
+  for (let tries = 1; ; tries += 1) {
+    try {
+      return await pressed(formData)
+    } catch (error) {
+      if (!(error instanceof FetchError)) throw error
+      await openOrderMade(formData)
+      // While another press has the bag, a write waits two seconds for it and answers 409. The press then
+      // goes again, and writes what it wrote before.
+      const isOver = tries === BUSY_BAG.tries || Date.now() >= until
+      if (error.status !== 409 || isOver) throw error
+    }
+  }
+}
+
+async function pressed(formData: FormData): Promise<PaymentState> {
   // The page asks for a sign-in, and a post can come without the page. So the function asks too.
   const token = await readSessionToken()
   if (!token) redirect(signInPath("/checkout"))
@@ -349,6 +390,7 @@ export async function startPayment(
   }
 
   const { bag, customer } = checkout
+  if (!bag) await openOrderMade(formData)
   if (!bag || bag.count === 0) redirect("/bag")
   // Medusa names the way to deliver, and the store takes the one it offers.
   const delivery = await readDelivery()
