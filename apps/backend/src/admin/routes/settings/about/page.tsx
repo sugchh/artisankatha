@@ -12,10 +12,11 @@ import { Words } from "../../../components/about/words"
 import { useAboutEditor } from "../../../lib/about-editor"
 
 // Settings, About page: the About editor (ADR 0175). It draws the store's About page as a shopper
-// sees it, at a laptop's width or a phone's. Nothing on it can be changed yet.
+// sees it, at a laptop's width or a phone's. The operator types over any of its words where they
+// stand, and one Save puts the whole page live.
 
 const AboutEditorPage = () => {
-  const { about, failed, trying, tryAgain } = useAboutEditor()
+  const { about, failed, trying, tryAgain, edit, changed, save, saving } = useAboutEditor()
   const [shown, setShown] = useState(firstScreen)
 
   return (
@@ -24,7 +25,7 @@ const AboutEditorPage = () => {
       onValueChange={(screen) => setShown(screen as Screen)}
       className="isolate flex flex-col gap-y-3"
     >
-      <EditorHeader />
+      <EditorHeader changed={changed} saving={saving} onSave={save} />
       {(Object.keys(SCREENS) as Screen[]).map((screen) => (
         <Tabs.Content key={screen} value={screen} asChild>
           <Container className="bg-ui-bg-subtle focus-visible:shadow-borders-focus overflow-hidden p-0">
@@ -32,7 +33,15 @@ const AboutEditorPage = () => {
               <ShrunkToFit width={SCREENS[screen].width}>
                 <Drawing
                   screen={screen}
-                  words={(place) => <Words place={place} words={about.words[place]} />}
+                  words={(place) => (
+                    <Words
+                      place={place}
+                      words={about.words[place]}
+                      onChange={(words) =>
+                        edit((now) => ({ ...now, words: { ...now.words, [place]: words } }))
+                      }
+                    />
+                  )}
                   photograph={(at) => (
                     <Photograph at={at} photograph={about.photographs[at] ?? null} />
                   )}

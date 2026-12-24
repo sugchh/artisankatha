@@ -1,0 +1,11 @@
+/* A place's words while the operator types over them (words.tsx; ADR 0175). The browser gives words
+   that can be typed in a look and a way of breaking lines of their own. These give them the
+   drawing's, so that what is typed stands where the store draws it. */
+.about-words {
+  display: block;
+  cursor: text;
+  line-break: auto;
+  overflow-wrap: anywhere;
+  /* A typed space is a plain one, where the browser would put one that never breaks a line. */
+  white-space: pre-wrap;
+}

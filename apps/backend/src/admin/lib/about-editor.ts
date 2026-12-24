@@ -1,17 +1,23 @@
 import {
   ABOUT_PHOTOGRAPHS,
+  ABOUT_PLACES,
   ABOUT_RELEASE_WORDS,
   type About,
   type AboutPhotograph,
+  type AboutPlace,
+  type AboutVersionAnswer,
   type AboutVersionsDTO,
   type AboutWords,
 } from "@artisankatha/shared"
-import { useQuery } from "@tanstack/react-query"
+import { toast } from "@medusajs/ui"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useState } from "react"
 
+import { useAdminMutation } from "./mutation"
 import { sdk } from "./sdk"
 
 // The About editor's state (ADR 0175): the page it shows, read from the saved versions that
-// GET /admin/pages/about answers, and whether that read failed.
+// GET /admin/pages/about answers, what the operator changed since, and the one save of it all.
 
 const ROUTE = "/admin/pages/about"
 const QUERY_KEY = ["about"]
@@ -30,12 +36,42 @@ const openingOn = (live: About | undefined): EditedAbout =>
     photographs: Array.from({ length: ABOUT_PHOTOGRAPHS }, () => null),
   }
 
+/** Whether two pages say the same and show the same photographs. */
+const isSame = (one: EditedAbout, other: EditedAbout) =>
+  (Object.keys(ABOUT_PLACES) as AboutPlace[]).every(
+    (place) => one.words[place] === other.words[place]
+  ) &&
+  one.photographs.every((photograph, at) => {
+    const twin = other.photographs[at]
+    return photograph?.url === twin?.url && photograph?.alt === twin?.alt
+  })
+
 export function useAboutEditor() {
+  const queryClient = useQueryClient()
   const { data, isFetching, errorUpdateCount, refetch } = useQuery({
     queryKey: QUERY_KEY,
     queryFn: () => sdk.client.fetch<AboutVersionsDTO>(ROUTE),
   })
-  const about = data && openingOn(data.versions[0]?.content)
+  // What the operator changed stands beside the page that was read, which may be read again at any
+  // time. It is null until the first change, and again after a save.
+  const [edited, setEdited] = useState<EditedAbout | null>(null)
+  const live = data && openingOn(data.versions[0]?.content)
+  const about = live && (edited ?? live)
+  const changed = !!live && !!edited && !isSame(edited, live)
+
+  const save = useAdminMutation({
+    mutationFn: (page: EditedAbout) =>
+      sdk.client.fetch<AboutVersionAnswer>(ROUTE, { method: "POST", body: page }),
+    onSuccess: ({ version }, saved) => {
+      queryClient.setQueryData<AboutVersionsDTO>(QUERY_KEY, (before) => ({
+        versions: [version, ...(before?.versions ?? [])],
+      }))
+      setEdited((now) => (now === saved ? null : now))
+      toast.success("The About page is saved")
+    },
+    onError: (error) => toast.error(error.message),
+  })
+
   return {
     /** The page as the editor shows it, once it has loaded. */
     about,
@@ -43,5 +79,12 @@ export function useAboutEditor() {
     failed: !about && errorUpdateCount > 0,
     trying: isFetching,
     tryAgain: () => void refetch(),
+    /** Changes the page in the editor, which the store shows at the next save. */
+    edit: (change: (now: EditedAbout) => EditedAbout) =>
+      live && setEdited((now) => change(now ?? live)),
+    /** Whether the page in the editor is another than the live one. */
+    changed,
+    save: () => about && save.mutate(about),
+    saving: save.isPending,
   }
 }
