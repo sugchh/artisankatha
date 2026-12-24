@@ -1227,6 +1227,33 @@ medusaIntegrationTestRunner({
           expect(givenBack(less)).toEqual([300, 500])
         })
 
+        it("holds back nothing when the operator gave it back in the dashboard with more, or in part, than fits beside it", async () => {
+          const order = await bounced()
+          razorpay.made(order.razorpay_payment, 120_000)
+          later(11 * MINUTE)
+          expect(await job()).toEqual([{ key: `refunds:${order.id}`, outcome: "done" }])
+          expect(await books(order)).toMatchObject({ outstanding: 0, transactions: [-500, -700] })
+          expect((await refund(order, 100)).said).toMatch(/^Nothing was sent now/)
+          expect(await refund(order, 100)).toEqual({ status: 200, said: "" })
+          expect(await cancel(order)).toEqual({ status: 200, said: "" })
+          expect(givenBack(order)).toEqual([1200, 100, 298])
+          expect(await books(order)).toMatchObject({ status: "canceled", outstanding: 0 })
+
+          offset = 0
+          const part = await paidOrder()
+          await refund(part, 1000)
+          await eventsHaveRun()
+          razorpay.refundsOf(part.razorpay_order)[0]!.status = "failed"
+          razorpay.made(part.razorpay_payment, 80_000)
+          later(11 * MINUTE)
+          expect(await job()).toEqual([{ key: `refunds:${part.id}`, outcome: "done" }])
+          expect(givenBack(part)).toEqual([800, 200])
+          expect(await books(part)).toMatchObject({ outstanding: 0, transactions: [-1000] })
+          later(HOUR)
+          await job()
+          expect(givenBack(part)).toEqual([800, 200])
+        })
+
         it("is at its end with the rest, when the operator gives everything back in Razorpay's dashboard", async () => {
           const order = await bounced()
           razorpay.refundMode(order.razorpay_order, "refused")

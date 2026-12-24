@@ -48,6 +48,7 @@ import {
   isCancelled,
   isMarkedAsPaid,
   largerByHand,
+  shortOf,
   leftInRupees,
   offerOf,
   receiptOf,
@@ -349,8 +350,9 @@ async function refundUnderLock(
       throw refusal(again ? WORDS.wentAfterAll(amounts[0]!) : WORDS.untold(amounts))
     }
     // Razorpay failed one that the order has already: this press sends that one again.
-    // Admin shows nothing new of it, so it stays untold, and a press after this one reads that it went.
-    const bounced = look.standing.failed.find(same)
+    // Admin shows nothing new of it, and the operator may have meant another, so the answer is in words.
+    const recorded = look.standing.failed.length > 0 ? await recordsOf(container, paymentId) : []
+    const bounced = look.standing.failed.find((row) => same(row) || isAsked(shortOf(row, recorded)))
     if (bounced) {
       await sendAgain(container, payment, bounced).catch(async (error: unknown) => {
         // The refund is an old one by now, so the job would look an hour or a day on.
@@ -816,7 +818,9 @@ async function sendAgain(
   row: RefundRow
 ): Promise<void> {
   const receipt = receiptOf(row)
-  const asked = { amount: amountOf(row), receipt, notes: {} }
+  // A part of it can have gone back from the dashboard.
+  const amount = shortOf(row, await recordsOf(container, payment.id))
+  const asked = { amount, receipt, notes: {} }
   const refund = await refundOnce(api(), razorpayIdOf(payment)!, asked)
   await changeRecords(container, payment.id, (records) => [...records, recordOf(receipt, refund)])
   if (refund.status === "failed") {
