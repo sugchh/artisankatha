@@ -148,7 +148,8 @@ export function useAboutEditor() {
       if (!live) return
       setEdited((now) => {
         const next = change(now ?? live)
-        return isSame(next, live) ? null : next
+        // A save on its way replaces the live page, so a change put back to it is a change still.
+        return isSame(next, live) && !save.isPending ? null : next
       })
     },
     /**

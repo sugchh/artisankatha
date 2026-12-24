@@ -676,6 +676,48 @@ test("a save that nobody answers says so in words, and keeps what was typed", as
   }
 })
 
+test("a change that is put back while a save is on its way stays, and is there to be saved", async ({
+  page,
+  request,
+}) => {
+  await openEditor(page, request)
+  const photographs = page.getByRole("tabpanel").getByRole("button", { name: /^Photograph [12], / })
+  /** Moves the first photograph a place later, or back again. */
+  const swap = async () => {
+    await photographs.first().click()
+    await page.getByRole("button", { name: "Later" }).click()
+    await expect(page.getByRole("button", { name: "Later" })).toBeHidden()
+  }
+  const altTexts = () =>
+    photographs.getByRole("img").evaluateAll((all) => all.map((one) => one.getAttribute("alt")))
+  const before = await altTexts()
+  try {
+    let letGo = () => {}
+    const held = new Promise<void>((resolve) => (letGo = resolve))
+    await page.route(ROUTE, async (route) => {
+      if (route.request().method() === "POST") await held
+      await route.continue()
+    })
+    await typeOver(page, "Greeting", "Vanakkam!")
+    await swap()
+    expect(await altTexts()).toEqual([...before].reverse())
+    await saveButton(page).click()
+    await typeOver(page, "Greeting", "Namaskar!")
+    await swap()
+    letGo()
+
+    await expect(says(page, "The About page is saved")).toBeVisible()
+    await expect(saveButton(page)).toBeEnabled()
+    await expect(wordsAt(page, "Greeting")).toHaveText("Namaskar!")
+    expect(await altTexts()).toEqual(before)
+    // The store has what was sent, until the next save.
+    await page.reload()
+    await expect(wordsAt(page, "Greeting")).toHaveText("Vanakkam!")
+  } finally {
+    await saveAbout(await adminApi(request))
+  }
+})
+
 test("a save that the store wasn't told of says so, and Save sends it again until it was", async ({
   page,
   request,
