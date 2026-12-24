@@ -1,0 +1,294 @@
+/* About drawn for the About editor (drawing.tsx; ADR 0175), in the px that the storefront's own page
+   comes to at 390 px and at 1,440. The colours, the type and the shapes are DESIGN.md's, which the
+   storefront's theme.css names. Admin has none of those names, and its own look must not reach the
+   drawing, which so sets all that it would take from the page round it.
+
+   The two typefaces are copies of the storefront's (fonts/, held equal by
+   lib/__tests__/about-fonts.unit.spec.ts), since the backend's image never sees that app's folder. */
+@font-face {
+  font-family: "Stall Sans";
+  src: url("./fonts/bricolage-grotesque-400-700-latin-inr.woff2") format("woff2");
+  font-weight: 400 700;
+  font-display: block;
+}
+@font-face {
+  font-family: "Stall Chalk";
+  src: url("./fonts/kalam-700-latin-inr.woff2") format("woff2");
+  font-weight: 700;
+  font-display: block;
+}
+
+/* The phone's drawing, and what both share. */
+.about-drawing {
+  --cotton: #fffbf4;
+  --khadi: #f4e9d6;
+  --kajal: #221c16;
+  --haldi: #f2b035;
+  --neem: #2f5d3a;
+  --sans: "Stall Sans", "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+
+  box-sizing: border-box;
+  width: 390px;
+  padding: 24px 20px 48px;
+  background-color: var(--cotton);
+  color: var(--kajal);
+  color-scheme: light;
+  font: 400 16px/1.5625 var(--sans);
+  letter-spacing: normal;
+  overflow-wrap: anywhere;
+  text-rendering: auto;
+  -webkit-font-smoothing: auto;
+  -moz-osx-font-smoothing: auto;
+}
+.about-drawing :is(h1, h2, h3) {
+  text-wrap: balance;
+}
+.about-drawing p {
+  text-wrap: pretty;
+}
+
+.about-opening {
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+}
+.about-opening-words {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  max-width: 560px;
+}
+.about-greeting {
+  color: var(--neem);
+  font:
+    700 20px/1.1818 "Stall Chalk",
+    cursive;
+}
+.about-title {
+  font: 700 36px/1.0625 var(--sans);
+  letter-spacing: -0.03em;
+}
+.about-lead {
+  font: 500 17px/1.5556 var(--sans);
+}
+.about-heading {
+  font: 700 24px/1.1875 var(--sans);
+  letter-spacing: -0.015em;
+}
+.about-button {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  max-width: 100%;
+  min-height: 52px;
+  padding: 8px 32px;
+  border: 1.5px solid transparent;
+  border-radius: 999px;
+  background: var(--haldi) padding-box;
+  font: 700 16px/20px var(--sans);
+  text-align: center;
+}
+.about-button svg {
+  flex-shrink: 0;
+}
+.about-opening .about-button {
+  margin-top: 8px;
+}
+
+/* The six photographs, each 4:5, down one column and then the next: two columns of three, the right
+   one lower. The numbers are the owner's drawing's, 286 by 574.25 px, and the box scales them. */
+.about-photographs {
+  position: relative;
+  aspect-ratio: 286 / 574.25;
+}
+.about-frame {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: calc(135 / 286 * 100%);
+  aspect-ratio: 4 / 5;
+  overflow: clip;
+  border-radius: 12px;
+  background-color: var(--khadi);
+}
+.about-frame:nth-child(2) {
+  top: calc(184.75 / 574.25 * 100%);
+}
+.about-frame:nth-child(3) {
+  top: calc(369.5 / 574.25 * 100%);
+}
+.about-frame:nth-child(n + 4) {
+  left: calc(151 / 286 * 100%);
+}
+.about-frame:nth-child(4) {
+  top: calc(36 / 574.25 * 100%);
+}
+.about-frame:nth-child(5) {
+  top: calc(220.75 / 574.25 * 100%);
+}
+.about-frame:nth-child(6) {
+  top: calc(405.5 / 574.25 * 100%);
+}
+.about-photograph {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.about-owner,
+.about-works,
+.about-close {
+  margin-top: 48px;
+}
+.about-owner-text {
+  margin-top: 16px;
+}
+.about-owner-text p {
+  max-width: 640px;
+}
+.about-owner-text p + p {
+  margin-top: 16px;
+}
+
+.about-works {
+  padding: 32px;
+  border: 1.5px solid transparent;
+  border-radius: 24px;
+  background: var(--neem) padding-box;
+  color: var(--cotton);
+}
+.about-statements {
+  display: grid;
+  gap: 32px;
+  margin-top: 32px;
+}
+.about-disc {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  background-color: var(--haldi);
+  color: var(--kajal);
+}
+.about-statement-title {
+  margin-top: 12px;
+  font: 700 17px/1.5556 var(--sans);
+}
+.about-statement-text,
+.about-close-line {
+  margin-top: 8px;
+}
+
+.about-close {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  padding: 32px 24px;
+  border: 1.5px solid transparent;
+  border-radius: 24px;
+  background: var(--khadi) padding-box;
+}
+
+/* The laptop's: the words beside the photographs, which are three columns of two with the middle one
+   lower, 588 by 528 px, and each section's heading beside what it heads. */
+.about-drawing[data-screen="laptop"] {
+  width: 1440px;
+  padding: 48px 64px 96px;
+
+  .about-opening {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 64px;
+  }
+  .about-opening-words {
+    flex: 1;
+    gap: 20px;
+  }
+  .about-greeting {
+    font-size: 22px;
+  }
+  .about-title {
+    font-size: 56px;
+  }
+  .about-lead,
+  .about-statement-title {
+    font-size: 18px;
+  }
+  .about-heading {
+    font-size: 30px;
+  }
+
+  .about-photographs {
+    flex: none;
+    width: 588px;
+    aspect-ratio: 588 / 528;
+  }
+  .about-frame {
+    width: 180px;
+  }
+  .about-frame:nth-child(even) {
+    top: 249px;
+  }
+  .about-frame:nth-child(odd) {
+    top: 0;
+  }
+  .about-frame:nth-child(3),
+  .about-frame:nth-child(4) {
+    left: 204px;
+  }
+  .about-frame:nth-child(3) {
+    top: 54px;
+  }
+  .about-frame:nth-child(4) {
+    top: 303px;
+  }
+  .about-frame:nth-child(n + 5) {
+    left: 408px;
+  }
+
+  .about-owner,
+  .about-works,
+  .about-close {
+    margin-top: 96px;
+  }
+  .about-owner,
+  .about-works {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    column-gap: 24px;
+  }
+  .about-owner .about-heading {
+    grid-column: span 4;
+  }
+  .about-owner-text {
+    grid-column: 5 / 13;
+    margin-top: 0;
+  }
+  .about-works {
+    padding: 48px;
+  }
+  .about-works .about-heading {
+    grid-column: span 3;
+  }
+  .about-statements {
+    grid-column: span 9;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    column-gap: 40px;
+    margin-top: 0;
+  }
+  .about-close {
+    flex-direction: row;
+    align-items: center;
+    padding: 32px 40px;
+  }
+  .about-close-words {
+    flex: 1;
+  }
+}

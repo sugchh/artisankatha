@@ -307,6 +307,33 @@ export {
 } from "./contracts/product-details"
 export { CACHE_TAGS, type CacheTag } from "./cache-tags"
 export {
+  IMAGE_QUALITY,
+  IMAGE_WIDTHS,
+  behindCloudflare,
+  copiesPath,
+  type ImageWidth,
+} from "./photographs"
+export {
+  ABOUT_ALT_LIMIT,
+  ABOUT_PHOTOGRAPH_COUNT,
+  ABOUT_PLACES,
+  ABOUT_RELEASE_WORDS,
+  isBlank,
+  paragraphsOf,
+  type AboutPlace,
+  type AboutWords,
+} from "./pages/about"
+export {
+  AboutV1,
+  LiveAboutResponse,
+  type About,
+  type AboutPhotograph,
+  type AboutVersionAnswer,
+  type AboutVersionDTO,
+  type AboutVersionsDTO,
+  type LiveAboutDTO,
+} from "./contracts/about"
+export {
   BUSINESS,
   codUpTo,
   freeDeliveryFrom,

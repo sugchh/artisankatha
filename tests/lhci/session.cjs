@@ -2,6 +2,8 @@ const { readFileSync } = require("node:fs")
 const path = require("node:path")
 
 const { PAGES, STOREFRONT_URL } = require("./budgets.cjs")
+// Node 24 reads this TypeScript as it is, since nothing in it but its types needs a compiler.
+const { saveAbout } = require("../e2e/stack/about.ts")
 
 // The cookies each row of the speed budget loads with, from the old repo's tests/lhci/session.cjs,
 // set by Lighthouse CI before each page's load as its `puppeteerScript`. A row with `session`
@@ -13,6 +15,10 @@ const { PAGES, STOREFRONT_URL } = require("./budgets.cjs")
 // email and the minutes left and sends it to the backend only on Save (ADR 0130, ADR 0131). Every
 // other row loads as a visitor holding none of them. Lighthouse clears no cookie between loads, so
 // the script sets or removes each for every load.
+//
+// The /about row loads with six photographs, and the stack starts with no saved version. So the
+// script saves one before that row's first load, as the operator does (ADR 0175), and not the seed,
+// which the browser tests share and which knows About before its first save.
 const BACKEND_URL = "http://localhost:9000"
 // The fakes that stack.sh starts: the shopper's code is read from the fake SES (ADR 0130).
 const FAKES = process.env.FAKES ?? "http://127.0.0.1:4010"
@@ -30,18 +36,22 @@ const STATE_EMAIL = "lhci-visitor@artisankatha.test"
 const ROWS = new Map(PAGES.map((page) => [page.path, page]))
 const NAMES = { session: "ak_jwt", register: "ak_register", reset: "ak_reset" }
 
-/** A POST to the backend's API, with its JSON answer. */
-async function post(route, body, headers = {}) {
-  const response = await fetch(`${BACKEND_URL}${route}`, {
-    method: "POST",
-    headers: { "content-type": "application/json", ...headers },
-    body: JSON.stringify(body),
-  })
+/** A request to the backend's API, with its JSON answer. */
+async function call(route, options) {
+  const response = await fetch(`${BACKEND_URL}${route}`, options)
   if (!response.ok) {
     throw new Error(`${route} answered ${response.status}: is the browser tests' stack up?`)
   }
   return response.json()
 }
+
+/** A POST to the backend's API, with its JSON answer. */
+const post = (route, body, headers = {}) =>
+  call(route, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...headers },
+    body: JSON.stringify(body),
+  })
 
 /** The code in the newest code email to the shopper, from the fake SES. */
 async function emailedCode() {
@@ -106,6 +116,27 @@ function resetToken(nowSeconds) {
   return `${base64url({ alg: "none", typ: "JWT" })}.${base64url(claims)}.lhci`
 }
 
+/**
+ * Saves About with the browser tests' six photographs, as the operator that run.sh names. The save
+ * tells the storefront, so its next answer has them: without them the row would pass on a lighter
+ * page than the operator's.
+ */
+async function savePhotographs() {
+  const { OPERATOR_EMAIL: email, OPERATOR_PASSWORD: password } = process.env
+  const { token } = await post("/auth/user/emailpass", { email, password })
+  const headers = { authorization: `Bearer ${token}` }
+  const { photographs } = await saveAbout({
+    get: (route) => call(route, { headers }),
+    post: (route, body) => post(route, body, headers),
+  })
+  const page = await (await fetch(`${STOREFRONT_URL}/about`)).text()
+  // The resizer's address of a photograph holds the photograph's own.
+  if (!photographs.every(({ url }) => page.includes(encodeURIComponent(url)))) {
+    throw new Error("/about shows no photographs after the save: did it reach the storefront?")
+  }
+}
+let aboutSaved
+
 /** The cookies a row loads with, by their key in NAMES. */
 async function cookiesFor(row) {
   const nowSeconds = Math.floor(Date.now() / 1000)
@@ -117,6 +148,7 @@ async function cookiesFor(row) {
 
 module.exports = async (browser, { url }) => {
   const { pathname, search } = new URL(url)
+  if (pathname === "/about") await (aboutSaved ??= savePhotographs())
   const values = await cookiesFor(ROWS.get(`${pathname}${search}`))
   const page = await browser.newPage()
   try {

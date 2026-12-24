@@ -133,6 +133,16 @@ test("the live check tries the server's web ports at its address, and says ok wh
   assert.deepEqual(run.tried.sort(), PORTS(GIVEN).sort())
 })
 
+// A release's image holds About with the release's words, and the first visit once a minute has
+// passed makes the storefront read the saved version (ADR 0175). So the release makes that visit.
+test("the live check opens About, so no shopper's visit is the one that gets the release's words", (t) => {
+  assert.match(live(t).said, /^FAIL {2}About opens: no site in a test$/m)
+  assert.match(
+    readFileSync(LIVE, "utf8"),
+    /"About opens": async \(\) =>\s+want\(\(await ask\(SHOP, "\/about"\)\)\.status, 200\)/
+  )
+})
+
 test("with no address for the server, the live check says its ports weren't tried", (t) => {
   // ssh names a host it knows nothing of by its own name.
   const run = live(t)

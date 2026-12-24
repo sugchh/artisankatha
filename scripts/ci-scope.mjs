@@ -21,11 +21,13 @@ const isQuickOnly = (file) => isDocs(file) || DOCKER_ONLY.some((place) => place.
 const NO_PAGE = [/^tests\/e2e\/(?!stack\/)/, /^tests\/fakes\//, /^scripts\//, /^\.claude\//]
 const isSpeedSafe = (file) => isQuickOnly(file) || NO_PAGE.some((place) => place.test(file))
 
-// What the image check reads in those places (ADR 0162): its cases, its own files, the browser
-// tests' manifest, which both Dockerfiles copy, and the script that the backend's Dockerfile runs.
+// What the image check reads in those places (ADR 0162): its cases, its own files, the sign-in to
+// Admin that one of them calls (ADR 0175), the browser tests' manifest, which both Dockerfiles copy,
+// and the script that the backend's Dockerfile runs.
 const IMAGE_CHECK = [
   /^tests\/e2e\/caddy\.spec\.ts$/,
   /^tests\/e2e\/images\//,
+  /^tests\/e2e\/admin-api\.ts$/,
   /^tests\/e2e\/package\.json$/,
   /^scripts\/check-image-tree\.mjs$/,
 ]

@@ -1,17 +1,16 @@
-import { expect, test, type Locator, type Page } from "@playwright/test"
+import { expect, request as newRequest, test, type Locator, type Page } from "@playwright/test"
 
-import {
-  expectAccessible,
-  expectBrandCard,
-  expectCardsPerRow,
-  expectNoOverflow,
-  expectPageHeading,
-} from "./checks"
+import { adminApi } from "../admin-api"
+import { saveAbout } from "../stack/about"
+import { BACKEND } from "../stack/addresses"
+import { expectAccessible, expectBrandCard, expectNoOverflow, expectPageHeading } from "./checks"
 
 // Help, the policies, About and the footer, at 1,280 and 360 px (ADR 0125): the old store's
 // information.spec.ts. Every page passes axe, keeps inside the screen and has the brand card for
 // its social card. Privacy's lines wait for its page (slice 78). The seller is SPECTRA, under
-// Nanritam, and About says who runs the stall, by the owner's answers of 15 December 2026.
+// Nanritam, and About says who runs the stall, by the owner's answers of 15 December 2026. About's
+// words are the operator's (ADR 0175): its case saves the release's own, with six photographs, and
+// admin/about.spec.ts changes them.
 
 const POLICIES = [
   ["/policies/delivery-and-returns", "Delivery and returns"],
@@ -168,39 +167,37 @@ test("the terms state the 18+ rule and that an order needs an account", async ({
   await expect(main.getByText(/You need an account to order/)).toBeVisible()
 })
 
-test("About greets the shopper, shows the crafts, says how pieces are photographed, and leads on to what's new", async ({
+test("About greets the shopper, says how pieces are photographed, and leads on to what's new", async ({
   page,
   isMobile,
 }) => {
+  const backend = await newRequest.newContext({ baseURL: BACKEND })
+  await saveAbout(await adminApi(backend))
+  await backend.dispose()
   await page.goto("/about")
   const main = page.getByRole("main")
   await expectPageHeading(page, "About the stall")
-  await expect(main.getByText("Namaskar!")).toHaveAttribute("lang", "hi-Latn")
+  // The operator may greet in any language, so the greeting has no language mark (ADR 0175).
+  await expect(main.getByText("Namaskar!")).toBeVisible()
+  await expect(main.getByText("Namaskar!")).not.toHaveAttribute("lang")
   await expect(main.getByRole("region", { name: "Who runs the stall" })).toContainText(
     "SPECTRA, under Nanritam, sells you the pieces and writes your invoice."
   )
 
-  const crafts = main.getByRole("region", { name: "What we sell" })
-  const tiles = crafts.getByRole("listitem")
-  await expect(tiles.first()).toBeVisible()
-  expect(await tiles.count()).toBeGreaterThanOrEqual(2)
-  await expect(tiles.first().getByRole("link")).toHaveAttribute("href", /^\/crafts\/[a-z-]+$/)
-  // Three across from 640 px, as the home's; two on a phone. At
-  // 700 px the opening's words stand beside its photographs, as the home's
-  // plate's.
+  // About asks the catalogue for nothing, so it has no crafts and no count of pieces.
+  await expect(main.getByRole("region", { name: "What we sell" })).toHaveCount(0)
+  // At 700 px the opening's words stand over its photographs, the button last (ADR 0175): beside them
+  // from 1,024 px alone. admin/about-design.spec.ts reads the opening at each width it is drawn at.
   if (!isMobile) {
     await page.setViewportSize({ width: 700, height: 900 })
-    await expectCardsPerRow(tiles, Math.min(3, await tiles.count()))
-    const heading = await main.getByRole("heading", { level: 1 }).boundingBox()
-    const lead = await main.getByRole("img").filter({ visible: true }).first().boundingBox()
-    expect(heading!.x + heading!.width).toBeLessThan(lead!.x)
-    expect(heading!.y).toBeGreaterThan(lead!.y)
-    expect(heading!.y + heading!.height).toBeLessThan(lead!.y + lead!.height)
+    const button = await main.getByRole("link", { name: "See what's new" }).first().boundingBox()
+    const photograph = await main.getByRole("img").first().boundingBox()
+    expect(button!.y + button!.height).toBeLessThan(photograph!.y)
     await page.setViewportSize({ width: 1280, height: 800 })
   }
 
   // The statements are confirmed, so every stack shows them, each
-  // without its source, which stays in the content file. About
+  // without its source, which stays with the words. About
   // says "Photographed as it is" in full, and has no photographs section of
   // its own.
   await expect(main.getByRole("region", { name: "How pieces are photographed" })).toHaveCount(0)
@@ -214,9 +211,13 @@ test("About greets the shopper, shows the crafts, says how pieces are photograph
     )
   ).toBeVisible()
 
+  // One button under the opening's lead, and one at the page's end, both to the newest pieces.
   const close = main.getByRole("region", { name: "Come and look around" })
-  await expect(close.getByText(/^\d+ pieces? from \d+ crafts?, newest first\.$/)).toBeVisible()
+  await expect(close.getByText("Every piece in the stall, newest first.")).toBeVisible()
   await expect(close.getByRole("link", { name: "See what's new" })).toHaveAttribute("href", "/shop")
+  const links = main.getByRole("link", { name: "See what's new" })
+  await expect(links).toHaveCount(2)
+  await expect(links.first()).toHaveAttribute("href", "/shop")
   await expectPageChecks(page)
 })
 

@@ -12,20 +12,10 @@ export type PhotoFetch = "high" | "eager" | "lazy" | "hidden" | "low"
 /**
  * Where a photograph is drawn: on a card, in a slide, as a thumbnail, on a bag line, on a tile of
  * Shop by type, in a craft's row of the menu, in the lightbox, where a photograph taller than wide
- * is drawn by its height, filling a box that its parent draws, or in the plate's trio, whole from
- * 768 to 1,023 px.
+ * is drawn by its height, or filling a box that its parent draws.
  */
 export type PhotoLook =
-  | "card"
-  | "slide"
-  | "thumbnail"
-  | "line"
-  | "tile"
-  | "row"
-  | "lightbox"
-  | "lightboxTall"
-  | "fill"
-  | "trio"
+  "card" | "slide" | "thumbnail" | "line" | "tile" | "row" | "lightbox" | "lightboxTall" | "fill"
 
 // The 4:5 khadi well a piece's photograph sits in. A piece without one shows the well alone.
 const WELL = "aspect-piece rounded-md bg-khadi"
@@ -51,9 +41,6 @@ const LOOKS: Record<PhotoLook, string> = {
   // A box its parent draws, which gives the shape and the corner: a photograph's well
   // (photo-well.tsx), or a tile of the order's head.
   fill: "size-full object-cover",
-  // The plate's trio fills its wells, cropped round the middle, except from 768 to 1,023 px, where
-  // its row of three shows each photograph whole in its khadi well.
-  trio: "size-full object-cover md:max-lg:object-contain",
 }
 
 /**

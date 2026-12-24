@@ -1,0 +1,43 @@
+/* A place's words, which the operator types over (words.tsx; ADR 0175). The browser breaks lines in
+   its own way in a text that can be typed in. These give it the drawing's way, so what is typed
+   stands where the store draws it. */
+.about-words {
+  display: block;
+  cursor: text;
+  line-break: auto;
+  overflow-wrap: anywhere;
+  /* A typed space is a plain one, where the browser would put one that never breaks a line. */
+  white-space: pre-wrap;
+  /* The page scrolls clear of the editor's bar for the place that the keyboard goes to. */
+  scroll-margin-top: calc(112px / var(--zoom));
+}
+
+/* The place under the pointer has a dashed line round it, and the one typed in a solid blue one. A
+   line round it moves nothing and fills nothing. Each blue is 3 to 1 or more on its grounds. */
+.about-words {
+  --typed-in: #1d4ed8;
+
+  border-radius: 4px;
+  outline: calc(2px / var(--zoom)) dashed transparent;
+  outline-offset: 4px;
+}
+.about-works .about-words {
+  --typed-in: #93c5fd;
+}
+.about-words:hover {
+  outline-color: color-mix(in srgb, currentColor 50%, transparent);
+}
+.about-words:focus {
+  outline-style: solid;
+  outline-color: var(--typed-in);
+}
+
+/* A place with no words shows its name, faded and still 4.5 to 1 on its ground, which takes no room
+   from the caret. */
+.about-words[data-empty]::before {
+  content: attr(aria-label);
+  float: left;
+  height: 0;
+  opacity: 0.85;
+  pointer-events: none;
+}
