@@ -1,12 +1,11 @@
 import type { AboutPhotograph } from "@artisankatha/shared"
 import { XMark } from "@medusajs/icons"
-import { FetchError } from "@medusajs/js-sdk"
 import { Button, FocusModal, Heading, IconButton, Input, Text } from "@medusajs/ui"
 import { useEffect, useRef, useState, type ChangeEvent } from "react"
 
 import { photographId } from "../../lib/about-editor"
 import { focusOn } from "../../lib/leave"
-import { useAdminMutation } from "../../lib/mutation"
+import { reasonOf, useAdminMutation } from "../../lib/mutation"
 import { sdk } from "../../lib/sdk"
 import { PickerPieces } from "./picker-pieces"
 
@@ -16,14 +15,6 @@ const PAUSE = 300
 
 /** What the operator reads when an upload fails and nobody said why, such as past Caddy's limit. */
 const NO_REASON = "The photograph didn't upload. Check that it is 10 MB or smaller, and try again."
-
-/** Why an upload failed: the route's own sentence, if the answer held one. */
-function reasonOf(error: Error): string {
-  const unsaid =
-    error instanceof TypeError ||
-    (error instanceof FetchError && error.message === (error.statusText ?? ""))
-  return unsaid ? NO_REASON : error.message
-}
 
 /**
  * The window where the operator chooses one of About's photographs: a piece's, which brings its alt
@@ -102,7 +93,7 @@ export function PhotographPicker({
           )}
           {upload.isError && (
             <Text role="alert" size="small" leading="compact" className="text-ui-fg-error px-6">
-              {reasonOf(upload.error)}
+              {reasonOf(upload.error, NO_REASON)}
             </Text>
           )}
           <div className="mx-auto w-full max-w-[960px] px-6">

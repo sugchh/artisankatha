@@ -651,6 +651,31 @@ test("a save that fails says so and keeps what was typed, and the next one goes 
   }
 })
 
+test("a save that nobody answers says so in words, and keeps what was typed", async ({
+  page,
+  request,
+}) => {
+  await openEditor(page, request)
+  await typeOver(page, "Greeting", "Vanakkam!")
+  const failures = {
+    // As Caddy answers while the backend restarts: no JSON, and over HTTP/2 no status text either.
+    "an answer with no words": (route: Route) => route.fulfill({ status: 502, body: "" }),
+    "a lost connection": (route: Route) => route.abort(),
+  }
+  for (const [what, fail] of Object.entries(failures)) {
+    await test.step(what, async () => {
+      await page.route(ROUTE, fail)
+      await saveButton(page).click()
+      const answer = says(page, "The About page didn't save. Try again in a minute.")
+      await expect(answer).toBeVisible()
+      await expect(wordsAt(page, "Greeting")).toHaveText("Vanakkam!")
+      await expect(saveButton(page)).toBeEnabled()
+      await expect(answer).toHaveCount(0)
+      await page.unroute(ROUTE)
+    })
+  }
+})
+
 test("a save that the store wasn't told of says so, and Save sends it again until it was", async ({
   page,
   request,

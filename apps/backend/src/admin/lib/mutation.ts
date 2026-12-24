@@ -1,3 +1,4 @@
+import { FetchError } from "@medusajs/js-sdk"
 import {
   onlineManager,
   useMutation,
@@ -44,4 +45,18 @@ export function useAdminMutation<TData, TVariables = void, TContext = unknown>(
   options: AdminMutationOptions<TData, TVariables, TContext>
 ): UseMutationResult<TData, Error, TVariables, TContext> {
   return useMutation(adminMutation(options))
+}
+
+/**
+ * Why a custom action failed: the route's own sentence, or the offline message. Any other failure
+ * says nothing the operator can read, such as an answer with no JSON while the backend restarts,
+ * whose status has no words over HTTP/2, or a lost connection. Then it is `otherwise`, the action's
+ * own sentence.
+ */
+export function reasonOf(error: Error, otherwise: string): string {
+  const said =
+    error instanceof FetchError
+      ? error.message !== (error.statusText ?? "")
+      : error.message === OFFLINE_MESSAGE
+  return said ? error.message : otherwise
 }

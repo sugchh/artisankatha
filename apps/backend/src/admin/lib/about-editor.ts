@@ -14,7 +14,7 @@ import { toast } from "@medusajs/ui"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 
-import { useAdminMutation } from "./mutation"
+import { reasonOf, useAdminMutation } from "./mutation"
 import { sdk } from "./sdk"
 
 // The About editor's state (ADR 0175): the page it shows, read from the saved versions that
@@ -122,7 +122,8 @@ export function useAboutEditor() {
       setUntold(storefront_told ? null : version.id)
       if (storefront_told) toast.success("The About page is saved")
     },
-    onError: (error) => toast.error(error.message),
+    onError: (error) =>
+      toast.error(reasonOf(error, "The About page didn't save. Try again in a minute.")),
   })
 
   /** Saves the page, or says what stops it and goes to the first of what does. */
