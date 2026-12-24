@@ -22,6 +22,7 @@ The same day they answered two rounds of questions, tried three layouts of the f
 - A page under Settings in Admin draws About as a shopper sees it, at a laptop's width or a phone's. The operator types over any words where they stand. A press on a photograph opens its alt text, its place in the order and Replace.
 - There is one Save for the whole page, and it is live at once, with no draft. The last 10 saves are kept whole, the live one among them. Bringing one back puts it in the editor, and Save makes it live.
 - The form holds no hints and no reminders, by the owner's wish.
+- Leaving it with unsaved changes asks first, through the `useBlocker` of the dashboard's own router. So the backend names `react-router-dom`, held to the version Medusa's dashboard pins as ADR 0113 holds the others. The owner said yes to it on 24 December 2026.
 - It is built from Medusa's own parts wherever there is one: its popover, its full-screen window, its drawer, its tabs for the two widths and its table's pager. Medusa 2.23.1 has no image picker, and its dashboard doesn't share its upload box, so the grid of photographs and the typing on the page are the store's own.
 - The picker asks Medusa for 12 pieces at a time, the newest first, and searches once the typing stops. An upload goes through Medusa's own route, so it is cleaned as a piece's photograph is (ADR 0115). On the live store a tile loads the 480 px copy the shop already uses, and not the original.
 

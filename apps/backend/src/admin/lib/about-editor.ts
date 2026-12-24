@@ -53,21 +53,24 @@ export const wordsId = (place: AboutPlace) => `about-${place}`
 /** Something that stops a save: the operator's sentence, and the place whose words it is about. */
 type Problem = Readonly<{ sentence: string; place?: AboutPlace }>
 
+/** Stands in an empty frame while the schema reads the rest of the page. */
+const ANY_PHOTOGRAPH: AboutPhotograph = { url: "https://example.com/", alt: "Any photograph" }
+
 const listed = new Intl.ListFormat("en-GB")
 
-/** All that stops a save of this page. The save's own schema says it, but for an empty frame. */
+/** All that stops a save of this page, as the save's own schema says it, and the frames still empty. */
 function problemsOf({ words, photographs }: EditedAbout): Problem[] {
-  const empty = photographs.flatMap((photograph, at) => (photograph ? [] : [at]))
   const { error } = AboutV1.safeParse({
     words,
-    photographs: photographs.map((photograph) => photograph ?? { url: "", alt: "" }),
+    photographs: photographs.map((photograph) => photograph ?? ANY_PHOTOGRAPH),
   })
-  const problems = (error?.issues ?? []).flatMap(({ message, path: [part, which] }): Problem[] => {
-    if (part === "words") return [{ sentence: message, place: which as AboutPlace }]
-    return empty.includes(which as number) ? [] : [{ sentence: message }]
-  })
+  const problems = (error?.issues ?? []).map(({ message, path: [part, which] }): Problem => ({
+    sentence: message,
+    ...(part === "words" && { place: which as AboutPlace }),
+  }))
+  const empty = photographs.flatMap((photograph, at) => (photograph ? [] : [`${at + 1}`]))
   if (empty.length === 0) return problems
-  const numbers = listed.format(empty.map((at) => String(at + 1)))
+  const numbers = listed.format(empty)
   const missing =
     empty.length === 1 ? `Photograph ${numbers} is missing.` : `Photographs ${numbers} are missing.`
   return [...problems, { sentence: missing }]
