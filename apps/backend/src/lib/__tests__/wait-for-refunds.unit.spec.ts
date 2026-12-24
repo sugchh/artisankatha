@@ -53,7 +53,7 @@ it("opens nothing for a browser that had gone by the time the lock was free, and
   expect(isHeld()).toBe(false)
 })
 
-it("is how every route of Medusa's that opens a change of an order begins, and the confirm of an edit, under the lock of that order", async () => {
+it("is how every route of Medusa's that opens a change of an order begins, and the confirm of an edit and of a receive, under the lock of that order", async () => {
   const asked: [route: string, lock: string][] = []
   const parts: Record<string, unknown> = {
     [Modules.LOCKING]: { execute: async (key: string) => void asked.push([matcher, key]) },
@@ -81,6 +81,7 @@ it("is how every route of Medusa's that opens a change of an order begins, and t
     ["/admin/order-edits/:id/confirm", "order-refunds:of_url"],
     ["/admin/returns", "order-refunds:order_of_body"],
     ["/admin/returns/:id/receive", "order-refunds:order_returned"],
+    ["/admin/returns/:id/receive/confirm", "order-refunds:order_returned"],
     ["/admin/claims", "order-refunds:order_of_body"],
     ["/admin/exchanges", "order-refunds:order_of_body"],
     ["/admin/orders/:id/transfer", "order-refunds:of_url"],

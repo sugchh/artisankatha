@@ -3,6 +3,7 @@ import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { beginReturnOrderWorkflow } from "@medusajs/medusa/core-flows"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
+import { openChangeOf } from "../../src/lib/open-changes"
 import { runUndoCapture } from "../../src/lib/undo-capture"
 import { runSetupStore } from "../../src/scripts/setup-store"
 import { signInOperator } from "../helpers/admin"
@@ -186,6 +187,38 @@ medusaIntegrationTestRunner({
           "credit_note issued 1499 rto",
           "credit_note issued 1499 rto",
         ])
+      })
+
+      it("isn't received once more when it is in, in one go or in two, also from another tab beside the Save, so its refund goes", async () => {
+        const isIn = {
+          status: 400,
+          data: { message: "This return is received already. Nothing is left to do for it." },
+        }
+        for (const goes of [[2], [1, 1]]) {
+          const { id } = await cameBack("online", 2)
+          const pressed = await pressReceive(id)
+          for (const go of goes) await received(pressed.id, go)
+          expect(await operator.press(`/admin/returns/${pressed.id}/receive`)).toMatchObject(isIn)
+          expect(await openChangeOf(container, id)).toBeNull()
+          expect((await operator.refund(id, 2998)).status).toBe(200)
+        }
+
+        const { id } = await cameBack("online")
+        const path = `/admin/returns/${(await pressReceive(id)).id}/receive`
+        const { order } = await operator.pressed(path)
+        const whole = { items: [{ id: order.items[0].id, quantity: 1 }] }
+        await operator.pressed(`${path}-items`, whole)
+        // Both wait for the lock. Whichever is first, nothing is left open.
+        const release = await holdLock(container, `order-refunds:${id}`)
+        const save = operator.press(`${path}/confirm`)
+        const again = new Promise((later) => setTimeout(later, 300)).then(() =>
+          operator.press(path)
+        )
+        await new Promise((later) => setTimeout(later, 900))
+        await release()
+        const answers = await Promise.all([save, again])
+        expect(answers.map(({ status }) => status)).toEqual([200, 400])
+        expect(await openChangeOf(container, id)).toBeNull()
       })
 
       it("waits while the order has an edit open or a refund under way, and says so", async () => {
