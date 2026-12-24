@@ -11,6 +11,7 @@ import {
   formatINRWithPaise,
   formatMonthAndYear,
   grievanceOfficerDetails,
+  isSeen,
   istDate,
   orderNumber,
   percentFromRateBp,
@@ -437,12 +438,15 @@ function taxDocuments({ Document, Page, Text, View }: ReactPdf) {
     )
   }
 
-  /** A party's block: its role, lighter, above its lines. */
+  /**
+   * A party's block: its role, lighter, above its lines. An address from before the checkout refused a
+   * field with nothing to see in it can hold one, and React PDF can't draw a line of soft hyphens alone.
+   */
   function Party({ role, lines }: Readonly<{ role: string; lines: readonly string[] }>) {
     return (
       <View>
         <Text style={[styles.small, styles.muted]}>{role}</Text>
-        {lines.map((line, index) => (
+        {lines.filter(isSeen).map((line, index) => (
           <Text key={index}>{line}</Text>
         ))}
       </View>

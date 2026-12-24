@@ -35,6 +35,7 @@ Slice 64 in round 3. Until now the store charged GST at the checkout (ADR 0117) 
 - One font: the storefront's Bricolage Grotesque made a TrueType file at weight 400 (`apps/backend/fonts/`, with its OFL), its figures tabular, and every amount with its paise (`formatINRWithPaise`, ₹1,549.00), so a column lines up on its decimal point: DESIGN.md's Rupee Rule says so for a tax document, and its line "The tax invoice" gives the PDF's measures. React PDF draws a WOFF2 file blank while its text still extracts, so a test holds the font to TrueType. The renderer reads it from the backend's working folder, which the production image must copy beside the build (round 4). Black ink, labels lighter by opacity, and no colour of the store's: it is a tax document that is printed. Hyphenation is off, except that a word longer than 18 characters may break where it doesn't fit its column, so a long title or address line stays inside it.
 - A PDF is drawn on each download and never stored: the row holds everything it states, and one invoice draws the same file every time, its creation date the time it was issued.
 - The font has Latin letters and `₹`. React PDF draws a character the font lacks in Helvetica, which has no Bengali or Devanagari either, so a name or an address in another script prints as wrong letters; an Issue says so.
+- React PDF can't draw a line of soft hyphens alone. The checkout takes no such field since 24 December 2026 (ADR 0099). An order that has one from before gets its documents without that line.
 
 ## Who sees it
 

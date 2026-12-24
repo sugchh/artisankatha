@@ -105,6 +105,30 @@ describe("AddressInput", () => {
     }
   )
 
+  // The store's own (ADR 0099): a soft hyphen and its like print as nothing, so a parcel's label would
+  // lack the line, and its invoice can't be drawn with one.
+  it("takes signs that print as nothing for an empty field, and leaves them inside a name", () => {
+    const nothing = {
+      ...{ softHyphen: "\u00AD", zeroWidthSpace: "\u200B", joiner: "\u200D", mark: "\u200E" },
+      ...{ variation: "\uFE0F", graphemeJoiner: "\u034F", hangulFiller: "\u3164" },
+      ...{ blankBraille: "\u2800", tag: "\u{E0041}", several: "\u00AD \u2060\u00AD" },
+    }
+    for (const [name, value] of Object.entries(nothing)) {
+      for (const field of ["first_name", "last_name", "address_1", "address_2", "city"] as const) {
+        const { error } = AddressInput.safeParse({ ...asha, [field]: value })
+        expect(
+          error?.issues.map(({ message }) => message),
+          `${name} in ${field}`
+        ).toEqual([ADDRESS_FIELD_ERRORS[field]])
+      }
+      expect(AddressInput.parse({ ...asha, landmark: value }).landmark, name).toBeNull()
+    }
+    // Bengali and Hindi write some letters with a joiner between them.
+    for (const first_name of ["\u09B0\u200D\u09CD\u09AF\u09BE", "\u0915\u094D\u200C\u0937"]) {
+      expect(AddressInput.parse({ ...asha, first_name }).first_name).toBe(first_name)
+    }
+  })
+
   it("names every field's error in the interface's voice, with no apology", () => {
     for (const message of [
       ...Object.values(ADDRESS_FIELD_ERRORS),
@@ -133,6 +157,15 @@ const body = {
 }
 
 describe("AddressBody", () => {
+  it("refuses a field that holds nothing to see, as it refuses an empty one", () => {
+    const said = (address: object) =>
+      AddressBody.safeParse(address).error?.issues.map(({ message }) => message)
+    expect(said({ ...body, address_1: "\u00AD" })).toEqual([ADDRESS_FIELD_ERRORS.address_1])
+    expect(said({ ...body, metadata: { v: 1, landmark: "\u00AD" } })).toEqual([
+      ADDRESS_BODY_ERRORS.shape,
+    ])
+  })
+
   it("takes an address as the checkout writes it, with a landmark or without one", () => {
     expect(AddressBody.safeParse(body).success).toBe(true)
     const withLandmark = { ...body, metadata: { v: 1, landmark: "Opposite the lake" } }

@@ -50,12 +50,20 @@ export const ADDRESS_BODY_ERRORS = {
 // Postgres can't keep a NUL or a lone half, and a parcel's label prints none of them.
 const shown = (value: string) => !/[\p{Cc}\p{Cs}]/u.test(value)
 
-// A field that is missing or isn't text says what an empty one says.
+// The signs that print as nothing: a space of any kind, a soft hyphen, a joiner, a mark of direction, the
+// blank letters of Korean and of Braille. One inside a name is the shopper's, since Bengali and Hindi join
+// some letters with one.
+const PRINTS_NOTHING = /^[\s\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]*$/u
+
+/** Whether a text has anything in it that a reader sees. */
+export const isSeen = (value: string) => !PRINTS_NOTHING.test(value)
+
+// A field that is missing, isn't text or holds nothing to see says what an empty one says.
 const text = (empty: string, long: string, max: number) =>
   z
     .string({ error: empty })
     .trim()
-    .min(1, empty)
+    .refine(isSeen, empty)
     .max(max, long)
     .refine(shown, HIDDEN_CHARACTER_ERROR)
 
@@ -75,13 +83,13 @@ export const AddressInput = z.object({
   email: z.string().transform(normalizeEmail).refine(isEmail, ADDRESS_FIELD_ERRORS.email),
   address_1: text(ADDRESS_FIELD_ERRORS.address_1, ADDRESS_LENGTH_ERRORS.address_1, LINE_MAX),
   address_2: text(ADDRESS_FIELD_ERRORS.address_2, ADDRESS_LENGTH_ERRORS.address_2, LINE_MAX),
-  // A landmark may be left out: an empty field is none.
+  // A landmark may be left out: a field with nothing to see in it is none.
   landmark: z
     .string()
     .trim()
     .max(LINE_MAX, ADDRESS_LENGTH_ERRORS.landmark)
     .refine(shown, HIDDEN_CHARACTER_ERROR)
-    .transform((value) => (value === "" ? null : value)),
+    .transform((value) => (isSeen(value) ? value : null)),
   city: text(ADDRESS_FIELD_ERRORS.city, ADDRESS_LENGTH_ERRORS.city, CITY_MAX),
   // A code from the store's list of states, and never a name that someone typed.
   province: z
