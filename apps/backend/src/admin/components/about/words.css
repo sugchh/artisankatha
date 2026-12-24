@@ -32,11 +32,12 @@
   outline-color: var(--typed-in);
 }
 
-/* A place with no words shows its name, which takes no room from the caret. */
+/* A place with no words shows its name, faded and still 4.5 to 1 on its ground, which takes no room
+   from the caret. */
 .about-words[data-empty]::before {
   content: attr(aria-label);
   float: left;
   height: 0;
-  opacity: 0.7;
+  opacity: 0.85;
   pointer-events: none;
 }
