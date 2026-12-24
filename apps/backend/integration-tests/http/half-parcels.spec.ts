@@ -3,6 +3,7 @@ import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { overrideClock } from "../../src/lib/clock"
+import { takeScan } from "../../src/lib/courier-scans"
 import { runFollowUpJob } from "../../src/lib/finish-follow-ups"
 import { LOGISTICS_MODULE } from "../../src/modules/logistics"
 import { ShiprocketError, shiprocketClient } from "../../src/modules/shiprocket/client"
@@ -391,6 +392,24 @@ medusaIntegrationTestRunner({
             expect(await operator.moneyOf(orderId)).toMatchObject(PAID)
             later = 0
           }
+        })
+
+        it("which couldn't be kept at first is kept once the database answers, and one that never could says what to press", async () => {
+          const { order, awb } = await pickedUp()
+          const away = jest
+            .spyOn(service(LOGISTICS_MODULE) as Record<string, any>, "listShipments")
+            .mockRejectedValueOnce(new Error("connect ECONNREFUSED"))
+            .mockRejectedValueOnce(new Error("connect ECONNREFUSED"))
+          await desk.scanned(awb, "DELIVERED")
+          expect(await heldOf(order)).toEqual(DELIVERED)
+          expect(reports()).toEqual([])
+
+          away.mockRejectedValue(new Error("connect ECONNREFUSED"))
+          const scan = { awb, label: "DELIVERED", timestamp: null }
+          await expect(takeScan(container, scan, [1])).rejects.toThrow(
+            "The store couldn't keep this scan, and Shiprocket tells of it once, so nothing takes it later. Look at the parcel in Shiprocket, and press Mark as shipped or Mark as delivered on its order. Error"
+          )
+          away.mockRestore()
         })
       })
     })
