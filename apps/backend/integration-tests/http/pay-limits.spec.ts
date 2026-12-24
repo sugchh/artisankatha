@@ -339,6 +339,54 @@ medusaIntegrationTestRunner({
           expect((await press(await bag(inTime), inTime)).status).toBe(200)
         })
 
+        it("keep one whose late payment goes back since its promotion had ended, and none whose payment came in time and made the order", async () => {
+          /** Pay pressed for a bag at 20% off, whose promotion the operator then ends, and paid later. */
+          const paidOnceItEnded = async (headers: Headers, minutes: number) => {
+            const code = `ENDED${minutes}`
+            const { data } = await api.post(
+              "/admin/promotions",
+              {
+                ...{ code, type: "standard", status: "active", is_automatic: false },
+                is_tax_inclusive: true,
+                application_method: {
+                  ...{ type: "percentage", target_type: "items", allocation: "each" },
+                  ...{ max_quantity: 10, value: 20, currency_code: "inr" },
+                },
+              },
+              { headers: admin }
+            )
+            const cart = await bag(headers)
+            const promo_codes = [code]
+            await api.post(`/store/carts/${cart}/promotions`, { promo_codes }, { headers })
+            const { attempt_id, razorpay: handoff } = await pressed(cart, headers)
+            // The database stamps the row by its own clock.
+            await dbConnection.raw(`update payment_attempt set created_at = ? where id = ?`, [
+              ...[new Date(Date.now() + offset), attempt_id],
+            ])
+            await api.post(
+              `/admin/promotions/${data.promotion.id}`,
+              { status: "inactive" },
+              { headers: admin }
+            )
+            advance(minutes * MINUTE)
+            razorpay.pay({ order_id: handoff.order_id })
+            const { status, refund_reason } = await confirmed(attempt_id, headers)
+            return { status, refund_reason: refund_reason ?? null }
+          }
+          const [late, inTime] = [await newAccount(), await newAccount()]
+          await leaveUnpaid(5, late)
+          expect(await paidOnceItEnded(late, 11)).toEqual({
+            ...{ status: "refund_pending", refund_reason: "order_not_made" },
+          })
+          await leaveUnpaid(5, inTime)
+          expect(await paidOnceItEnded(inTime, 5)).toEqual({
+            ...{ status: "converted", refund_reason: null },
+          })
+
+          expect((await press(await bag(late), late)).data.code).toBe("unpaid_limit")
+          expect((await press(await bag(inTime), inTime)).status).toBe(200)
+        })
+
         it("don't close the checkout to the hold that runs, though it is the sixth", async () => {
           const headers = await newAccount()
           await leaveUnpaid(5, headers)

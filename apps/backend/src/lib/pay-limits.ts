@@ -292,7 +292,8 @@ const cameBack = (shipments: readonly ParcelShipmentRow[]) =>
 
 /** What the operator reads of each. deploy/README.md says what to do. */
 const SENTENCES: Readonly<Record<LimitKind, string>> = {
-  unpaid_holds: "An account has held pieces as often as it can in a day, and paid for none of them",
+  unpaid_holds:
+    "An account has held pieces as often as it can in a day, and paid for none of them in time",
   payments_back:
     "As many of an account's payments as a day allows went back, since the bag had changed",
   cash_orders: "An account, or its mobile number, has as many cash orders on their way as it can",
