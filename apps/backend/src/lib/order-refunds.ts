@@ -950,7 +950,11 @@ export async function pressCancel(
     underRefundLock(container, orderId, run, () =>
       cancelUnderLock(container, orderId, canceled_by)
     ).catch(inWords(WORDS.busy))
-  ).catch(inWords(WORDS.booking))
+  )
+    .catch(inWords(WORDS.booking))
+    .catch((error: unknown) => {
+      throw !run && isGivenUp(error) ? refusal(WORDS.givenUp) : error
+    })
 }
 
 /**
@@ -1014,6 +1018,7 @@ async function cancelUnderLock(
  * order whose parcel is booked, comes before any money.
  */
 function mustEnd(error: unknown, before: Order | null, left: Order): boolean {
+  if (isCancelled(left)) return false
   if (before && heldOf(left) < heldOf(before)) return true
   const took = payingPayments(left).some(({ captures }) => (captures ?? []).length > 0)
   const refused = (error as MedusaError | null)?.type === MedusaError.Types.NOT_ALLOWED

@@ -1476,6 +1476,12 @@ medusaIntegrationTestRunner({
             expect(await refund(order, 500)).toEqual({ status: 200, said: "" })
             expect(givenBack(order)).toEqual([500])
             expect(await books(order)).toEqual(books500)
+
+            // Cancel order in the same words, before it has begun.
+            jest.spyOn(payments, "listRefunds").mockImplementationOnce(() => new Promise(() => {}))
+            expect((await cancel(order)).said).toMatch(/so it was given up\./)
+            expect(await cancel(order)).toEqual({ status: 200, said: "" })
+            expect(givenBack(order)).toEqual([500, 1098])
           } finally {
             restore()
             comeBack()
@@ -1514,6 +1520,10 @@ medusaIntegrationTestRunner({
           expect(await job()).toEqual([{ key: `cancel:${order.id}`, outcome: "done" }])
           expect(await books(order)).toMatchObject({ status: "canceled", outstanding: 0 })
           expect(givenBack(order)).toEqual([1598])
+
+          // Pressed once more on what is cancelled, it leaves nothing to finish.
+          expect((await cancel(order)).status).toBe(400)
+          expect(await redisClient().hgetall("cancelling-orders")).toEqual({})
         })
 
         it("of Cancel order, whose last write went and wasn't heard, leaves the order cancelled, its pieces free and its books right", async () => {
