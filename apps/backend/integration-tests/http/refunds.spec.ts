@@ -986,6 +986,11 @@ medusaIntegrationTestRunner({
       })
 
       describe("a refund that Razorpay takes and fails later", () => {
+        const sentFailed = {
+          status: 400,
+          said: "Razorpay had failed the ₹500 refund that the order shows already, so this press sent that one again, and no other. If you meant another ₹500, press Refund again.",
+        }
+
         it("is told with its order, and sent again until it stands, with nothing written on the order twice", async () => {
           const order = await paidOrder()
           await invoiced(order)
@@ -1034,7 +1039,7 @@ medusaIntegrationTestRunner({
           expect(await sentry.reported(order.id, "order_id")).toHaveLength(1)
 
           razorpay.refundMode(order.razorpay_order, "processed")
-          expect(await refund(order, 500)).toEqual({ status: 200, said: "" })
+          expect(await refund(order, 500)).toEqual(sentFailed)
           expect(givenBack(order)).toEqual([500])
           expect(await books(order)).toEqual(books500)
           await eventsHaveRun()
@@ -1116,17 +1121,21 @@ medusaIntegrationTestRunner({
         it("goes once when two presses in the same second send it again", async () => {
           const order = await bounced()
           const presses = await Promise.all([refund(order, 500), refund(order, 500)])
-          expect(presses.map(({ status }) => status).sort()).toEqual([200, 400])
+          expect(presses.map(({ said }) => said).sort()).toEqual([
+            expect.stringMatching(/^Another refund or cancellation/),
+            sentFailed.said,
+          ])
           expect(givenBack(order)).toEqual([500])
           expect(await books(order)).toEqual(books500)
         })
 
-        it("goes once when it is pressed again since Admin shows nothing new of it", async () => {
+        it("is what the press for its amount sends, in words, since Admin shows nothing new of it; one that was meant beside it goes at the next", async () => {
           const order = await bounced()
-          expect(await refund(order, 500)).toEqual({ status: 200, said: "" })
-          expect(await refund(order, 500)).toEqual(went)
+          expect(await refund(order, 500)).toEqual(sentFailed)
           expect(givenBack(order)).toEqual([500])
           expect(await books(order)).toEqual(books500)
+          expect(await refund(order, 500)).toEqual({ status: 200, said: "" })
+          expect(givenBack(order)).toEqual([500, 500])
         })
 
         it("goes once when the operator made it again in Razorpay's dashboard, and then presses Refund", async () => {
@@ -1215,7 +1224,7 @@ medusaIntegrationTestRunner({
           })
 
           expect((await refund(order, 500)).said).toMatch(/already held a refund of ₹700/)
-          expect(await refund(order, 500)).toEqual({ status: 200, said: "" })
+          expect(await refund(order, 500)).toEqual(sentFailed)
           expect(givenBack(order)).toEqual([700, 500])
           expect(await books(order)).toMatchObject({ transactions: [-500, -700] })
 

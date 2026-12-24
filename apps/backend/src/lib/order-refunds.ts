@@ -359,7 +359,8 @@ async function refundUnderLock(
         if (codeOf(error) === REFUND_UNANSWERED) await redisClient().del(lookedKey(orderId))
         throw saidOf(error, Number(bounced.amount))
       })
-      return
+      told.push(...(await untoldIds(container, paymentId)))
+      throw refusal(WORDS.sentFailed(Number(bounced.amount)))
     }
     const waiting = look.standing.unanswered
     const again = waiting.find(same)
