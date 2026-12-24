@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test"
 
 import { adminApi, signInToAdmin } from "../admin-api"
+import { enlargeText, expectTextInsideBoxes } from "../browse/checks"
 import { forgetAbout, saveAbout, sixPhotographs } from "../stack/about"
 import { STOREFRONT } from "../stack/addresses"
 import { expectAdminAccessible, expectNoSidewaysScroll } from "./checks"
@@ -280,6 +281,46 @@ test("a save in another tab is in the drawer when the operator comes back, and m
     await versionsButton(page).click()
     await expect(listed(page).nth(0)).toContainText("Vanakkam!")
     await expect(listed(page).nth(1)).toContainText("Tashi delek!")
+  } finally {
+    await saveAbout(api)
+  }
+})
+
+test("the drawer holds its longest words, and Admin's text at 200 percent", async ({
+  page,
+  request,
+}) => {
+  const api = await adminApi(request)
+  try {
+    await saveAbout(api, { greeting: "W".repeat(24), title: "W".repeat(40) })
+    await saveAbout(api)
+    await signInToAdmin(page)
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: 844 })
+      await page.goto(EDITOR)
+      await versionsButton(page).click()
+      await expect(listed(page).nth(1)).toContainText("WWW")
+      for (const percent of [100, 200]) {
+        await enlargeText(page, percent)
+        await expectTextInsideBoxes(page, drawer(page))
+        /** The rows whose words, or what stands beside them, run out of their room. */
+        const crowded = await listed(page).evaluateAll((rows) =>
+          rows
+            .filter((row) => {
+              const words = document.createRange()
+              words.selectNodeContents(row.firstElementChild!)
+              const room = row.firstElementChild!.getBoundingClientRect().right
+              const beside = row.lastElementChild!.getBoundingClientRect().right
+              return (
+                [...words.getClientRects()].some(({ right }) => right > room + 0.5) ||
+                beside > row.getBoundingClientRect().right
+              )
+            })
+            .map((row) => row.textContent)
+        )
+        expect(crowded, `${width} px at ${percent} percent`).toEqual([])
+      }
+    }
   } finally {
     await saveAbout(api)
   }
