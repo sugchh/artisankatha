@@ -1765,6 +1765,12 @@ medusaIntegrationTestRunner({
               restore()
               await goOn()
             }
+            // Medusa undoes the steps of such a run, which reserves the pieces again.
+            const { data } = await api.get(`/admin/orders/${order.id}?fields=items.id`, admin)
+            await container
+              .resolve(Modules.INVENTORY)
+              .restoreReservationItemsByLineItem(data.order.items.map(({ id }: Placed) => id))
+            expect(await reserved(order)).toBe(2)
             await job()
             expect(await reserved(order)).toBe(0)
             expect(await books(order)).toEqual({
