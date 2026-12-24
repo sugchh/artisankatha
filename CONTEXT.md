@@ -42,8 +42,12 @@ _Avoid_: Store settings, feature flags, maintenance mode
 The page in Admin's Settings that draws the About page as a shopper sees it, where the operator types over any of its words and changes any of its six photographs. One Save puts the whole page live (ADR 0175).
 _Avoid_: CMS, page builder, About form
 
+**Place of About**:
+One of the 16 texts of the About page that the operator types over, such as the greeting or the closing line. Each has a name and a limit on its letters, and one alone has paragraphs. In code they are the shared `ABOUT_PLACES`. A craft's place is another thing: the district or village it is at home in.
+_Avoid_: Field, block, slot
+
 **Saved version**:
-One save of the About editor, kept whole: every word of the page and its six photographs. The newest is the live one. The last 10 are kept, and the operator can bring any of them back into the editor. In code it is a `saved_version` row of the pages module, and what it holds is the shared `AboutV1`.
+One save of the About editor, kept whole: every word of the page and its six photographs. The newest that the store can read is the live one. The last 10 are kept, and the operator can bring any of them back into the editor. In code it is a `saved_version` row of the pages module, and what it holds is the shared `AboutV1`.
 _Avoid_: Draft (a save is live at once), revision, backup
 
 **Release's words**:

@@ -6,7 +6,7 @@ status: accepted
 
 About's words were a content file, so a new sentence took a pull request and a release. Its photographs were chosen by a rule, and the owner wants to choose them. The owner picked the page's new design on 24 December 2026, on a canvas, and asked for two things: to edit its words and its photographs in the backend, and a page that Next.js keeps as static HTML, since it seldom changes.
 
-The same day they answered two rounds of questions, tried three layouts of the form in Admin and chose this one. Nothing is built yet.
+The same day they answered two rounds of questions, tried three layouts of the form in Admin and chose this one.
 
 ## What the operator can change
 
@@ -24,7 +24,7 @@ The same day they answered two rounds of questions, tried three layouts of the f
 - The form holds no hints and no reminders, by the owner's wish.
 - Leaving it with unsaved changes asks first, through the `useBlocker` of the dashboard's own router. So the backend names `react-router-dom`, held to the version Medusa's dashboard pins as ADR 0113 holds the others. The owner said yes to it on 24 December 2026.
 - It is built from Medusa's own parts wherever there is one: its popover, its full-screen window, its drawer, its tabs for the two widths and its table's pager. Medusa 2.23.1 has no image picker, and its dashboard doesn't share its upload box, so the grid of photographs and the typing on the page are the store's own.
-- The picker asks Medusa for 12 pieces at a time, the newest first, and searches once the typing stops. An upload goes through Medusa's own route, so it is cleaned as a piece's photograph is (ADR 0115). On the live store a tile loads the 480 px copy the shop already uses, and not the original.
+- The picker asks Medusa for 12 pieces at a time, the newest first, and searches once the typing stops. An upload goes through Medusa's own route, so it is cleaned as a piece's photograph is (ADR 0115). On the live store a tile, and each of the six in the drawing, loads the 480 px copy the shop already uses, and not the original. Admin is built before anybody knows which store it is for, so the backend's About route says where the copies are (`small_copies_at`).
 
 ## Two drawings of one page
 
@@ -32,7 +32,7 @@ The editor can't show the storefront's own page. That page is drawn on the Next.
 
 ## How it is kept
 
-- A module of the store's own holds one row for each save: which page it is of, its words and photographs as one checked value, and when it was saved. The newest row is live. The page's name is a column, because the owner means to make the home editable too.
+- A module of the store's own holds one row for each save: which page it is of, its words and photographs as one checked value, and when it was saved. The newest row that the store can read is live. One whose shape it can't, such as another release's, is passed over on the store and in the editor, and still counts among the last 10. The page's name is a column, because the owner means to make the home editable too.
 - A photograph is kept as its address, its alt text and nothing else. A photograph chosen from a piece stays on About when the piece loses it, sells out or is deleted, since nothing found in Medusa 2.23.1 deletes the file for any of these.
 - The shape of the value is a schema in the shared package, which the editor, the save and the storefront all read.
 - The release's words move from `content/about.md` to the shared package, since the editor opens on them too until the first save, and Admin can't read the storefront's files.
@@ -43,6 +43,7 @@ The editor can't show the storefront's own page. That page is drawn on the Next.
 - The storefront reads the saved page inside `"use cache"`, under a tag of its own, `about`, for as long as Next.js keeps anything (`cacheLife("max")`). It no longer waits for a request, so Next.js writes the page to disk as HTML. The bag, the sign-in and the pause notice still come with each visit, and a direct visit still opens on the loader (ADR 0159).
 - About asks the catalogue for nothing. That is why "What we sell" and the count of pieces go: with either, the page would be redrawn each time stock moves.
 - The save's last step drops the tag through `POST /api/revalidate` (ADR 0050), and the next visit draws the page again.
+- **The storefront may not hear of a save.** The save is kept all the same, and the store can show the version before for up to 30 days, which is how long Next.js keeps it. So the save's answer says whether the storefront was told. When it wasn't, the editor says that the store doesn't show the page yet, and Save stays on to send it again. Nothing is unsaved then, so leaving asks nothing.
 - **A build can't know what was saved.** The image is built with the network off (ADR 0146). It holds the page with the release's words and no photographs.
 - **The backend may not answer just after a save.** The page then shows the release's words too, and not an error.
 - **So the release's words last a minute, wherever they come from**, while a saved version lasts until the next save. The first visit after that minute still gets the release's words, and it makes Next.js ask Medusa again. The next visit has the saved ones. After a release that first visit is meant to be the release's own: the check of the live store (`deploy/live.mjs`) opens About.
@@ -79,12 +80,28 @@ The picker, in Admin on a throwaway database with 3,073 pieces and 9,182 photogr
 | A search for "saree"                          | 20 ms       | 11 KB      |
 | Every piece at once                           | 412 ms      | 2,672 KB   |
 
-Not measured yet, and the build's to show: what six photographs in place of three do to About's largest paint and its bytes. The speed budget has no row for About today, so the build adds one and gives the owner the numbers before it merges.
+## Measured
+
+With `npm run test:lhci` on the owner's Mac on 24 December 2026, on the row for About that the build added to the speed budget. The old page is `main` at e1ee01a9. The two took turns, three runs each. Lighthouse CI ran on Chromium 1255, since the Mac doesn't hold the build that Playwright pins, 1259.
+
+| On a slow phone      | The old page            | The new page |
+| -------------------- | ----------------------- | ------------ |
+| Largest paint        | 2.00 s                  | 1.73 s       |
+| Bytes in all         | 352 KB                  | 362 KB       |
+| Bytes of photographs | 86.5 KB (8 photographs) | 89.5 KB (6)  |
+| Heaviest photograph  | 20.9 KB                 | 22.8 KB      |
+| Bytes of script      | 148.5 KB                | 148.5 KB     |
+
+- Nothing jumps while either page loads.
+- Part of the gain is the static page's and not the design's. The two weren't measured apart.
+- The bytes hang on the six that the operator chooses. These are the seed's. The row allows 500 KB in all, and no photograph over 120 KB.
 
 ## What it changes in older records
 
 - ADR 0125: About's words are the operator's and no longer a content file's, and its opening, "What we sell" and its count go. The rest stands: Help and the policies are files, and a pull request changes them, since they are promises.
 - ADR 0050: a third tag beside `catalog` and `settings`.
+- ADR 0051: "A missed call heals within the hour anyway" isn't true of About, whose next save heals it. So the editor says when a call was missed.
+- ADR 0162: the image check runs a case of Admin's beside the Caddy cases, and a fifth thing starts it, `tests/e2e/admin-api.ts`, whose sign-in that case calls.
 - DESIGN.md's Chalk Is Warmth Rule: About's greeting is no longer from the closed list, and it has no language mark.
 
 ## Considered options
@@ -102,6 +119,7 @@ Not measured yet, and the build's to show: what six photographs in place of thre
 
 - One visit after each release can read the release's words. Until the six are chosen, every visit does.
 - The operator can publish a mistake. The saves before it are the way back.
+- A save that is sent again is a version of its own, and takes one of the last 10.
 - Two people who save at once: the later save wins, and the earlier one is among the last 10. One person edits the store.
 - A sentence that names SPECTRA can be changed here while the invoices, Help and the terms keep the business record's name. The owner knows.
 - A screen reader reads a greeting such as "Vanakkam!" by English rules.
