@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 
-import { EVENTS_AN_HOUR, UNLABELLED_A_DAY, scrubForSentry, sentryServerOptions } from "./sentry"
+import { EVENTS_AN_HOUR, VISITORS_A_DAY, scrubForSentry, sentryServerOptions } from "./sentry"
 
 // The seam is the event or breadcrumb as Sentry hands it to beforeSend and
 // beforeBreadcrumb: a JSON-like value whose personal keys must go and whose
@@ -282,7 +282,9 @@ describe("sentryServerOptions", () => {
         { ...failure("bag_read_failed"), ...thrown("TypeError") },
         { ...failure("bag_read_failed"), ...thrown("ZodError") },
       ]
-      for (const kind of kinds) {
+      for (const [at, kind] of kinds.entries()) {
+        // Each pair in an hour of its own, a day after the one before: a day takes sixty in all.
+        vi.setSystemTime(Date.UTC(2026, 11, 21 + Math.floor(at / 2), 5))
         const sent = Array.from({ length: 20 }, () => beforeSend(kind))
         expect(sent.filter(Boolean), JSON.stringify(kind)).toHaveLength(EVENTS_AN_HOUR)
       }
@@ -297,9 +299,104 @@ describe("sentryServerOptions", () => {
       }
       const sent = [0, 1, 2, 3].reduce((sum, hour) => sum + flood(hour), 0)
 
-      expect(sent).toBe(UNLABELLED_A_DAY)
+      expect(sent).toBe(VISITORS_A_DAY)
       expect(beforeSend(failure("refund_failed"))).not.toBeNull()
       expect(flood(24)).toBe(49)
+    })
+
+    // What nobody outside can set off has a count of its own (ADR 0150), record by record: a dozen
+    // refunds that go on failing would otherwise hide the thirteenth.
+    it("hears of every record whose money is stuck, whatever else failed that day and however many there are", () => {
+      const { beforeSend } = optionsAt("2026-12-21T04:30:00.000Z")
+      for (let at = 0; at < 200; at += 1) {
+        beforeSend({ transaction: `GET /page-${at}` })
+        beforeSend(failure(`page_${at}_failed`))
+        beforeSend(failure("limit_reached"))
+      }
+      const refunds = Array.from({ length: 40 }, (_, at) => ({
+        tags: { label: "refund_failed", order_id: `order_${at}` },
+      }))
+
+      expect(refunds.map((refund) => beforeSend(refund))).toEqual(refunds)
+      expect(beforeSend(failure("checkout_confirm_failed"))).not.toBeNull()
+    })
+
+    it("hears what is said of a record twice a day, and whatever else is said of it", () => {
+      const { beforeSend } = optionsAt("2026-12-21T04:30:00.000Z")
+      const said = (value: string, order_id = "order_1") => ({
+        tags: { label: "refund_failed", order_id },
+        exception: { values: [{ type: "refund_failed", value }] },
+      })
+      const heard = (value: string, order?: string) => beforeSend(said(value, order)) !== null
+      const hourly = Array.from({ length: 24 }, (_, hour) => {
+        vi.setSystemTime(Date.UTC(2026, 11, 22, hour))
+        return heard("Razorpay refused it: the balance is low")
+      })
+
+      expect(hourly.filter(Boolean)).toHaveLength(2)
+      expect(heard("Razorpay refused it: the balance is low", "order_2")).toBe(true)
+      expect(heard("It never reached Razorpay")).toBe(true)
+      vi.setSystemTime(Date.UTC(2026, 11, 23))
+      expect(heard("Razorpay refused it: the balance is low")).toBe(true)
+    })
+
+    it("stops at six a day for a record whose words change each time", () => {
+      const { beforeSend } = optionsAt("2026-12-21T04:30:00.000Z")
+      const sent = Array.from({ length: 48 }, (_, half) => {
+        vi.setSystemTime(Date.UTC(2026, 11, 22, 0, half * 30))
+        return beforeSend({
+          tags: { label: "email_not_sent", template: "email-code" },
+          exception: { values: [{ type: "Error", value: `not sent notification=${half}` }] },
+        })
+      })
+
+      expect(sent.filter(Boolean)).toHaveLength(6)
+    })
+
+    it("hears twelve times a day of what a shopper can set off with as many accounts or presses as he likes", () => {
+      const { beforeSend } = optionsAt("2026-12-21T00:00:00.000Z")
+      const day = Array.from({ length: 48 }, (_, half) => {
+        vi.setSystemTime(Date.UTC(2026, 11, 21, 0, half * 30))
+        return [
+          beforeSend({ tags: { label: "limit_reached", customer_id: `cus_${half}` } }),
+          beforeSend({ tags: { label: "razorpay_start_failed", attempt_id: `pa_${half}` } }),
+        ]
+      })
+
+      expect(day.filter(([limit]) => limit)).toHaveLength(12)
+      expect(day.filter(([, start]) => start)).toHaveLength(12)
+    })
+
+    it("counts a page's failures with a label among the day's sixty", () => {
+      const { beforeSend } = optionsAt("2026-12-21T00:00:00.000Z")
+      const sent = Array.from({ length: 100 }, (_, at) => [
+        beforeSend(failure(`page_${at}_failed`)),
+        beforeSend({ transaction: `GET /page-${at}` }),
+      ])
+
+      expect(sent.flat().filter(Boolean)).toHaveLength(60)
+    })
+
+    it("leaves room in the month for the store's own reports, though both servers are flooded all month", () => {
+      const pages = Array.from({ length: 10 }, (_, at) => ({ transaction: `GET /page-${at}` }))
+      const labels = {
+        backend: ["limit_reached", "razorpay_start_failed", "email_not_sent"],
+        storefront: ["sign_in_failed", "register_failed", "address_save_failed"],
+      }
+      let sent = 0
+      for (const its of Object.values(labels)) {
+        const { beforeSend } = optionsAt("2026-12-01T00:00:00.000Z")
+        const flood = [...pages, ...its.map(failure)]
+        for (let hour = 0; hour < 31 * 24; hour += 1) {
+          vi.setSystemTime(Date.UTC(2026, 11, 1, hour))
+          for (let at = 0; at < 13; at += 1) {
+            const said = { exception: { values: [{ type: "Error", value: `${hour} ${at}` }] } }
+            sent += flood.filter((event) => beforeSend({ ...event, ...said }) !== null).length
+          }
+        }
+      }
+
+      expect(sent).toBe(4_650)
     })
 
     it("starts again at the next hour", () => {

@@ -320,7 +320,12 @@ export { capitalise, countInWords, fullStop, listInWords, pieceNoun, pieces } fr
 export { EMAIL_MARK_PATH } from "./email-mark"
 export { OrderingBody, type OrderingBodyOutput, type OrderingDTO } from "./contracts/ordering"
 export { StorefrontResponse, type StorefrontDTO } from "./contracts/storefront"
-export { scrubForSentry, sentryServerOptions, type SentryRuntime } from "./sentry"
+export {
+  scrubForSentry,
+  sentryServerOptions,
+  type BackendLabel,
+  type SentryRuntime,
+} from "./sentry"
 export {
   COD_REFUSAL_REASONS,
   cashAllowed,
