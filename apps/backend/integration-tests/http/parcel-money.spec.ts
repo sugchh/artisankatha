@@ -506,6 +506,66 @@ medusaIntegrationTestRunner({
           })
         })
 
+        it("is captured whole or not at all, since Medusa never takes the rest of one that was captured in part", async () => {
+          const { orderId } = await deliveredUnrecorded()
+          const { data } = await api.get(
+            `/admin/orders/${orderId}?fields=*payment_collections.payments`,
+            { headers: admin }
+          )
+          const capture = `/admin/payments/${data.order.payment_collections[0].payments[0].id}/capture`
+
+          expect(await operator.press(capture, { amount: 100 })).toMatchObject({
+            status: 400,
+            data: {
+              message:
+                "Nothing was saved. This payment is for ₹1,598, and is captured whole: Medusa never takes the rest of one that was captured in part. Press Capture payment on the order's page.",
+            },
+          })
+          expect((await operator.moneyOf(orderId)).recorded).toEqual([])
+          // As Admin sends it.
+          expect((await operator.press(capture, { amount: 1598 })).status).toBe(200)
+          expect((await operator.moneyOf(orderId)).recorded).toEqual(["capture 1598"])
+        })
+
+        it("is opened for exactly what the order owes, and never marked as paid for more than that", async () => {
+          const orderId = await placedPrepaid()
+          const { data } = await api.get(`/admin/orders/${orderId}?fields=display_id`, {
+            headers: admin,
+          })
+          const number = `order #${data.order.display_id}`
+          const open = async (amount: number) => {
+            const made = await operator.press("/admin/payment-collections", {
+              ...{ order_id: orderId, amount },
+            })
+            return { status: made.status, said: made.data.message }
+          }
+          const only =
+            "Nothing was saved. A payment is opened for exactly what the order still owes"
+          expect(await open(100)).toEqual({
+            status: 400,
+            said: `${only}, and ${number} owes nothing.`,
+          })
+
+          await operator.edited(orderId, { quantity: 2 })
+          expect(await open(1498)).toEqual({
+            status: 400,
+            said: `${only}, and ${number} owes ₹1,499.`,
+          })
+          // A second one beside the one that Medusa opened for the edit.
+          expect(await open(1499)).toEqual({ status: 200, said: undefined })
+
+          expect((await (await operator.markAsPaid(orderId))()).status).toBe(200)
+          expect(await (await operator.markAsPaid(orderId))()).toMatchObject({
+            status: 400,
+            data: {
+              message: `Nothing was saved. This payment is for ₹1,499, and ${number} owes nothing now. Reload the page: Admin then shows what is still to be paid.`,
+            },
+          })
+          expect(await operator.moneyOf(orderId)).toMatchObject({
+            ...{ recorded: ["capture 1598", "capture 1499"], outstanding: 0 },
+          })
+        })
+
         it("is refused in words while another run has the order's payment in hand, and recorded by the next press", async () => {
           const { orderId } = await deliveredUnrecorded()
           const capture = await operator.capturePayment(orderId)

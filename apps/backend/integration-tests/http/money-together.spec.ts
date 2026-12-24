@@ -1,6 +1,7 @@
 import { summaryRows } from "@artisankatha/shared"
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
+import { orderEditUpdateItemQuantityWorkflow } from "@medusajs/medusa/core-flows"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { overrideLongestRun } from "../../src/lib/lease"
@@ -219,6 +220,58 @@ medusaIntegrationTestRunner({
             ...{ total_paise: 262_238, taken_out_paise: 174_825 },
           })
         })
+      })
+
+      it("takes the shopper's transfer for what an edit adds, though the order's total has a fraction of a paisa, also beside a refund", async () => {
+        const code = await eighthOff()
+        for (const [bought, edited, given] of [
+          [1, 2, 0],
+          [2, 3, 0],
+          [2, 3, 100],
+          [1, 4, 33.33],
+        ] as const) {
+          const piece = await desk.piece({ price: 999 })
+          const orderId = await desk.placedPrepaid({ lines: [{ piece, quantity: bought }], code })
+          if (given > 0) expect(await refund(orderId, given)).toEqual({ status: 200 })
+          await operator.edited(orderId, { quantity: edited })
+          const before = await operator.moneyOf(orderId)
+          expect(before.outstanding).toBeCloseTo((edited - bought) * 874.125, 1)
+
+          const paid = await (await operator.markAsPaid(orderId))()
+
+          expect({ bought, edited, given, paid: paid.status, said: paid.data.message }).toEqual({
+            ...{ bought, edited, given, paid: 200, said: undefined },
+          })
+          const { outstanding } = await operator.moneyOf(orderId)
+          expect(Math.abs(outstanding)).toBeLessThan(0.01)
+          expect((await desk.ship(orderId)).status).toBe(200)
+        }
+      })
+
+      it("is free to go back once an edit was refused as it was confirmed, and not while that edit is open", async () => {
+        const piece = await desk.piece({ price: 2999, gst: "apparel_threshold" })
+        const code = await promotion({
+          ...{ type: "fixed", target_type: "order", allocation: "across", value: 400 },
+        })
+        const orderId = await desk.placedPrepaid({ lines: [{ piece }], code })
+        const { data } = await api.get(`/admin/orders/${orderId}?fields=items.id`, {
+          headers: admin,
+        })
+        const edit = `/admin/order-edits/${orderId}`
+        await operator.pressed("/admin/order-edits", { order_id: orderId })
+        // What a backend from before the rule left open: at three pieces each is taxed at 18%.
+        await orderEditUpdateItemQuantityWorkflow(container).run({
+          input: { order_id: orderId, items: [{ id: data.order.items[0].id, quantity: 3 }] },
+        })
+        expect((await operator.press(`${edit}/confirm`)).data.message).toContain("taxed at 18%")
+
+        // Not that the order's refunds are in other hands: the refusal gave their lock back.
+        expect((await refund(orderId, 500)).said).toMatch(/^This order has an edit/)
+        expect((await desk.ship(orderId)).message).toMatch(/that isn't finished/)
+        await api.delete(edit, { headers: admin })
+        expect(await refund(orderId, 500)).toEqual({ status: 200 })
+        const { reference } = await desk.shipped(orderId)
+        expect(await desk.parcelsOf(orderId)).toEqual([`${reference} Prepaid 2099 NEW`])
       })
 
       describe("that went back in Razorpay's dashboard beside a refund that failed", () => {

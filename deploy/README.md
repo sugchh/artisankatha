@@ -416,6 +416,15 @@ Refund an order's payment in Admin, under Payments on its page. The store asks R
 
 You can also make a refund in Razorpay's dashboard. On a cancelled order that still owes money the store finds it within the hour, and on any other the next time you press Refund, Cancel order or Create shipment. It then writes it on the order and emails the shopper.
 
+### What Admin offers and the store refuses
+
+Admin is Medusa's own, and offers a few things that would put an order's money wrong. Each says so and changes nothing.
+
+- **"With Carry over promotions on …"**, in a claim or an exchange: switch it off again. The order keeps the prices that it was placed at.
+- **"This payment is for …, and order #… owes …"**, at Mark as paid: the order was edited, or marked as paid already, since you opened its page. Reload it: the button is there only while something is owed.
+- **"The store makes no draft orders"**: have the shopper order in the shop. To write an order down for somebody on the phone, there is no way in Admin.
+- **"The store has no store credit"**, **"The store runs its workflows by itself"**, **"A payment is opened for exactly what the order still owes"**, **"… is captured whole"** and **"A parcel is cancelled, shipped or delivered on its order's page"** come only to a program that uses Admin's API. Use Admin's own buttons.
+
 ### An order that won't cancel
 
 Cancel order says why, and nothing was cancelled or given back:
@@ -610,6 +619,8 @@ What the courier collects, plus what the store holds for the order, has to be wh
 - **"Shiprocket already has another order AK-…"**. Shiprocket holds an order of another buyer under this number, such as one of the old store's or of a day that a restore lost, or a cancelled one. It never makes a second order under a number. Look at it in Shiprocket's panel. If it is this order after all, with the same buyer and pieces, and isn't cancelled, cancel it there, or two couriers come for one parcel. Then press Create shipment: it is booked as AK-…-2.
 
 An edited order's shipment starts afresh by itself, with a new invoice and as AK-…-2, when the first press had failed or you had cancelled the parcel. So does one whose address you corrected. An e-way bill made from the first invoice is no good for the new one: the press stops again, and you make another from the new invoice. Once its parcel is booked, cancel the parcel before you edit the order or its address: the courier goes on to where, and collects what, it was booked for.
+
+Edit order itself refuses a number with **"With 2 of them, each … would cost …, which is taxed at 18%"**. The added piece costs the full price, so each piece would cost more than ₹2,625, where a saree's GST goes from 5% to 18%, and the invoice would still say 5%. Leave the number as it was bought, and have the shopper order the other pieces in an order of their own. If Confirm says so, the edit was open already: cancel it.
 
 ### A parcel that no longer matches its order
 

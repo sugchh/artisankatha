@@ -103,26 +103,37 @@ type EditAction = Readonly<{
 type VersionRow = Readonly<{ item_id: string; version: number }>
 type Rows<Row> = (
   filters: Readonly<{ item_id: readonly string[] }>,
-  config: Readonly<{ order: Readonly<{ version: "ASC" }> }>
+  config: Readonly<{ order: Readonly<{ version: "ASC" }>; relations?: readonly string[] }>
 ) => Promise<(VersionRow & Row)[]>
 
 /** Medusa's order module as it runs. Its type leaves out what it has for each of its records. */
 type OrderRecords = Readonly<{
-  listOrderItems: Rows<Readonly<{ quantity: BigNumberInput }>>
+  listOrderItems: Rows<
+    Readonly<{
+      quantity: BigNumberInput
+      /** Null for the line's own price, as every line is bought at. */
+      unit_price?: BigNumberInput | null
+      item: Readonly<{ unit_price: BigNumberInput }>
+    }>
+  >
   listOrderLineItemAdjustments: Rows<LineDiscount>
   updateOrderChangeActions: (
     rows: readonly Readonly<{ id: string; details: object }>[]
   ) => Promise<unknown>
 }>
 
-/** These lines as they were bought, by their ids. */
-async function linesAsBought(
-  orders: OrderRecords,
+const orderRecords = (container: MedusaContainer) =>
+  container.resolve(Modules.ORDER) as unknown as OrderRecords
+
+/** These lines as they were bought, by their ids, with the price of a piece before its discount. */
+export async function linesAsBought(
+  container: MedusaContainer,
   item_id: readonly string[]
-): Promise<ReadonlyMap<string, BoughtLine>> {
+): Promise<ReadonlyMap<string, BoughtLine & Readonly<{ unit_price: BigNumberInput }>>> {
+  const orders = orderRecords(container)
   const oldestFirst = { order: { version: "ASC" } } as const
   const [versions, discounts] = await Promise.all([
-    orders.listOrderItems({ item_id }, oldestFirst),
+    orders.listOrderItems({ item_id }, { ...oldestFirst, relations: ["item"] }),
     orders.listOrderLineItemAdjustments({ item_id }, oldestFirst),
   ])
   return new Map(
@@ -132,7 +143,8 @@ async function linesAsBought(
       const adjustments = discounts.filter(
         (row) => row.item_id === id && row.version === first.version
       )
-      return [[id, { quantity: first.quantity, adjustments }]]
+      const unit_price = first.unit_price ?? first.item.unit_price
+      return [[id, { quantity: first.quantity, unit_price, adjustments }]]
     })
   )
 }
@@ -146,7 +158,6 @@ export async function shareEditedDiscounts(
   orderId: string
 ): Promise<void> {
   const query = container.resolve(ContainerRegistrationKeys.QUERY)
-  const orders = container.resolve(Modules.ORDER) as unknown as OrderRecords
   const { data: changes } = await query.graph({
     entity: "order_change",
     fields: ["id", "actions.id", "actions.action", "actions.details"],
@@ -177,7 +188,7 @@ export async function shareEditedDiscounts(
       ],
       filters: { id: orderId },
     }),
-    linesAsBought(orders, [...new Set(updates.map(({ reference_id }) => reference_id))]),
+    linesAsBought(container, [...new Set(updates.map(({ reference_id }) => reference_id))]),
   ])
   const order = found[0] as unknown as
     Readonly<{ promotions?: readonly (EditedPromotion | null)[] | null }> | undefined
@@ -188,5 +199,5 @@ export async function shareEditedDiscounts(
       ? [{ id: action.id, details: { ...action.details, adjustments } }]
       : []
   })
-  if (shared.length > 0) await orders.updateOrderChangeActions(shared)
+  if (shared.length > 0) await orderRecords(container).updateOrderChangeActions(shared)
 }

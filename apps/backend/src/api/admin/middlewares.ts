@@ -16,9 +16,11 @@ import {
 } from "@medusajs/framework/http"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 
+import { refuseOtherThanOwed } from "../../lib/admin-payments"
 import { refuseMoreOffDelivery } from "../../lib/delivery-discounts"
 import { validateUploadedImages } from "../../lib/media-validation"
 import { refuseNul } from "../../lib/nul"
+import { shutRoutes } from "../../lib/shut-routes"
 import { waitingForRefunds } from "../../lib/wait-for-refunds"
 import { readListingValues } from "../../modules/catalog/listing-values"
 
@@ -38,7 +40,9 @@ async function validateFacts(req: MedusaRequest, res: MedusaResponse, next: Medu
 // route, after Medusa has read its files, checks each photograph and keeps only a copy with nothing
 // hidden in it (ADR 0115). A change to a promotion on Medusa's own route is refused when it would take
 // a fixed amount off the delivery, or a bigger one (ADR 0173). Medusa's routes that open a change of an
-// order, or confirm an edit, wait for a refund or a cancellation of that order (ADR 0170).
+// order, or confirm an edit, wait for a refund or a cancellation of that order (ADR 0170). Its route that
+// opens a payment takes only what the order owes (ADR 0171), and those that would go round the store's
+// rules are shut (ADR 0174).
 export const adminMiddlewares: MiddlewareRoute[] = [
   { matcher: "/admin/products/:id/details", middlewares: [refuseNul] },
   {
@@ -76,5 +80,7 @@ export const adminMiddlewares: MiddlewareRoute[] = [
   },
   { matcher: "/admin/uploads", method: ["POST"], middlewares: [validateUploadedImages] },
   { matcher: "/admin/promotions/:id", method: ["POST"], middlewares: [refuseMoreOffDelivery] },
+  { matcher: "/admin/payment-collections", method: ["POST"], middlewares: [refuseOtherThanOwed] },
+  ...shutRoutes,
   ...waitingForRefunds,
 ]

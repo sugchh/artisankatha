@@ -67,6 +67,7 @@ A refund in part is another matter. Only the operator knows whether it is still 
 - A refund by UPI is written once for each transfer: the same UTR and amount on the same payment is refused. Another amount under it goes, since the first may have been typed wrong. The same UTR on another order goes too, since one transfer can pay for two.
 - A refund of a cancelled order goes when it is for everything that is left, and at once. Another amount is refused, since the rest is owed too.
 - A refund of a payment that another attempt took is refused: its own attempt gives it back (ADR 0168).
+- Store credit is refused (`POST /admin/orders/:id/credit-lines`). The store has none, and Admin's refund form offers it only beside Medusa's loyalty plugin, so today it takes a program that uses the API. Medusa's route adds what is owed back to the order's total, so no money goes, and the next invoice charges it on the pieces that are left.
 
 ## What was marked as paid
 
