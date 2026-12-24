@@ -33,9 +33,11 @@ import type { Run } from "./tries"
 //   the numbers of a year        invoice:<series>:<year>    whatever issues a document
 //
 // An order's refunds and an attempt are never held together, and the line gives them a place all the
-// same. Nothing else is asked for under the lock of a courier's scan (`courier:<awb>`), of the scans
-// that a shipment keeps (`scans:<awb>`), of an email, or of the order's own id, which Medusa takes for an
-// edit and a delivery.
+// same. Nothing else is asked for under the lock of the scans that a shipment keeps (`scans:<awb>`), or of
+// an email. Medusa takes the order's own id for an edit and a delivery, and asks for more under it: the
+// pieces' ids as an edit is confirmed, the fulfilment's as a parcel is delivered. That one it takes under
+// a scan's lock too (`courier:<awb>`). Nobody who holds a piece or a fulfilment asks for the order's id,
+// so no two wait for each other there either.
 
 /**
  * Medusa's words when a lock is held past the wait, from its in-memory and its Redis locking alike,

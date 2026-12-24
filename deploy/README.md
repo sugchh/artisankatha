@@ -55,6 +55,8 @@ having count(*) > 1 or not exists
 SQL
 ```
 
+**Back to v0.4.0 or before, look at the open parcels in Shiprocket as well, before you go back and again once you are forward.** A courier's scan that the store couldn't take waits on its shipment, and is tried again by itself (ADR 0192). v0.4.0 knows nothing of that: nobody takes such a scan while it runs, and one that fails meanwhile is lost, though Sentry still emails you `courier_event_failed`. An order can then read as on its way when its parcel has arrived, and its cash as unpaid. Once you are forward, the scans that waited are taken by themselves within some minutes. Where an order still says less than Shiprocket does, press Mark as shipped, and then Mark as delivered, as far as the parcel got. Do nothing for one that came back until you are forward: only then is there Receive the parcel.
+
 ## Backups
 
 Every night at 02:30, and before it deploys a commit that has never run healthy there, the server puts an encrypted dump of the database in Cloudflare R2 and in Amazon S3 in Mumbai, and copies the new photographs to Mumbai (ADR 0149). A dump is locked for 30 days and goes a day or two later. The month's first is kept for eight years as well, under `monthly/`. The time in a dump's name is UTC: add 5:30 for India's. Nothing the server holds can delete one sooner. A dump opens with either of two keys, and the server has neither: each is in a password manager of its own.
