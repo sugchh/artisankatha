@@ -270,7 +270,7 @@ test("a search asks once the typing stops, starts at its first page, and a late 
   await expect(picker.getByText(/^2 of \d+ pages$/)).toBeVisible()
 
   const asked = asksOf(page)
-  await searchOf(page).pressSequentially("kantha")
+  await searchOf(page).pressSequentially("kantha", { delay: 40 })
   const pages = Math.ceil(kantha.length / 12)
   await expect(picker.getByText(`1 of ${pages} pages`)).toBeVisible()
   await expect(picker.getByText(`${kantha.length} pieces`)).toBeVisible()
