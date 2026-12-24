@@ -1,3 +1,4 @@
+import { attemptNotFound } from "@artisankatha/shared"
 import type {
   MedusaNextFunction,
   MedusaResponse,
@@ -84,7 +85,7 @@ export async function refuseOthersAttempts(
     : { data: [] }
   const owner = data[0]?.customer_id
   if (!owner || owner !== req.auth_context?.actor_id) {
-    throw new MedusaError(MedusaError.Types.NOT_FOUND, `Payment attempt with id '${id}' not found`)
+    throw new MedusaError(MedusaError.Types.NOT_FOUND, attemptNotFound(String(id)))
   }
   next()
 }

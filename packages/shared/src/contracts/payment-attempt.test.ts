@@ -5,7 +5,9 @@ import {
   PaymentAttemptBody,
   PaymentAttemptConfirmBody,
   PaymentAttemptResponse,
+  SIGNATURE_REFUSED,
   TURNSTILE_TOKEN_HEADER,
+  attemptNotFound,
 } from "./payment-attempt"
 
 // The old payment-attempts.test.ts, at this file's path. The body also carries the total the page
@@ -61,6 +63,14 @@ describe("PaymentAttemptConfirmBody", () => {
       false
     )
     expect(PaymentAttemptConfirmBody.safeParse({ cart_id: "cart_1" }).success).toBe(false)
+  })
+})
+
+// The store's own (ADR 0150): the storefront reads the two back from the backend's answer.
+describe("a refused confirm", () => {
+  it("says which attempt isn't the caller's, or that Razorpay didn't sign the fields", () => {
+    expect(attemptNotFound("pa_01")).toBe("Payment attempt with id 'pa_01' not found")
+    expect(SIGNATURE_REFUSED).toBe("Invalid Razorpay payment signature")
   })
 })
 

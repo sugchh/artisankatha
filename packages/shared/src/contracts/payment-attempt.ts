@@ -41,6 +41,13 @@ export const PaymentAttemptConfirmBody = z.union([RazorpayCheckoutFields, z.stri
 
 export type PaymentAttemptConfirmBody = z.output<typeof PaymentAttemptConfirmBody>
 
+// The backend's words for the two confirms that it refuses for what the browser sent, whichever browser
+// that is: an attempt that isn't the caller's, or is nobody's, and three fields that Razorpay didn't sign
+// for it. The SDK's error keeps a refusal's words and no code, so the storefront tells the two by them
+// from a refusal that is the store's own fault, which it reports (ADR 0150).
+export const SIGNATURE_REFUSED = "Invalid Razorpay payment signature"
+export const attemptNotFound = (id: string) => `Payment attempt with id '${id}' not found`
+
 // What the storefront opens Razorpay's window with: the store's key id, the attempt's Razorpay
 // order, its amount in paise and the currency. Present while a prepaid attempt is live; null for
 // cash on delivery and once the attempt has ended.

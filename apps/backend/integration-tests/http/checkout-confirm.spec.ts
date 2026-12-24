@@ -492,6 +492,36 @@ medusaIntegrationTestRunner({
         expect(PaymentAttemptResponse.parse(own.data).razorpay).toEqual(attempt.razorpay)
       })
 
+      // The store's own (ADR 0150): the storefront reports a confirm that fails, unless the backend refused
+      // what the browser sent, which it knows by the status or by these words.
+      it("refuses what a browser made up by a status or in words of its own", async () => {
+        const cartId = await bag([await piece("made-up")])
+        const other = await bag([await piece("made-up-other")])
+        const { attempt_id, razorpay: handoff } = await started(cartId)
+        const fields = payAtStandIn(String(handoff!.order_id))
+        const forged = { ...fields, razorpay_signature: "a".repeat(64) }
+        const said = async (id: string, body: Record<string, string>, caller: Caller) => {
+          const { status, data } = await confirm(id, body, caller)
+          return [status, data.message]
+        }
+
+        const nobodys = "pa_01KD000000000000000000000Z"
+        expect(await said(nobodys, fields, as(cartId))).toEqual([
+          ...[404, `Payment attempt with id '${nobodys}' not found`],
+        ])
+        const ended: Caller = { headers: { ...headers, authorization: "Bearer x.y.z" } }
+        for (const caller of [as(other), ended, { headers }]) {
+          expect(await said(attempt_id, fields, caller)).toEqual([
+            ...[404, `Payment attempt with id '${attempt_id}' not found`],
+          ])
+        }
+        expect(await said(attempt_id, forged, as(cartId))).toEqual([
+          ...[400, "Invalid Razorpay payment signature"],
+        ])
+        for (let at = 0; at < 20; at += 1) await confirm(attempt_id, forged, as(cartId))
+        expect((await said(attempt_id, forged, as(cartId)))[0]).toBe(429)
+      })
+
       // The store's own cases: settle from the confirm route, for a payment that came after its
       // deadline, and for one the store can't honour, which it refunds at once (ADR 0138).
       it("takes a late payment's piece again while it is free, and makes the order, marked late with a fresh deadline", async () => {

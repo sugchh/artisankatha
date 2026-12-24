@@ -45,7 +45,7 @@ import {
   type DeliveryLookupAnswer,
 } from "@/lib/checkout"
 import { orderPagePath } from "@/lib/confirming"
-import { confirmAttempt, startAttempt } from "@/lib/data/attempt"
+import { confirmAttempt, isBrowsersFault, startAttempt } from "@/lib/data/attempt"
 import { readCheckout } from "@/lib/data/checkout"
 import { readDelivery } from "@/lib/data/delivery"
 import { readOnlineClosed } from "@/lib/data/online-payment"
@@ -428,8 +428,9 @@ async function confirm(attemptId: string, body: PaymentAttemptConfirmBody): Prom
   } catch (error) {
     // The shopper has paid, so a confirm that fails never reads as a failed payment: the job that
     // finishes late payments settles one that Razorpay holds all the same (ADR 0138). A session
-    // Medusa no longer takes is asked for again on the payment-confirming page.
-    reportFailure("checkout_confirm_failed", error)
+    // Medusa no longer takes is asked for again on the payment-confirming page. A refusal of what the
+    // browser sent is no report: any browser can send it, as often as it likes (ADR 0150).
+    if (!isBrowsersFault(error, attemptId)) reportFailure("checkout_confirm_failed", error)
     return "unconfirmed"
   }
   // On time, or late with the pieces still free: the order (ADR 0137).
