@@ -41,6 +41,7 @@ import {
   type RecordedRefund,
 } from "../modules/razorpay/payments"
 import { recordRefundWorkflow } from "../workflows/refunds/record-refund"
+import { recountOrderWorkflow } from "../workflows/refunds/recount-order"
 import { creditRefundWorkflow } from "../workflows/refunds/credit-refund"
 import { forgetCancelling, isCancelling, noteCancelling, noteGivenUp } from "./cancelling-orders"
 import { now } from "./clock"
@@ -48,7 +49,7 @@ import { unfinishedBooking, withdrawBooking } from "./courier-booking"
 import { causeOf } from "./errors"
 import { assertHeld, isGivenUp, isHeld } from "./lease"
 import { isUnderWay, workUnderLock, type LockedRun } from "./locks"
-import { removeTransactions } from "./order-transactions"
+import { hasTwoSummaries, removeTransactions } from "./order-transactions"
 import { PAID_FOR_ORDER_FIELDS, payingPayments } from "./order-view"
 import { redisClient } from "./redis"
 import {
@@ -992,8 +993,7 @@ async function refuseOpenChange(container: MedusaContainer, orderId: string): Pr
  * Finishes what a run left that stopped after the money went: a refund that the order's transactions
  * don't have, and a change of the order's total that was opened and never confirmed, which would have
  * every later refund and cancellation of the order refused. It also takes back what a run wrote that was
- * given up and went on after the next: a transaction or a credit that is there twice, and the pieces that
- * Medusa reserved again of an order that is cancelled. It moves no money. Answers whether it found anything.
+ * given up and went on after the next. It moves no money. Answers whether it found anything.
  */
 async function mendBooks(container: MedusaContainer, order: Order): Promise<boolean> {
   // Only a refund and a cancellation open one of this kind, and both hold the lock that this run holds.
@@ -1007,22 +1007,34 @@ async function mendBooks(container: MedusaContainer, order: Order): Promise<bool
     const amount = actions?.[0]?.amount ?? newest?.amount
     if (amount) await credit(container, order.id, Number(amount))
   }
-  const twice = refundsWrittenTwice(order)
-  if (twice.length > 0) {
+  const twice = await dropSecondOnes(container, order)
+  const missing = refundsNotRecorded(order)
+  for (const { payment, refund } of missing) await record(container, order, payment, refund)
+  const found = twice || stopped.length + missing.length > 0
+  if (!isCancelled(order)) return found
+  const freed = await freePieces(container, order.id)
+  const closed = await closeBooks(container, order.id)
+  return found || freed || closed
+}
+
+/**
+ * Takes back what the books of an order have twice (ADR 0167): a refund's transaction, what it takes off
+ * the total, and the summary that Admin goes by. Answers whether there was any.
+ */
+async function dropSecondOnes(container: MedusaContainer, order: Order): Promise<boolean> {
+  const transactions = refundsWrittenTwice(order)
+  if (transactions.length > 0) {
     assertHeld()
-    await removeTransactions(container, order, twice)
+    await removeTransactions(container, order, transactions)
   }
   const over = creditedTwice(order)
   if (over > 0) await credit(container, order.id, -toRupees(over))
-  const missing = refundsNotRecorded(order)
-  for (const { payment, refund } of missing) await record(container, order, payment, refund)
-  const found = stopped.length + twice.length + over + missing.length > 0
-  if (!isCancelled(order)) return found
-  const [freed, closed] = [
-    await freePieces(container, order.id),
-    await closeBooks(container, order.id),
-  ]
-  return found || freed || closed
+  const summaries = await hasTwoSummaries(container, order)
+  if (summaries) {
+    assertHeld()
+    await recountOrderWorkflow(container).run({ input: { order_id: order.id } })
+  }
+  return summaries || transactions.length + over > 0
 }
 
 /** Frees the pieces of a cancelled order, if any are reserved. Answers whether any were. */

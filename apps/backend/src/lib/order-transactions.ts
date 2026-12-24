@@ -1,8 +1,9 @@
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { Modules } from "@medusajs/framework/utils"
 
-/** Medusa's order module with the writes that its types leave out. */
+/** Medusa's order module with what its types leave out. */
 type Orders = {
+  listOrderSummaries: (of: { order_id: string; version: number }) => Promise<unknown[]>
   updateOrderTransactions: (rows: { id: string; version: number }[]) => Promise<unknown>
   softDeleteOrderTransactions: (ids: string[]) => Promise<unknown>
 }
@@ -21,4 +22,13 @@ export async function removeTransactions(
   const orders = container.resolve(Modules.ORDER) as unknown as Orders
   await orders.updateOrderTransactions(ids.map((id) => ({ id, version })))
   await orders.softDeleteOrderTransactions([...ids])
+}
+
+/** Whether Medusa has more than the one summary of an order as it is now that it goes by. */
+export async function hasTwoSummaries(
+  container: MedusaContainer,
+  { id, version }: Readonly<{ id: string; version: number }>
+): Promise<boolean> {
+  const orders = container.resolve(Modules.ORDER) as unknown as Orders
+  return (await orders.listOrderSummaries({ order_id: id, version })).length > 1
 }

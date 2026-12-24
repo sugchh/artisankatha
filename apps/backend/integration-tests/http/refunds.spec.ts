@@ -1712,22 +1712,34 @@ medusaIntegrationTestRunner({
         })
 
         it("isn't needed when such a run took the refund off the order's total a second time either: Admin offers it to nobody", async () => {
-          const order = await paidOrder()
-          await refund(order, 500)
           const orders = container.resolve(Modules.ORDER)
-          const change = { order_id: order.id, change_type: OrderChangeType.CREDIT_LINE }
-          const { id } = await orders.createOrderChange(change)
-          await orders.addOrderAction({
-            ...{ order_change_id: id, order_id: order.id, amount: 500 },
-            ...{ action: ChangeActionType.CREDIT_LINE_ADD, reference: "payment_collection" },
-          })
-          await orders.confirmOrderChange(id)
-          expect(await books(order)).toMatchObject({ outstanding: -500 })
-          await redisClient().sadd("refunds-given-up", order.id)
-          expect(await job()).toEqual([{ key: `refunds:${order.id}`, outcome: "done" }])
-          expect(await books(order)).toEqual(books500)
-          expect(await job()).toEqual([])
-          expect(givenBack(order)).toEqual([500])
+          for (const leaves of ["a second line", "a second summary alone"] as const) {
+            const order = await paidOrder()
+            await refund(order, 500)
+            if (leaves === "a second line") {
+              const change = { order_id: order.id, change_type: OrderChangeType.CREDIT_LINE }
+              const { id } = await orders.createOrderChange(change)
+              await orders.addOrderAction({
+                ...{ order_change_id: id, order_id: order.id, amount: 500 },
+                ...{ action: ChangeActionType.CREDIT_LINE_ADD, reference: "payment_collection" },
+              })
+              await orders.confirmOrderChange(id)
+            } else {
+              const lower = `totals || '{"current_order_total": 598, "pending_difference": -500}'`
+              await dbConnection.raw(
+                `insert into order_summary (id, order_id, version, totals)
+                 select id || '_2', order_id, version, ${lower} from order_summary
+                 where order_id = ? order by version desc limit 1`,
+                [order.id]
+              )
+            }
+            expect(await books(order)).toMatchObject({ outstanding: -500 })
+            await redisClient().sadd("refunds-given-up", order.id)
+            expect(await job()).toEqual([{ key: `refunds:${order.id}`, outcome: "done" }])
+            expect(await books(order)).toEqual(books500)
+            expect(await job()).toEqual([])
+            expect(givenBack(order)).toEqual([500])
+          }
         })
 
         it("of Cancel order, given up and gone on after another had cancelled it, leaves no piece reserved and no refund written twice", async () => {
