@@ -207,10 +207,18 @@ describe("the last look", () => {
     }
   })
 
-  it("leaves one whose payment goes back to its refund, and an expired one to its own closing", () => {
+  // A second payment of the order can have come after the first went back, and nobody else would find it.
+  it("looks once at one whose payment went back, or still goes back, in the same week", () => {
     for (const status of ["refund_pending", "refunded", "refund_failed"] as const) {
-      expect(lastLook(closed(1, { status }), now)).toBeNull()
+      expect(lastLook(closed(1, { status }), now)).toBe("look")
+      expect(lastLook(closed(7 * 24 * HOUR, { status }), now)).toBe("look")
+      expect(lastLook(closed(7 * 24 * HOUR + 1, { status }), now)).toBeNull()
+      expect(lastLook(closed(HOUR, { status, last_reconciled_at: ago(1) }), now)).toBeNull()
+      expect(lastLook(closed(-1, { status }), now)).toBeNull()
     }
+  })
+
+  it("leaves an expired one to its own closing", () => {
     expect(lastLook(closed(1, { status: "expired", end_reason: "lapsed" }), now)).toBeNull()
   })
 

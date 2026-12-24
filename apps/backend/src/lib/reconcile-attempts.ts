@@ -3,6 +3,7 @@ import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 
 import { CHECKOUT_MODULE } from "../modules/checkout"
+import { REFUND_ATTEMPT_STATUSES } from "../modules/checkout/attempt"
 import {
   lastLook,
   lastLookMadeBetween,
@@ -55,7 +56,7 @@ export async function reconcilePaymentAttempts(
         {
           // Those that ended, once their window has closed (ADR 0169).
           provider: "razorpay",
-          status: ["converted", "expired"],
+          status: ["converted", "expired", ...REFUND_ATTEMPT_STATUSES],
           created_at: { $gt: ended.after, $lt: ended.before },
         },
       ],
@@ -77,7 +78,7 @@ export async function reconcilePaymentAttempts(
 
   const visits: ReconcileVisit[] = []
   for (const attempt of attempts) {
-    const action = reconcileAction(attempt, at) ?? lastLook(attempt, at)
+    const action = lastLook(attempt, at) ?? reconcileAction(attempt, at)
     if (!action) continue
     visits.push({ attempt_id: attempt.id, action })
     const failed = (cause: unknown) =>
