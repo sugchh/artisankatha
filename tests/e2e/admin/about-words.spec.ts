@@ -542,3 +542,77 @@ test("a save that fails says so and keeps what was typed, and the next one goes 
     await saveAbout(await adminApi(request))
   }
 })
+
+test("leaving with unsaved changes asks first, by a link, by Back and by a reload", async ({
+  page,
+  request,
+}) => {
+  await saveAbout(await adminApi(request))
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await signInToAdmin(page)
+  await page.goto("/app/settings/listing-values")
+  const link = (name: string) => page.getByRole("link", { name, exact: true })
+  const question = page.getByRole("alertdialog", {
+    name: "Are you sure you want to leave this form?",
+  })
+  const heading = (name: string) => page.getByRole("heading", { name, level: 1 })
+  /** The browser's own question before a reload, which this answers with "stay". */
+  const asked: string[] = []
+  page.on("dialog", (dialog) => {
+    asked.push(dialog.type())
+    void dialog.dismiss()
+  })
+
+  // Nothing changed, so nothing is asked.
+  await link("About page").click()
+  await expect(wordsAt(page, "Greeting")).toHaveText("Namaskar!")
+  await wordsAt(page, "Greeting").click()
+  await page.reload()
+  await expect(wordsAt(page, "Greeting")).toHaveText("Namaskar!")
+  await page.goBack()
+  await expect(heading("Listing values")).toBeVisible()
+  await link("About page").click()
+
+  await typeOver(page, "Greeting", "Vanakkam!")
+  await link("Listing values").click()
+  await expect(question).toContainText(
+    "You have unsaved changes that will be lost if you exit this form."
+  )
+  await expectAdminAccessible(page)
+  await question.getByRole("button", { name: "Cancel" }).click()
+  await expect(question).toBeHidden()
+  await expect(link("Listing values")).toBeFocused()
+  // The operator goes on where they were, in the middle of a word too.
+  await wordsAt(page, "Greeting").click()
+  await lettersFromTheEnd(page, 1)
+  await page.goBack()
+  await expect(question).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(question).toBeHidden()
+  await expect(wordsAt(page, "Greeting")).toBeFocused()
+  await page.keyboard.type("mm")
+  await expect(wordsAt(page, "Greeting")).toHaveText("Vanakkammm!")
+  await page.keyboard.press("Backspace")
+  await page.keyboard.press("Backspace")
+  await page.evaluate(() => location.reload())
+  await expect.poll(() => asked).toEqual(["beforeunload"])
+  await expect(heading("About page")).toBeVisible()
+  await expect(wordsAt(page, "Greeting")).toHaveText("Vanakkam!")
+
+  try {
+    await saveButton(page).click()
+    await expect(says(page, "The About page is saved")).toBeVisible()
+    await link("Listing values").click()
+    await expect(heading("Listing values")).toBeVisible()
+    await link("About page").click()
+    await typeOver(page, "Greeting", "Nomoshkar!")
+    await link("Listing values").click()
+    await question.getByRole("button", { name: "Continue" }).click()
+    await expect(heading("Listing values")).toBeVisible()
+    await link("About page").click()
+    await expect(wordsAt(page, "Greeting")).toHaveText("Vanakkam!")
+    expect(asked).toHaveLength(1)
+  } finally {
+    await saveAbout(await adminApi(request))
+  }
+})

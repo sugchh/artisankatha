@@ -9,6 +9,7 @@ import { Photograph } from "../../../components/about/photograph"
 import { SCREENS, firstScreen, type Screen } from "../../../components/about/screens"
 import { ShrunkToFit } from "../../../components/about/shrunk-to-fit"
 import { Words } from "../../../components/about/words"
+import { AskBeforeLeaving } from "../../../components/ask-before-leaving"
 import { useAboutEditor } from "../../../lib/about-editor"
 
 // Settings, About page: the About editor (ADR 0175). It draws the store's About page as a shopper
@@ -25,6 +26,7 @@ const AboutEditorPage = () => {
       onValueChange={(screen) => setShown(screen as Screen)}
       className="isolate flex flex-col gap-y-3"
     >
+      <AskBeforeLeaving changed={changed} />
       <EditorHeader changed={changed} saving={saving} onSave={save} />
       {(Object.keys(SCREENS) as Screen[]).map((screen) => (
         <Tabs.Content key={screen} value={screen} asChild>
