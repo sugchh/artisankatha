@@ -297,7 +297,7 @@ export {
 } from "./photographs"
 export {
   ABOUT_ALT_LIMIT,
-  ABOUT_PHOTOGRAPHS,
+  ABOUT_PHOTOGRAPH_COUNT,
   ABOUT_PLACES,
   ABOUT_RELEASE_WORDS,
   paragraphsOf,

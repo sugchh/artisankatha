@@ -137,7 +137,7 @@ export function tidy(box: HTMLElement, rules: TextRules) {
  * Ends what three presses choose where their paragraph ends. The browser ends it at the start of the
  * next one, and what is typed over it would join the two.
  */
-export function chooseOne() {
+export function chooseOneParagraph() {
   const selection = getSelection()!
   const { startContainer, startOffset, endContainer, endOffset } = selection.getRangeAt(0)
   const end = endContainer instanceof Element ? endContainer : endContainer.parentElement

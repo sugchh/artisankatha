@@ -3,7 +3,7 @@ import { useLayoutEffect, useMemo, useRef } from "react"
 
 import { wordsId } from "../../lib/about-editor"
 import {
-  chooseOne,
+  chooseOneParagraph,
   cutToLimit,
   drawIn,
   holdTo,
@@ -58,7 +58,7 @@ export function Words({
       onKeyDown={(event) => event.ctrlKey || event.metaKey || event.stopPropagation()}
       onInput={(event) => onChange(typedIn(event.currentTarget, rules))}
       onCompositionEnd={(event) => cutToLimit(event.currentTarget, rules)}
-      onClick={({ detail }) => paragraphs && detail === 3 && chooseOne()}
+      onClick={({ detail }) => paragraphs && detail === 3 && chooseOneParagraph()}
       onBlur={(event) => tidy(event.currentTarget, rules)}
     />
   )

@@ -1,4 +1,4 @@
-import { ABOUT_ALT_LIMIT, ABOUT_PHOTOGRAPHS, type AboutPhotograph } from "@artisankatha/shared"
+import { ABOUT_ALT_LIMIT, ABOUT_PHOTOGRAPH_COUNT, type AboutPhotograph } from "@artisankatha/shared"
 import { Button, Popover, Textarea } from "@medusajs/ui"
 
 import { Field } from "../field"
@@ -61,7 +61,7 @@ export function PhotographPopover({
             <Button
               size="small"
               variant="transparent"
-              disabled={to < 0 || to >= ABOUT_PHOTOGRAPHS}
+              disabled={to < 0 || to >= ABOUT_PHOTOGRAPH_COUNT}
               onClick={() => onMove(to)}
             >
               {way}

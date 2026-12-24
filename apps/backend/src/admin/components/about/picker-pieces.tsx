@@ -1,22 +1,22 @@
 import type { AboutPhotograph } from "@artisankatha/shared"
-import { Spinner } from "@medusajs/icons"
-import { Button, FocusModal, Table, Text } from "@medusajs/ui"
+import { FocusModal, Table, Text } from "@medusajs/ui"
 import { useRef, useState } from "react"
 
+import { useSmallCopy } from "../../lib/about-editor"
 import { PIECES_ON_A_PAGE, useAboutPieces } from "../../lib/about-pieces"
+import { LoadFailed, Loading } from "./window-parts"
 
 /** The photographs of the pieces that one search finds, a page of 12 pieces at a time. */
 export function PickerPieces({
   search,
-  copiesAt,
   onChoose,
 }: {
   search: string
-  copiesAt: string
   onChoose: (photograph: AboutPhotograph) => void
 }) {
   const [page, setPage] = useState(0)
   const list = useRef<HTMLDivElement>(null)
+  const smallCopyOf = useSmallCopy()
   const { data, isError, isFetching, isPlaceholderData, refetch } = useAboutPieces(search, page)
   const pages = Math.ceil((data?.count ?? 0) / PIECES_ON_A_PAGE)
   const turnTo = (next: number) => {
@@ -42,7 +42,7 @@ export function PickerPieces({
                   >
                     <span className="bg-ui-bg-subtle shadow-elevation-card-rest group-hover:shadow-elevation-card-hover block aspect-[4/5] w-full overflow-hidden rounded-lg">
                       <img
-                        src={copiesAt + photograph.url}
+                        src={smallCopyOf(photograph)}
                         alt={photograph.alt || `Photograph ${position}`}
                         loading="lazy"
                         draggable={false}
@@ -70,24 +70,13 @@ export function PickerPieces({
                   : "The store has no pieces yet."}
             </Text>
           ) : isError ? (
-            <div className="flex flex-col items-start gap-y-4">
-              <Text role="alert" size="small" leading="compact" className="text-ui-fg-error">
-                The pieces didn't load.
-              </Text>
-              <Button
-                size="small"
-                variant="secondary"
-                isLoading={isFetching}
-                onClick={() => void refetch()}
-              >
-                Try again
-              </Button>
-            </div>
+            <LoadFailed
+              sentence="The pieces didn't load."
+              trying={isFetching}
+              onTryAgain={() => void refetch()}
+            />
           ) : (
-            <div role="status" className="flex h-64 items-center justify-center">
-              <Spinner className="text-ui-fg-subtle animate-spin" aria-hidden />
-              <span className="sr-only">Loading the pieces</span>
-            </div>
+            <Loading name="Loading the pieces" />
           )}
         </div>
       </FocusModal.Body>

@@ -1,11 +1,11 @@
 import type { About } from "@artisankatha/shared"
-import { XMark } from "@medusajs/icons"
-import { Button, Drawer, Heading, IconButton, StatusBadge, Text } from "@medusajs/ui"
+import { Button, Drawer, Heading, StatusBadge, Text } from "@medusajs/ui"
 import { useState } from "react"
 
 import { useSavedVersions } from "../../lib/about-editor"
 import { useAskToLeave } from "../../lib/leave"
 import { whenOf } from "../../lib/order-operations"
+import { NamedClose } from "./window-parts"
 
 /** The question before a version replaces changes that aren't saved. */
 const BRING_BACK_QUESTION = {
@@ -46,16 +46,11 @@ export function SavedVersions({
         </Button>
       </Drawer.Trigger>
       <Drawer.Content aria-describedby={undefined}>
-        {/* Drawer.Header's own close button has no name. */}
         <div className="border-ui-border-base flex items-center justify-between gap-x-4 border-b px-6 py-4">
           <Drawer.Title asChild>
             <Heading>Saved versions</Heading>
           </Drawer.Title>
-          <Drawer.Close asChild>
-            <IconButton size="small" variant="transparent" aria-label="Close">
-              <XMark />
-            </IconButton>
-          </Drawer.Close>
+          <NamedClose />
         </div>
         <Drawer.Body className="overflow-y-auto p-0">
           <Versions onBringBack={bringBack} />

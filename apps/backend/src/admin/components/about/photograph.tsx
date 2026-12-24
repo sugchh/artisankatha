@@ -2,7 +2,7 @@ import type { AboutPhotograph } from "@artisankatha/shared"
 import { Popover } from "@medusajs/ui"
 import { useRef, useState } from "react"
 
-import { photographId, type EditedAbout } from "../../lib/about-editor"
+import { photographId, useSmallCopy, type EditedAbout } from "../../lib/about-editor"
 import { PhotographPicker } from "./photograph-picker"
 import { PhotographPopover } from "./photograph-popover"
 
@@ -17,16 +17,14 @@ type Photographs = EditedAbout["photographs"]
 export function Photograph({
   at,
   photograph,
-  copiesAt,
   onChange,
 }: {
   at: number
   photograph: AboutPhotograph | null
-  /** What goes before its address for its small copy. */
-  copiesAt: string
   /** Puts other photographs on the page, made from the six that are there. */
   onChange: (change: (now: Photographs) => Photographs) => void
 }) {
+  const smallCopyOf = useSmallCopy()
   const [picking, setPicking] = useState(false)
   /** The place this photograph moved to, which takes the focus once the popover has closed. */
   const movedTo = useRef<number | null>(null)
@@ -52,7 +50,7 @@ export function Photograph({
             {photograph && (
               // Dragged onto a place's words, it would leave its address among them.
               <img
-                src={copiesAt + photograph.url}
+                src={smallCopyOf(photograph)}
                 alt={photograph.alt}
                 draggable={false}
                 className="about-photograph"
@@ -77,7 +75,6 @@ export function Photograph({
       {picking && (
         <PhotographPicker
           at={at}
-          copiesAt={copiesAt}
           onChoose={(chosen) => {
             put(chosen)
             setPicking(false)

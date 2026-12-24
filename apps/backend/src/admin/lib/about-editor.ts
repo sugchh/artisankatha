@@ -1,5 +1,5 @@
 import {
-  ABOUT_PHOTOGRAPHS,
+  ABOUT_PHOTOGRAPH_COUNT,
   ABOUT_PLACES,
   ABOUT_RELEASE_WORDS,
   AboutV1,
@@ -39,7 +39,7 @@ export type EditedAbout = Readonly<{
 const openingOn = (live: About | undefined): EditedAbout =>
   live ?? {
     words: ABOUT_RELEASE_WORDS,
-    photographs: Array.from({ length: ABOUT_PHOTOGRAPHS }, () => null),
+    photographs: Array.from({ length: ABOUT_PHOTOGRAPH_COUNT }, () => null),
   }
 
 /** Whether two pages say the same and show the same photographs. */
@@ -57,8 +57,8 @@ export const wordsId = (place: AboutPlace) => `about-${place}`
 /** The id of a photograph's frame on the page, the first of the six at 0. */
 export const photographId = (at: number) => `about-photograph-${at}`
 
-/** Something that stops a save: the operator's sentence, and the id of what it is about. */
-type Problem = Readonly<{ sentence: string; about: string }>
+/** Something that stops a save: the operator's sentence, and the id of the element to go to. */
+type Problem = Readonly<{ sentence: string; elementId: string }>
 
 /** Stands in an empty frame while the schema reads the rest of the page. */
 const ANY_PHOTOGRAPH: AboutPhotograph = { url: "https://example.com/", alt: "Any photograph" }
@@ -73,14 +73,14 @@ function problemsOf({ words, photographs }: EditedAbout): Problem[] {
   })
   const problems = (error?.issues ?? []).map(({ message, path: [part, which] }): Problem => ({
     sentence: message,
-    about: part === "words" ? wordsId(which as AboutPlace) : photographId(which as number),
+    elementId: part === "words" ? wordsId(which as AboutPlace) : photographId(which as number),
   }))
   const empty = photographs.flatMap((photograph, at) => (photograph ? [] : [at]))
   if (empty.length === 0) return problems
   const numbers = listed.format(empty.map((at) => `${at + 1}`))
   const missing =
     empty.length === 1 ? `Photograph ${numbers} is missing.` : `Photographs ${numbers} are missing.`
-  return [...problems, { sentence: missing, about: photographId(empty[0]) }]
+  return [...problems, { sentence: missing, elementId: photographId(empty[0]) }]
 }
 
 /**
@@ -96,11 +96,20 @@ export function useSavedVersions(): AboutVersionsDTO["versions"] {
   return data?.versions ?? []
 }
 
+/**
+ * What the editor loads a photograph from: its 480 px copy's address, or its own on a store that makes
+ * no copies (AboutVersionsDTO). It is there once the page is drawn, so nothing is read again for it.
+ */
+export function useSmallCopy(): (photograph: AboutPhotograph) => string {
+  const { data } = useQuery({ ...SAVED_VERSIONS, refetchOnMount: false })
+  return ({ url }) => (data?.small_copies_at ?? "") + url
+}
+
 export function useAboutEditor() {
   const queryClient = useQueryClient()
   const { data, isFetching, errorUpdateCount, refetch } = useQuery(SAVED_VERSIONS)
   // The page as the operator changed it stands beside the one that was read, which may be read again
-  // at any time. It is null while the two are the same.
+  // at any time. It is null while nothing is changed.
   const [edited, setEdited] = useState<EditedAbout | null>(null)
   /** The id of the version that a save here made and the storefront wasn't told of. */
   const [untold, setUntold] = useState<string | null>(null)
@@ -131,14 +140,12 @@ export function useAboutEditor() {
     const problems = problemsOf(page)
     if (problems.length === 0) return save.mutate(page)
     toast.error(problems.map(({ sentence }) => sentence).join(" "))
-    document.getElementById(problems[0].about)?.focus()
+    document.getElementById(problems[0].elementId)?.focus()
   }
 
   return {
     /** The page as the editor shows it, once it has loaded. */
     about,
-    /** What goes before a photograph's address for its small copy, or nothing (AboutVersionsDTO). */
-    copiesAt: data?.small_copies_at ?? "",
     /** The page didn't load. It stays so while the editor tries again, until it does. */
     failed: !about && errorUpdateCount > 0,
     trying: isFetching,

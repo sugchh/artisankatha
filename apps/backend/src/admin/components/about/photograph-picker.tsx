@@ -1,6 +1,5 @@
 import type { AboutPhotograph } from "@artisankatha/shared"
-import { XMark } from "@medusajs/icons"
-import { Button, FocusModal, Heading, IconButton, Input, Text } from "@medusajs/ui"
+import { Button, FocusModal, Heading, Input, Text } from "@medusajs/ui"
 import { useEffect, useRef, useState, type ChangeEvent } from "react"
 
 import { photographId } from "../../lib/about-editor"
@@ -8,6 +7,7 @@ import { focusOn } from "../../lib/leave"
 import { reasonOf, useAdminMutation } from "../../lib/mutation"
 import { sdk } from "../../lib/sdk"
 import { PickerPieces } from "./picker-pieces"
+import { NamedClose } from "./window-parts"
 
 const SEARCH = "about-picker-search"
 /** How long the typing has stopped before Medusa is asked, in ms. */
@@ -18,18 +18,14 @@ const NO_REASON = "The photograph didn't upload. Check that it is 10 MB or small
 
 /**
  * The window where the operator chooses one of About's photographs: a piece's, which brings its alt
- * text, or a file of their own, which has none yet. Medusa's own Header draws a Close with no name,
- * so this writes that row itself.
+ * text, or a file of their own, which has none yet.
  */
 export function PhotographPicker({
   at,
-  copiesAt,
   onChoose,
   onClose,
 }: {
   at: number
-  /** What goes before a photograph's address for its small copy. */
-  copiesAt: string
   onChoose: (photograph: AboutPhotograph) => void
   onClose: () => void
 }) {
@@ -79,11 +75,7 @@ export function PhotographPicker({
               </Button>
               {/* Any image can be chosen, so that a HEIC reaches the route and its sentence. */}
               <input ref={file} type="file" accept="image/*" hidden onChange={uploadChosen} />
-              <FocusModal.Close asChild>
-                <IconButton size="small" variant="transparent" aria-label="Close">
-                  <XMark />
-                </IconButton>
-              </FocusModal.Close>
+              <NamedClose />
             </div>
           </div>
           {upload.isPending && (
@@ -108,7 +100,7 @@ export function PhotographPicker({
           </div>
         </div>
         {/* A new search is a new list, which starts at its first page. */}
-        <PickerPieces key={search} search={search} copiesAt={copiesAt} onChoose={onChoose} />
+        <PickerPieces key={search} search={search} onChoose={onChoose} />
       </FocusModal.Content>
     </FocusModal>
   )

@@ -1,4 +1,4 @@
-import { ABOUT_PHOTOGRAPHS, type AboutPlace } from "@artisankatha/shared"
+import { ABOUT_PHOTOGRAPH_COUNT, type AboutPlace } from "@artisankatha/shared"
 import type { ReactNode } from "react"
 
 import type { Screen } from "./screens"
@@ -90,7 +90,7 @@ export function Drawing({
           <span className="about-button">{words("first_button")}</span>
         </div>
         <div className="about-photographs">
-          {Array.from({ length: ABOUT_PHOTOGRAPHS }, (_, at) => (
+          {Array.from({ length: ABOUT_PHOTOGRAPH_COUNT }, (_, at) => (
             <div key={at} className="about-frame">
               {photograph(at)}
             </div>

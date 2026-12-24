@@ -37,7 +37,7 @@ export const ABOUT_PLACES: Readonly<Record<AboutPlace, Place>> = PLACES
 export type AboutWords = Readonly<Record<AboutPlace, string>>
 
 /** How many photographs a saved version holds. */
-export const ABOUT_PHOTOGRAPHS = 6
+export const ABOUT_PHOTOGRAPH_COUNT = 6
 /** The most letters in a photograph's alt text. */
 export const ABOUT_ALT_LIMIT = 300
 

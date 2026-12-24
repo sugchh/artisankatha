@@ -1,6 +1,11 @@
 import { z } from "zod"
 
-import { ABOUT_ALT_LIMIT, ABOUT_PHOTOGRAPHS, ABOUT_PLACES, type AboutPlace } from "../pages/about"
+import {
+  ABOUT_ALT_LIMIT,
+  ABOUT_PHOTOGRAPH_COUNT,
+  ABOUT_PLACES,
+  type AboutPlace,
+} from "../pages/about"
 
 // What the About editor saves and the storefront draws (ADR 0175): every word of the page, and its
 // six photographs. The editor, the save and the storefront's read all run this one schema, and the
@@ -36,10 +41,10 @@ const isWebAddress = (address: string) =>
 const Photographs = z
   .array(z.object({ url: z.string().trim(), alt: z.string().trim() }))
   .superRefine((photographs, context) => {
-    if (photographs.length !== ABOUT_PHOTOGRAPHS) {
+    if (photographs.length !== ABOUT_PHOTOGRAPH_COUNT) {
       context.addIssue({
         code: "custom",
-        message: `About shows ${ABOUT_PHOTOGRAPHS} photographs, and this has ${photographs.length}.`,
+        message: `About shows ${ABOUT_PHOTOGRAPH_COUNT} photographs, and this has ${photographs.length}.`,
       })
     }
     photographs.forEach(({ url, alt }, at) => {
