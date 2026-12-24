@@ -8,22 +8,42 @@ import { cn } from "@/lib/utils"
 
 /**
  * The fetch of a card's photograph by its place in a grid that opens in the first screen: the
- * first two cards are a phone's first row, and the first four a wide screen's.
+ * first two cards are a phone's first row, and the first four begin a wide screen's. The fifth,
+ * which ends a row of five, waits until it nears the screen: on a phone it stands in the third row,
+ * and would load ahead of its turn there (ADR 0176).
  */
 export const firstRowFetch = (index: number): PhotoFetch =>
   index < 2 ? "high" : index < 4 ? "eager" : "lazy"
 
 /**
- * How a grid lays its cards out. Both are two across on a phone and three from 640 px. `grid`, a
- * listing's, turns four across at 1,024 px. `four`, a row of pieces and the home's Just in, turns
- * four across at 768 px (ADR 0073).
+ * How a grid lays its cards out. Each is two across on a phone and three from 640 px. `grid`, a
+ * listing's, turns five across at 1,024 px. `four`, a row of pieces, turns four across at 768 px
+ * (ADR 0073), and `five`, the home's Just in, turns five across at 1,024 px after that (ADR 0176).
+ * Beside the facet panel, from 1,440 px, each is four across.
  */
-type GridLayout = "grid" | "four"
+type GridLayout = "grid" | "four" | "five"
 
-const GRIDS: Record<GridLayout, string> = {
-  grid: "grid grid-cols-2 gap-x-3 sm:grid-cols-3 sm:gap-x-5 lg:grid-cols-4 lg:gap-x-6",
-  four: "grid grid-cols-2 gap-x-3 sm:grid-cols-3 sm:gap-x-5 md:grid-cols-4 lg:gap-x-6",
+// How wide a card is, for the browser to pick a photograph of that width before it lays the page out.
+// Five across, a card is a fifth of the screen less 35 px, its share of the margins and gaps. It is
+// written as a `calc` because Next.js sizes the list of files by the smallest bare `vw`, so a bare
+// `17vw` would add a file to every card's list.
+const FIVE_ACROSS = "(min-width: 64rem) calc(20vw - 35px)"
+const FOUR_ACROSS = "(min-width: 48rem) 22vw"
+
+/** What each layout adds to the grid's two and three across, and how wide its cards are. */
+const LAYOUTS: Record<GridLayout, Readonly<{ columns: string; widest: string; sizes: string }>> = {
+  grid: { columns: "lg:grid-cols-5", widest: "243px", sizes: FIVE_ACROSS },
+  four: { columns: "md:grid-cols-4", widest: "310px", sizes: FOUR_ACROSS },
+  five: {
+    columns: "md:grid-cols-4 lg:grid-cols-5",
+    widest: "243px",
+    sizes: `${FIVE_ACROSS}, ${FOUR_ACROSS}`,
+  },
 }
+const GRID = "grid grid-cols-2 gap-x-3 sm:grid-cols-3 sm:gap-x-5 lg:gap-x-6"
+/** The facet panel takes three of the twelve columns, and leaves a card 227 px. */
+const BESIDE_PANEL = { columns: "xl:grid-cols-4", widest: "227px" } as const
+
 // The space between two rows of cards stands under each card, inside its cell, and the grid takes the
 // last row's back. A row gap of the grid's own would be the least height of every row a card spans:
 // a card with no first line would keep it there, 32 px and not 12 under its photograph.
@@ -37,19 +57,13 @@ const CELL = "pb-6 sm:pb-7 md:pb-8"
 // The cell and the card inside it are both subgrids, so the card's parts reach the grid's rows.
 const SUBGRID = "row-span-4 grid grid-rows-subgrid gap-y-0"
 
-// How wide a card is in each layout of the grid. The browser reads this before it lays the
-// page out, and picks a photograph of that width. From 1,440 px a card is 310 px, or 227 px when
-// the facet panel takes three of the twelve columns. A grid of `four` turns four across at 768 px.
-const sizes = (layout: GridLayout, besidePanel: boolean) =>
-  `(min-width: 90rem) ${besidePanel ? "227px" : "310px"}, (min-width: ${layout === "four" ? "48rem" : "64rem"}) 22vw, (min-width: 40rem) 30vw, 44vw`
-
 /**
  * The pieces as a list of cards. Their names are h2 straight under the page's h1, and one level
  * under a section's heading. `cellClassName` gives a card's cell classes by its place, for a card
  * that a narrow row leaves out. `photoFetch` says how each card fetches its photograph by its
  * place: by default as the first row of a grid in the first screen. `besidePanel` says the facet
- * panel stands beside the grid from 1,440 px. `layout` is a listing's grid by default, or `four`
- * for a row of pieces.
+ * panel stands beside the grid from 1,440 px. `layout` is a listing's grid by default, `four` for a
+ * row of pieces, or `five` for the home's Just in.
  */
 export function PieceGrid({
   pieces,
@@ -68,9 +82,13 @@ export function PieceGrid({
   besidePanel?: boolean
   layout?: GridLayout
 }) {
-  const cardSizes = sizes(layout, besidePanel)
+  const { columns, widest, sizes } = LAYOUTS[layout]
+  const cardSizes = `(min-width: 90rem) ${besidePanel ? BESIDE_PANEL.widest : widest}, ${sizes}, (min-width: 40rem) 30vw, 44vw`
   return (
-    <ul role="list" className={cn(GRIDS[layout], ROWS, className)}>
+    <ul
+      role="list"
+      className={cn(GRID, columns, besidePanel && BESIDE_PANEL.columns, ROWS, className)}
+    >
       {pieces.map((piece, index) => (
         <li key={piece.handle} className={cn(SUBGRID, CELL, cellClassName?.(index))}>
           <PieceCard piece={piece} as={as} fetch={photoFetch(index)} sizes={cardSizes} />

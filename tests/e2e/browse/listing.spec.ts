@@ -75,8 +75,8 @@ test("the shop lists the catalogue with its count, its facets and its pages", as
   const total = await pieceCount(page)
   expect(total).toBeGreaterThanOrEqual(12)
   await expect(cards(page)).toHaveCount(Math.min(total, 24))
-  // Four across at 1280 px, the sheets' width, and two on a phone (ADR-243).
-  await expectCardsPerRow(cards(page), isMobile ? 2 : 4)
+  // Five across at 1280 px, the sheets' width (ADR 0176), and two on a phone (ADR-243).
+  await expectCardsPerRow(cards(page), isMobile ? 2 : 5)
   const first = cards(page).first()
   await expect(first.getByRole("heading", { level: 2 })).toHaveText(/\S/)
   await expect(first.getByRole("link")).toHaveAttribute("href", /^\/products\/[a-z0-9-]+$/)
@@ -253,14 +253,19 @@ test("the filter sheet counts what it will show, and the listing shows that many
 })
 
 // Two across below 640 px and three from 640 px, a 20 px gutter between
-// them, the rows 28 px apart until 768 px (ADR-263).
+// them, the rows 28 px apart until 768 px (ADR-263). Five from 1024 px, and
+// four from 1440 px, where the facet panel stands beside them (ADR 0176).
 for (const [width, perRow, gutter, rowGap] of [
   [639, 2, 12, 24],
   [640, 3, 20, 28],
   [767, 3, 20, 28],
+  [1023, 3, 20, 32],
+  [1024, 5, 24, 32],
+  [1439, 5, 24, 32],
+  [1440, 4, 24, 32],
 ] as const) {
   test(`the shop is ${perRow} across at ${width} px`, async ({ page, isMobile }) => {
-    test.skip(isMobile, "the large phone's step is a desktop check")
+    test.skip(isMobile, "the widths are a desktop check")
     await page.setViewportSize({ width, height: 1024 })
     await page.goto("/shop")
     await expectCardsPerRow(cards(page), perRow)
@@ -316,7 +321,7 @@ test("from 1440px the facet panel applies a ticked box at once", async ({ page, 
   const sidebar = await panel.boundingBox()
   const card = await main.getByRole("article").first().boundingBox()
   expect(sidebar && card && sidebar.x + sidebar.width <= card.x).toBe(true)
-  // Four across beside the panel too, never five (ADR-243).
+  // Four across beside the panel, never five (ADR-243, ADR 0176).
   await expectCardsPerRow(main.getByRole("article"), 4)
 
   const box = panel.getByRole("checkbox", { name: /^Diary\b/ })

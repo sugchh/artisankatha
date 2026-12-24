@@ -10,10 +10,11 @@ import {
 } from "./checks"
 
 // The home journey (05 §8.1, boards 4.01, 5.01, 6.01; ADR-148): the type
-// rail, the plate on the newest arrival batch, "Just in at the stall", the
-// craft tiles and "How the stall works", rendered on the server from the
-// seeded catalogue this stack publishes (03 §10.2), at 1280 and 360 px;
-// axe passes and nothing overflows the viewport. The seed's newest batch is
+// rail, the plate on the newest arrival batch, "Just in at the stall" and
+// "How the stall works", rendered on the server from the seeded catalogue
+// this stack publishes (03 §10.2), at 1280 and 360 px; axe passes and nothing
+// overflows the viewport. The old store's craft tiles left the home, so
+// their cases are search.spec.ts's, where they still show (ADR 0177). The seed's newest batch is
 // Kantha's, and no seeded origin is confirmed, so the plate names the craft
 // and its day and no place.
 
@@ -25,7 +26,7 @@ async function expectPiece(card: Locator) {
   await expect(card.getByText(/^₹[\d,]+$/)).toBeVisible()
 }
 
-test("the home shows Shop by type, the plate, Just in, the craft tiles and How the stall works", async ({
+test("the home shows Shop by type, the plate, Just in and How the stall works", async ({
   page,
   isMobile,
 }) => {
@@ -80,14 +81,14 @@ test("the home shows Shop by type, the plate, Just in, the craft tiles and How t
   expect(action).not.toBeNull()
   expect(action!.y + action!.height).toBeLessThanOrEqual(viewport.height)
 
-  // "Just in at the stall" (05 §8.1, ADR-243): one row of four at 1280 px,
-  // two by two on a phone, and "See everything new"; the section names its
+  // "Just in at the stall" (05 §8.1, ADR-243): one row of five at 1280 px
+  // (ADR 0176), two by two on a phone, and "See everything new"; the section names its
   // pieces as just in, so the cards carry no arrival badge and no craft and
   // district (ADR-244).
   const justIn = main.getByRole("region", { name: "Just in at the stall" })
   const cards = justIn.getByRole("article").filter({ visible: true })
-  await expect(cards).toHaveCount(4)
-  await expectCardsPerRow(cards, isMobile ? 2 : 4)
+  await expect(cards).toHaveCount(isMobile ? 4 : 5)
+  await expectCardsPerRow(cards, isMobile ? 2 : 5)
   for (const card of await cards.all()) {
     await expectPiece(card)
     await expect(card.getByText(/^Arrived /)).toHaveCount(0)
@@ -100,26 +101,13 @@ test("the home shows Shop by type, the plate, Just in, the craft tiles and How t
   await expect(everything.filter({ visible: true })).toHaveCount(1)
   await expect(everything.filter({ visible: true })).toHaveAttribute("href", "/shop")
 
-  // The craft tiles (05 §7.15): every craft with live pieces, each one link
-  // with its English name alone (ADR-242), its place and its count, and a
-  // photograph.
-  const crafts = main.getByRole("region", { name: "Crafts of India" })
-  const tiles = crafts.getByRole("listitem")
-  expect(await tiles.count()).toBeGreaterThanOrEqual(2)
-  // Five across from 1024 px, two on a phone (ADR-258).
-  await expectCardsPerRow(tiles, Math.min(isMobile ? 2 : 5, await tiles.count()))
-  for (const tile of await tiles.all()) {
-    await expect(tile.getByRole("link")).toHaveAttribute("href", /^\/crafts\/[a-z-]+$/)
-    // The approved design sets the count on a line of its own (Issue 263).
-    await expect(tile.getByText(/, West Bengal\d+ pieces?$/)).toBeVisible()
-    await expect(tile.locator("img")).toHaveAttribute("alt", "")
-  }
-  await expect(crafts.locator('[lang="bn"]')).toHaveCount(0)
+  // The crafts have a page of their own, and no section here (ADR 0177).
+  await expect(main.getByRole("region", { name: "Crafts of India" })).toHaveCount(0)
 
   // Each photograph once (ADR-300): the seed holds another listed piece for
-  // every place on the plate, in Just in and on the craft tiles, so the
-  // three show no photograph twice. Shop by type chooses last, and each of
-  // its tiles shows a piece of its own.
+  // every place on the plate and in Just in, so the two show no photograph
+  // twice. Shop by type chooses last, and each of its tiles shows a piece of
+  // its own.
   // A photograph by its media address, which Next's optimiser serves it from.
   const photographOf = (src: string) => new URL(src).searchParams.get("url") ?? src
   const photographs = async (scope: Locator) =>
@@ -129,8 +117,8 @@ test("the home shows Shop by type, the plate, Just in, the craft tiles and How t
         .filter({ visible: true })
         .evaluateAll((images) => images.map((image) => (image as HTMLImageElement).src))
     ).map(photographOf)
-  const shown = (await Promise.all([plate, justIn, crafts].map(photographs))).flat()
-  expect(shown.length).toBeGreaterThanOrEqual(3 + 4 + 2)
+  const shown = (await Promise.all([plate, justIn].map(photographs))).flat()
+  expect(shown).toHaveLength(isMobile ? 3 + 4 : 4 + 5)
   expect(new Set(shown).size).toBe(shown.length)
   const railTiles = (
     await types.evaluateAll((links) =>
@@ -158,15 +146,17 @@ test("the home shows Shop by type, the plate, Just in, the craft tiles and How t
 })
 
 // Two by two below 640 px, two rows of three from 640 px, one row of four
-// from 768 px (ADR-243, ADR-263). The old store's row of four began at
-// 1024 px, and showed six three across at 768 px (ADR 0073).
+// from 768 px (ADR-243, ADR-263), and one of five from 1024 px (ADR 0176).
+// The old store's row of four began at 1024 px, and showed six three across
+// at 768 px (ADR 0073).
 for (const [width, shown, perRow] of [
   [639, 4, 2],
   [640, 6, 3],
   [767, 6, 3],
   [768, 4, 4],
-  [1024, 4, 4],
-  [1440, 4, 4],
+  [1023, 4, 4],
+  [1024, 5, 5],
+  [1440, 5, 5],
 ] as const) {
   test(`${shown} newest pieces, ${perRow} across, at ${width} px`, async ({ page, isMobile }) => {
     test.skip(isMobile, "the wide rows are a desktop check")
@@ -271,74 +261,13 @@ test("See the new batch lists the batch, named on a pill that removes it", async
   await expect(page).toHaveURL(/\/shop$/)
 })
 
-// The craft tiles two across below 640 px, three across from 640 px in the
-// compact look, 20 px apart, until five go across at 1024 px (ADR-264).
-for (const [width, perRow] of [
-  [639, 2],
-  [640, 3],
-  [767, 3],
-  [1023, 3],
-] as const) {
-  test(`the craft tiles are ${perRow} across at ${width} px`, async ({ page, isMobile }) => {
-    test.skip(isMobile, "the wide rows are a desktop check")
-    await page.setViewportSize({ width, height: 900 })
-    await page.goto("/")
-    const tiles = page
-      .getByRole("main")
-      .getByRole("region", { name: "Crafts of India" })
-      .getByRole("listitem")
-    // The tiles stream in: the first is there before the count is read.
-    await expect(tiles.first()).toBeVisible()
-    await expectCardsPerRow(tiles, Math.min(perRow, await tiles.count()))
-    if (perRow === 3) {
-      const [first, second] = await Promise.all([
-        tiles.nth(0).boundingBox(),
-        tiles.nth(1).boundingBox(),
-      ])
-      expect(Math.round(second!.x - (first!.x + first!.width))).toBe(20)
-    }
-    await expectNoOverflow(page)
-  })
-}
-
-test("the craft tiles are reachable by keyboard, one stop each", async ({ page, isMobile }) => {
-  test.skip(isMobile, "the tab order across the tiles is a desktop check")
-  await page.goto("/")
-  const tiles = page.getByRole("main").getByRole("region", { name: "Crafts of India" })
-  const first = tiles.getByRole("listitem").first().getByRole("link")
-  await first.focus()
-  await expect(first).toBeFocused()
-  await page.keyboard.press("Tab")
-  await expect(tiles.getByRole("listitem").nth(1).getByRole("link")).toBeFocused()
-})
-
-// The store's own case beside the two old ones: what each tile says and where it leads, and that
-// the home shows no photograph twice. The sections choose in order, so a craft's tile passes over
-// the photographs the plate and Just in show, and Shop by type over all of theirs (lib/home.ts).
-test("the home's craft tiles name each craft, its place and its count, and no photograph shows twice on the page", async ({
-  page,
-  isMobile,
-}) => {
+// The store's own case beside the old one: the home shows no photograph twice. The sections choose
+// in order, so Just in passes over the photographs the plate shows, and Shop by type over all of
+// theirs (lib/home.ts).
+test("no photograph shows twice on the home", async ({ page, isMobile }) => {
   await page.goto("/")
   const main = page.getByRole("main")
-  const crafts = main.getByRole("region", { name: "Crafts of India" })
-  const tiles = crafts.getByRole("listitem")
-  await expect(crafts.getByRole("heading", { level: 3 })).toHaveText([
-    "Kantha",
-    "Sabai",
-    "Pattachitra",
-    "Dokra",
-    "Chhau mask making",
-  ])
-  await expectCardsPerRow(tiles, isMobile ? 2 : 5)
-  for (const tile of await tiles.all()) {
-    await expect(tile.getByRole("link")).toHaveAttribute("href", /^\/crafts\/[a-z-]+$/)
-    await expect(tile.getByRole("paragraph")).toHaveText(
-      /^\p{L}[\p{L} ]+, West Bengal\d+ pieces?$/u
-    )
-    await expect(tile.locator("img")).toHaveAttribute("alt", "")
-  }
-  await expect(crafts.locator('[lang="bn"]')).toHaveCount(0)
+  await expect(main.getByRole("region", { name: "How the stall works" })).toBeVisible()
 
   // By its media address: the optimiser serves one photograph at several widths.
   const photographs = await main
@@ -354,20 +283,8 @@ test("the home's craft tiles name each craft, its place and its count, and no ph
       })
     )
   const shown = photographs.filter(({ type }) => type === null).map((image) => image.photograph)
-  // Four on the plate and three on a phone's (ADR 0169), four in Just in and five tiles.
-  expect(shown).toHaveLength(isMobile ? 12 : 13)
-  expect(new Set(shown).size).toBe(shown.length)
-  // Every spectacle case is in a section by the time Shop by type chooses, so its tile shows one
-  // again. Every other type has a piece of its own to show.
-  const types = photographs.filter(({ type }) => type !== null)
-  expect(types.length).toBeGreaterThanOrEqual(3)
-  expect(new Set(types.map((image) => image.photograph)).size).toBe(types.length)
-  for (const { type, photograph } of types) {
-    if (type !== "Spectacle case") expect(shown, type ?? "").not.toContain(photograph)
-  }
-  await expectNoOverflow(page)
-  await expectAccessible(page)
-
-  await crafts.getByRole("link", { name: "Dokra" }).click()
-  await expect(page).toHaveURL(/\/crafts\/dokra$/)
+  // Four on the plate and three on a phone's (ADR 0169), and five in Just in and four on a phone.
+  expect(shown).toHaveLength(isMobile ? 7 : 9)
+  expect(photographs.length - shown.length).toBeGreaterThanOrEqual(3)
+  expect(new Set(photographs.map((image) => image.photograph)).size).toBe(photographs.length)
 })

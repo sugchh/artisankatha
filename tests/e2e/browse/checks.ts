@@ -50,8 +50,8 @@ export async function expectNoOverflow(page: Page) {
 export const CRAFT_LINE = /^(Kantha|Dokra|Sabai|Pattachitra|Chhau mask making), \p{L}/u
 
 // A grid of piece cards (05 §4.1, ADR-243, ADR-263): two across below 640 px,
-// three from 640 px and four from 1024 px, beside the facet panel too, and a
-// post's pieces two or three from 640 px by their count (ADR-282). Counts the
+// three from 640 px and five from 1024 px, four beside the facet panel (ADR
+// 0176), and a post's pieces two or three from 640 px by their count (ADR-282). Counts the
 // shown cards on each row, a row the cards whose top is its first one's.
 export async function cardsOnEachRow(cards: Locator) {
   const shown = cards.filter({ visible: true })

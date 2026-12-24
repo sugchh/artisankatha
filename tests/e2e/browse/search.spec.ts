@@ -203,8 +203,8 @@ test("results show the count and the term, the crafts found, Sort and the end pa
   await expect(main.getByText("All from Dokra.", { exact: true })).toBeVisible()
   await expect(sortButton(main)).toBeVisible()
   await expect(cards(page)).toHaveCount(total)
-  // Four across at 1280 px and two on a phone.
-  await expectCardsPerRow(cards(page), Math.min(total, isMobile ? 2 : 4))
+  // Five across at 1280 px (ADR 0176) and two on a phone.
+  await expectCardsPerRow(cards(page), Math.min(total, isMobile ? 2 : 5))
   await expect(main.getByText('That\'s every piece for "Dhokra"', { exact: true })).toBeVisible()
   await expect(main.getByRole("link", { name: "See all crafts" })).toHaveAttribute(
     "href",
@@ -214,6 +214,18 @@ test("results show the count and the term, the crafts found, Sort and the end pa
   await expect(main.getByText(/^Free delivery/)).toHaveCount(0)
   await expectNoOverflow(page)
   await expectAccessible(page)
+})
+
+// Under twelve pieces no facet panel stands beside the cards, so the widest screen keeps five in a
+// row (ADR 0176).
+test("results with no facet panel stay five across at 1440 px", async ({ page, isMobile }) => {
+  test.skip(isMobile, "the wide rows are a desktop check")
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto("/search?q=Dhokra")
+  expect(await pieceCount(page)).toBeLessThan(12)
+  await expect(page.locator("[data-facet-panel]")).toHaveCount(0)
+  await expectCardsPerRow(cards(page), 5)
+  await expectNoOverflow(page)
 })
 
 test("results keep the term through the listing's sort", async ({ page }) => {
@@ -284,6 +296,53 @@ test("a query with no match shows the aside, what search covers with the stall's
   await expectNoindex(page)
   await expectNoOverflow(page)
   await expectAccessible(page)
+})
+
+// The craft tiles, which the home drew too until ADR 0177: from 768 px, where the pills give way to
+// them, three across, 20 px apart, and five from 1024 px (ADR-258, ADR-264).
+for (const [width, perRow, gutter] of [
+  [768, 3, 20],
+  [1023, 3, 20],
+  [1024, 5, 24],
+] as const) {
+  test(`the craft tiles are ${perRow} across at ${width} px`, async ({ page, isMobile }) => {
+    test.skip(isMobile, "the wide rows are a desktop check")
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto("/search?q=ajrak")
+    const tiles = browseByCraft(page).getByRole("listitem").filter({ visible: true })
+    await expect(tiles.getByRole("heading", { level: 3 })).toHaveText([
+      "Kantha",
+      "Sabai",
+      "Pattachitra",
+      "Dokra",
+      "Chhau mask making",
+    ])
+    await expectCardsPerRow(tiles, perRow)
+    const [first, second] = await Promise.all([0, 1].map((index) => tiles.nth(index).boundingBox()))
+    expect(Math.round(second!.x - (first!.x + first!.width))).toBe(gutter)
+    // The approved design sets the count on a line of its own (Issue 263).
+    for (const tile of await tiles.all())
+      await expect(tile.getByRole("paragraph")).toHaveText(
+        /^\p{L}[\p{L} ]+, West Bengal\d+ pieces?$/u
+      )
+    await expectNoOverflow(page)
+  })
+}
+
+test("the craft tiles are reachable by keyboard, one stop each, and lead to the craft", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "the tab order across the tiles is a desktop check")
+  await page.goto("/search?q=ajrak")
+  const tiles = browseByCraft(page).getByRole("listitem").filter({ visible: true })
+  const first = tiles.first().getByRole("link")
+  await first.focus()
+  await expect(first).toBeFocused()
+  await page.keyboard.press("Tab")
+  await expect(tiles.nth(1).getByRole("link")).toBeFocused()
+  await page.keyboard.press("Enter")
+  await expect(page).toHaveURL(/\/crafts\/sabai$/)
 })
 
 test("a misspelt craft offers the craft it probably meant", async ({ page }) => {
@@ -711,7 +770,9 @@ test("a search from an address the store has no page for shows its results at th
 })
 
 // A place that the results reach too: the browser goes back to it while they can still be on the
-// page, and stops at the end of a shorter one. A listing's second page does the same.
+// page, and stops at the end of a shorter one. A listing's second page does the same. Five across,
+// the ten pieces for "Dhokra" scroll 1,169 px at 1280 px (ADR 0176).
+const FAR_DOWN = 1000
 for (const [from, heading] of [
   ["/shop", "All pieces"],
   ["/search?q=kantha", /^\d+ pieces for kantha$/],
@@ -725,12 +786,12 @@ for (const [from, heading] of [
     await expectPageHeading(page.getByRole("main"), heading)
     await waitForHydration(headerField(page))
     await headerField(page).fill("Dhokra")
-    await page.evaluate(() => window.scrollTo(0, 1400))
+    await page.evaluate((top) => window.scrollTo(0, top), FAR_DOWN)
     await page.keyboard.press("Enter")
     await expectResults(page, "Dhokra")
     await page.goBack()
     await expectPageHeading(page.getByRole("main"), heading)
-    await expect.poll(async () => Math.abs((await scrolled(page)) - 1400)).toBeLessThan(80)
+    await expect.poll(async () => Math.abs((await scrolled(page)) - FAR_DOWN)).toBeLessThan(80)
   })
 }
 
