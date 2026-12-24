@@ -506,6 +506,27 @@ medusaIntegrationTestRunner({
           })
         })
 
+        it("is captured whole or not at all, since Medusa never takes the rest of one that was captured in part", async () => {
+          const { orderId } = await deliveredUnrecorded()
+          const { data } = await api.get(
+            `/admin/orders/${orderId}?fields=*payment_collections.payments`,
+            { headers: admin }
+          )
+          const capture = `/admin/payments/${data.order.payment_collections[0].payments[0].id}/capture`
+
+          expect(await operator.press(capture, { amount: 100 })).toMatchObject({
+            status: 400,
+            data: {
+              message:
+                "Nothing was saved. This payment is for ₹1,598, and is captured whole: Medusa never takes the rest of one that was captured in part. Press Capture payment on the order's page.",
+            },
+          })
+          expect((await operator.moneyOf(orderId)).recorded).toEqual([])
+          // As Admin sends it.
+          expect((await operator.press(capture, { amount: 1598 })).status).toBe(200)
+          expect((await operator.moneyOf(orderId)).recorded).toEqual(["capture 1598"])
+        })
+
         it("is opened for exactly what the order owes, and never marked as paid for more than that", async () => {
           const orderId = await placedPrepaid()
           const { data } = await api.get(`/admin/orders/${orderId}?fields=display_id`, {

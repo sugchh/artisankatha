@@ -28,8 +28,12 @@ import { PAID_FOR_ORDER_FIELDS } from "./order-view"
 // Nor does Mark as paid write down more than the order owes: Medusa takes whatever amount the payment
 // was opened with, and leaves that as it was when an edit makes the order cheaper than what was paid.
 
-/** What the button's route names. */
-type RouteRecord = Readonly<{ entity: "payment" | "payment_collection" | "order"; id: string }>
+/** What the button's route names, and the amount that a capture asks for, if it names one. */
+type RouteRecord = Readonly<{
+  entity: "payment" | "payment_collection" | "order"
+  id: string
+  asked?: number
+}>
 
 /** Runs one of Admin's routes that record a payment on its order, or refuses the press in words. */
 export async function recordPayment(
@@ -38,12 +42,15 @@ export async function recordPayment(
   route: () => Promise<void>
 ): Promise<void> {
   const { orderId, cash, amount } = await whatItRecords(container, record)
+  if (record.entity === "payment") refuseAPart(record.asked, amount)
   // A payment of no order yet records nothing on one, and a record that is gone is Medusa's to refuse.
   if (!orderId) return route()
   try {
     await underCaptureLock(container, orderId, undefined, async () => {
       if (cash) await refuseBeforeDelivery(container, orderId)
-      if (amount) await refuseMoreThanOwed(container, orderId, paiseOf(amount))
+      if (record.entity === "payment_collection" && amount) {
+        await refuseMoreThanOwed(container, orderId, paiseOf(amount))
+      }
       await route()
     })
   } catch (error) {
@@ -64,8 +71,8 @@ type RecordRow = Linked &
   }>
 
 /**
- * The order whose payment the route records, if it has one, whether that can be its cash, and the
- * amount that Mark as paid writes down.
+ * The order whose payment the route records, if it has one, whether that can be its cash, and what the
+ * payment is for.
  */
 async function whatItRecords(
   container: MedusaContainer,
@@ -75,7 +82,9 @@ async function whatItRecords(
   if (entity === "order") return { orderId: id, cash: false }
   const query = container.resolve(ContainerRegistrationKeys.QUERY)
   const fields =
-    entity === "payment" ? ["provider_id", "payment_collection.order.id"] : ["amount", "order.id"]
+    entity === "payment"
+      ? ["amount", "provider_id", "payment_collection.order.id"]
+      : ["amount", "order.id"]
   const { data } = await query.graph({ entity, fields, filters: { id } })
   // Typed by hand, so the code reads the same with or without Medusa's generated types.
   const row = data[0] as unknown as RecordRow | undefined
@@ -83,6 +92,7 @@ async function whatItRecords(
     ? {
         orderId: row?.payment_collection?.order?.id,
         cash: row?.provider_id === CASH_ON_DELIVERY,
+        amount: row?.amount,
       }
     : { orderId: row?.order?.id, cash: true, amount: row?.amount }
 }
@@ -116,6 +126,18 @@ async function refuseBeforeDelivery(container: MedusaContainer, orderId: string)
   throw new MedusaError(
     MedusaError.Types.NOT_ALLOWED,
     `Order #${Number(order.display_id)} is cash on delivery: the courier collects the cash, and the store records it by itself once the parcel is delivered. If the shopper wants to pay before that, cancel the order and have them order again online.`
+  )
+}
+
+/**
+ * Refuses a capture of less than the payment. Razorpay takes the whole of it all the same, the order
+ * records the part, and Medusa refuses every capture after it. Admin always sends the whole amount.
+ */
+function refuseAPart(asked: number | undefined, amount: BigNumberInput | undefined): void {
+  if (asked === undefined || amount === undefined || paiseOf(asked) >= paiseOf(amount)) return
+  throw new MedusaError(
+    MedusaError.Types.NOT_ALLOWED,
+    `Nothing was saved. This payment is for ${formatINR(paiseOf(amount))}, and is captured whole: Medusa never takes the rest of one that was captured in part. Press Capture payment on the order's page.`
   )
 }
 
