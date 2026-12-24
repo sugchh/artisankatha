@@ -399,6 +399,7 @@ Refund an order's payment in Admin, under Payments on its page. The store asks R
 - **"… is on this order already"**: you have written down this UPI transfer before. Each transfer has a UTR of its own.
 - **"This payment was marked as paid"**: the shopper sent you that part by UPI, so you send it back the same way. Then press Refund on that payment with only the transfer's UTR as the note. The shopper gets an email with the UTR.
 - **"This order has an edit, a return or a claim that isn't finished"**: confirm it or cancel it on the order's page, and press Refund or Cancel order again.
+- **"The store has no store credit"**: Admin's form offers Store credit beside Payment method. It would send nobody anything. Choose Payment method, select the payment, and press Save.
 
 `refund_failed` with an `order_id` is one of these:
 

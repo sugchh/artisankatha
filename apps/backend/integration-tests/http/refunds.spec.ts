@@ -1494,6 +1494,52 @@ medusaIntegrationTestRunner({
           expect(givenBack(order)).toEqual([1000, 499, 200])
         })
       })
+
+      describe("store credit, which Admin's refund form offers beside the payment", () => {
+        /** The order's credit lines, in rupees, each of which Medusa takes off its total. */
+        async function creditLines({ id }: Placed) {
+          const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
+            entity: "order",
+            fields: ["credit_lines.amount"],
+            filters: { id },
+          })
+          const { credit_lines } = data[0] as unknown as { credit_lines?: { amount: unknown }[] }
+          return (credit_lines ?? []).map(({ amount }) => Number(amount))
+        }
+
+        it("is refused in words, so what the order owes stays owed until the payment gives it back", async () => {
+          const order = await paidOrder(2)
+          const { data } = await api.get(`/admin/orders/${order.id}?fields=items.id`, admin)
+          const edit = `/admin/order-edits/${order.id}`
+          await press("/admin/order-edits", { order_id: order.id })
+          await press(`${edit}/items/item/${data.order.items[0].id}`, { quantity: 1 })
+          expect(await press(`${edit}/confirm`, {})).toMatchObject({ status: 200 })
+          expect(await books(order)).toMatchObject({ outstanding: -1499 })
+
+          // As the form posts it.
+          const credit = { amount: -1499, reference: "refund", reference_id: order.id }
+          expect(await press(`/admin/orders/${order.id}/credit-lines`, credit)).toEqual({
+            status: 400,
+            said: "Nothing was saved. The store has no store credit, and this would end what the order owes with no money going back. Choose Payment method in the same form, select the payment, and press Save.",
+          })
+
+          expect(await books(order)).toMatchObject({ outstanding: -1499 })
+          expect(await creditLines(order)).toEqual([])
+          expect(await refund(order, 1499)).toEqual({ status: 200, said: "" })
+          expect(givenBack(order)).toEqual([1499])
+          expect(await books(order)).toMatchObject({ outstanding: 0 })
+        })
+
+        it("is another thing than the credit lines that Medusa writes itself, for a refund that nothing was owed for and for a cancellation", async () => {
+          const order = await paidOrder()
+          expect(await refund(order, 500)).toEqual({ status: 200, said: "" })
+          expect(await creditLines(order)).toEqual([500])
+
+          expect(await cancel(order)).toEqual({ status: 200, said: "" })
+          expect(await creditLines(order)).toEqual([500, 1098])
+          expect(givenBack(order)).toEqual([500, 1098])
+        })
+      })
     })
   },
 })

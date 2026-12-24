@@ -14,7 +14,7 @@ import {
   type MedusaResponse,
   type MiddlewareRoute,
 } from "@medusajs/framework/http"
-import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
+import { ContainerRegistrationKeys, MedusaError } from "@medusajs/framework/utils"
 
 import { refuseMoreOffDelivery } from "../../lib/delivery-discounts"
 import { validateUploadedImages } from "../../lib/media-validation"
@@ -28,6 +28,18 @@ async function validateFacts(req: MedusaRequest, res: MedusaResponse, next: Medu
   await validateAndTransformBody(productDetailsBodyFor(values))(req, res, next)
 }
 
+/**
+ * Refuses the store credit that Admin's refund form offers beside the payment (ADR 0170). Medusa's
+ * route for it adds what is owed back to the order's total, and nobody gets any money.
+ */
+function refuseStoreCredit() {
+  throw new MedusaError(
+    MedusaError.Types.NOT_ALLOWED,
+    "Nothing was saved. The store has no store credit, and this would end what the order owes with " +
+      "no money going back. Choose Payment method in the same form, select the payment, and press Save."
+  )
+}
+
 // The store's rules on its own Admin routes. Medusa asks for a signed-in Admin user on every route
 // under /admin before these run. The facts route refuses a NUL, which Postgres can't keep, in its
 // address and in a save's body. A save's body is then checked against the shared schema, and a body
@@ -38,7 +50,8 @@ async function validateFacts(req: MedusaRequest, res: MedusaResponse, next: Medu
 // route, after Medusa has read its files, checks each photograph and keeps only a copy with nothing
 // hidden in it (ADR 0115). A change to a promotion on Medusa's own route is refused when it would take
 // a fixed amount off the delivery, or a bigger one (ADR 0173). Medusa's routes that open a change of an
-// order, or confirm an edit, wait for a refund or a cancellation of that order (ADR 0170).
+// order, or confirm an edit, wait for a refund or a cancellation of that order, and its route for store
+// credit is refused (ADR 0170).
 export const adminMiddlewares: MiddlewareRoute[] = [
   { matcher: "/admin/products/:id/details", middlewares: [refuseNul] },
   {
@@ -76,5 +89,6 @@ export const adminMiddlewares: MiddlewareRoute[] = [
   },
   { matcher: "/admin/uploads", method: ["POST"], middlewares: [validateUploadedImages] },
   { matcher: "/admin/promotions/:id", method: ["POST"], middlewares: [refuseMoreOffDelivery] },
+  { matcher: "/admin/orders/:id/credit-lines", method: ["POST"], middlewares: [refuseStoreCredit] },
   ...waitingForRefunds,
 ]
