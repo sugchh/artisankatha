@@ -7,6 +7,7 @@ import { takeScan } from "../../src/lib/courier-scans"
 import { runFollowUpJob } from "../../src/lib/finish-follow-ups"
 import { runUndoCapture } from "../../src/lib/undo-capture"
 import { LOGISTICS_MODULE } from "../../src/modules/logistics"
+import type LogisticsModuleService from "../../src/modules/logistics/service"
 import { ShiprocketError, shiprocketClient } from "../../src/modules/shiprocket/client"
 import { runSetupStore } from "../../src/scripts/setup-store"
 import { signInOperator } from "../helpers/admin"
@@ -146,6 +147,12 @@ medusaIntegrationTestRunner({
       describe("by Create shipment", () => {
         it.each([
           [
+            "before its fulfilment was the order's",
+            ContainerRegistrationKeys.LINK,
+            "create",
+            "before",
+          ],
+          [
             "before the order says that its pieces went",
             Modules.ORDER,
             "registerFulfillment",
@@ -281,6 +288,10 @@ medusaIntegrationTestRunner({
             ...["once the pieces were back on the shelf", () => service(Modules.INVENTORY)],
             ...["adjustInventory", "after"],
           ] as Cut,
+          [
+            ...["before the order said that they were", () => service(Modules.ORDER)],
+            ...["cancelFulfillment", "before"],
+          ] as Cut,
           ["before the courier was cancelled", () => shiprocketClient(), "cancelOrder", "before"],
           ["once the courier was cancelled", () => shiprocketClient(), "cancelOrder", "after"],
         ]
@@ -369,6 +380,30 @@ medusaIntegrationTestRunner({
             `${reference} COD 2998 NEW`,
           ])
         }
+      })
+
+      it("by the release before, whose courier is cancelled and whose pieces read as sent, books no second one until its fulfilment is cancelled", async () => {
+        const order = await ordered()
+        const { orderId } = order
+        const { reference } = await desk.shipped(orderId)
+        const [row] = await desk.shipmentsOf(orderId)
+        await shiprocketClient().cancelOrder(row!.sr_order_id!)
+        await container
+          .resolve<LogisticsModuleService>(LOGISTICS_MODULE)
+          .updateShipments({ id: row!.id, stage: "cancelled" })
+        const { status, message } = await desk.ship(orderId)
+        expect(status).toBe(400)
+        expect(message).toContain(
+          `has nothing left to send: its pieces are in the fulfilment of ${reference}, whose courier is cancelled. Cancel that fulfilment, then press Create shipment again.`
+        )
+        expect(await desk.parcelsOf(orderId)).toEqual([`${reference} COD 2998 CANCELED`])
+        expect(await cancelParcel(orderId)).toEqual(OK)
+        await desk.shipped(orderId)
+        expect(await heldOf(order)).toEqual(SENT)
+        expect(await desk.parcelsOf(orderId)).toEqual([
+          `${reference} COD 2998 CANCELED`,
+          `${reference}-2 COD 2998 NEW`,
+        ])
       })
 
       describe("by a courier's scan", () => {

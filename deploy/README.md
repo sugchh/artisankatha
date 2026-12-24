@@ -620,6 +620,8 @@ What the courier collects, plus what the store holds for the order, has to be wh
 
 - **"The courier's part is done, but the order couldn't be written just now"**. The backend or its database stopped in the middle. Reload the order. While it says that nothing was sent though the parcel is booked, Order operations shows **Resume shipment**: press it, and no second courier is booked. If you'd rather not send it, press Cancel on the fulfilment. Each finishes what the other left, and the courier's first scan does the same as Resume shipment.
 
+- **"… has nothing left to send: its pieces are in the fulfilment of AK-…, whose courier is cancelled"**. Press Cancel on that fulfilment, then Create shipment: the parcel is booked as AK-…-2.
+
 - **"… the parcel has more pieces than the order"**. You took a piece out while the parcel was in that state. Cancel the fulfilment, then press Create shipment again.
 
 An edited order's shipment starts afresh by itself, with a new invoice and as AK-…-2, when the first press had failed or you had cancelled the parcel. So does one whose address you corrected. An e-way bill made from the first invoice is no good for the new one: the press stops again, and you make another from the new invoice. Once its parcel is booked, cancel the parcel before you edit the order or its address: the courier goes on to where, and collects what, it was booked for.

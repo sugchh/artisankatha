@@ -53,6 +53,7 @@ import {
   fulfilledOutside,
   fulfilmentFacts,
   shipmentReference,
+  type FulfilmentFacts,
 } from "../../../modules/logistics/shipping"
 import { RazorpayError } from "../../../modules/razorpay/client"
 
@@ -243,6 +244,16 @@ export const readShipmentPlanStep = createStep(
     if (shipped && more > 0) {
       refuse(
         `Order #${displayId} has its parcel already, ${current.row!.sr_order_ref}, and ${piecesOf(more)} more that ${more === 1 ? "isn't" : "aren't"} in it. The store books one parcel for an order, so nothing was booked. “A parcel that no longer matches its order” in deploy/README.md says what to do.`
+      )
+    }
+
+    // Asked before anything is booked: Medusa makes no fulfilment of no pieces.
+    if (!shipped && more <= 0) {
+      const has = (facts as FulfilmentFacts[]).some(({ canceled_at }) => !canceled_at)
+      refuse(
+        has
+          ? `Order #${displayId} has nothing left to send: its pieces are in the fulfilment of ${current.outcome?.sr_order_ref}, whose courier is cancelled. Cancel that fulfilment, then press Create shipment again.`
+          : `Order #${displayId} has no pieces left to send, so there is nothing to book.`
       )
     }
 

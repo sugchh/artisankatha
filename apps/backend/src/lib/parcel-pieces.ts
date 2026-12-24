@@ -73,7 +73,7 @@ export const PIECES_FIELDS = [
 ] as const
 
 /** How many of a line there are, how many the line says went, and how many its standing parcels have. */
-export type LinePieces = Readonly<{ line: PieceLine; all: number; sent: number; held: number }>
+type LinePieces = Readonly<{ line: PieceLine; all: number; sent: number; held: number }>
 
 const count = ({ detail }: PieceLine, key: Quantity) => Number(detail?.[key] ?? 0)
 
@@ -169,7 +169,7 @@ export async function settlePieces(
 }
 
 /** A reservation as Medusa's inventory keeps it, deleted or not. */
-export type PieceReservation = Readonly<{
+type PieceReservation = Readonly<{
   id: string
   line_item_id?: string | null
   inventory_item_id: string
@@ -179,7 +179,7 @@ export type PieceReservation = Readonly<{
 }>
 
 /** What one line has to have changed of one thing on the shelf. */
-export type StockMove = Readonly<{
+type StockMove = Readonly<{
   line_item_id: string
   inventory_item_id: string
   location_id: string
