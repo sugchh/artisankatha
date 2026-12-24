@@ -1713,6 +1713,16 @@ medusaIntegrationTestRunner({
 
         it("isn't needed when such a run took the refund off the order's total a second time either: Admin offers it to nobody", async () => {
           const orders = container.resolve(Modules.ORDER)
+          /** What every summary of an order as it is now says is outstanding: Medusa reads any of them. */
+          const summaries = async ({ id }: Placed) => {
+            const { rows } = await dbConnection.raw(
+              `select (s.totals->>'pending_difference')::float as outstanding
+               from order_summary s join "order" o on o.id = s.order_id and o.version = s.version
+               where o.id = ? and s.deleted_at is null order by 1`,
+              [id]
+            )
+            return rows.map(({ outstanding }: { outstanding: number }) => outstanding)
+          }
           for (const leaves of ["a second line", "a second summary alone"] as const) {
             const order = await paidOrder()
             await refund(order, 500)
@@ -1733,10 +1743,11 @@ medusaIntegrationTestRunner({
                 [order.id]
               )
             }
-            expect(await books(order)).toMatchObject({ outstanding: -500 })
+            expect((await summaries(order))[0]).toBe(-500)
             await redisClient().sadd("refunds-given-up", order.id)
             expect(await job()).toEqual([{ key: `refunds:${order.id}`, outcome: "done" }])
             expect(await books(order)).toEqual(books500)
+            expect(await summaries(order)).toEqual([0])
             expect(await job()).toEqual([])
             expect(givenBack(order)).toEqual([500])
           }
