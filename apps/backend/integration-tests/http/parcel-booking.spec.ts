@@ -650,6 +650,36 @@ medusaIntegrationTestRunner({
           expect((await desk.pageOf(orderId)).stage).toBe("shipped")
         })
 
+        it("is cancelled and marked as shipped on its order's page alone: Medusa's routes of a fulfilment by itself change nothing", async () => {
+          const orderId = await desk.placedPrepaid()
+          const { fulfilment } = await desk.shipped(orderId)
+
+          for (const [route, body] of [
+            ["shipment", { labels: [] }],
+            ["cancel", {}],
+          ] as const) {
+            const path = `/admin/fulfillments/${fulfilment}/${route}`
+            expect(await operator.press(path, body)).toMatchObject({
+              status: 400,
+              data: {
+                message:
+                  "Nothing was changed. A parcel is cancelled, shipped or delivered on its order's page, " +
+                  "which keeps the order, the courier and the store's own record together. Press the button there.",
+              },
+            })
+          }
+
+          expect(await desk.parcelsOf(orderId)).toEqual([
+            expect.stringMatching(/Prepaid 1598 NEW$/),
+          ])
+          const { data } = await api.get(`/admin/orders/${orderId}?fields=*fulfillments`, {
+            headers: admin,
+          })
+          expect(data.order.fulfillments).toMatchObject([{ shipped_at: null, canceled_at: null }])
+          const cancel = `/admin/orders/${orderId}/fulfillments/${fulfilment}/cancel`
+          expect((await operator.press(cancel)).status).toBe(200)
+        })
+
         it("has a refund, and a fulfilment cancelled in Admin, wait for the courier's scan, and the scan for them", async () => {
           const refunded = await desk.placedPrepaid()
           const parcel = await desk.shipped(refunded)

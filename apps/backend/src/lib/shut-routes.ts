@@ -7,9 +7,9 @@ import type {
 import { MedusaError } from "@medusajs/framework/utils"
 
 // Routes of Medusa's own Admin API that the store has shut, since each goes round a rule of its orders'
-// money (ADRs 0170, 0173 and 0174). Some have a button in Admin, so what a refusal says is what the
-// operator reads there. What Medusa's own workflows do from inside, such as the credit line of a refund,
-// passes none of these.
+// money or parcels (ADRs 0170, 0171, 0173 and 0174). Some have a button in Admin, so what a refusal says
+// is what the operator reads there. What Medusa's own workflows do from inside, such as the credit line
+// of a refund, passes none of these.
 
 const refuse = (words: string) => new MedusaError(MedusaError.Types.NOT_ALLOWED, words)
 
@@ -63,6 +63,13 @@ export const shutRoutes: MiddlewareRoute[] = [
     "/admin/draft-orders/:id/convert-to-order",
     "Nothing was saved. The store makes no order of a draft, since nobody has paid for it. Delete the " +
       "draft, and have the shopper order in the shop, online or in cash."
+  ),
+  // A fulfilment by itself, beside the routes of its order that Admin's page uses. Its cancel cancelled the
+  // courier and left the order fulfilled, so the next press booked a courier that no fulfilment had.
+  shut(
+    "/admin/fulfillments/*",
+    "Nothing was changed. A parcel is cancelled, shipped or delivered on its order's page, which keeps " +
+      "the order, the courier and the store's own record together. Press the button there."
   ),
   // Every write under it: any workflow run by its name, and a step of one ended.
   shut(

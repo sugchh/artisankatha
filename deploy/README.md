@@ -417,7 +417,7 @@ Admin is Medusa's own, and offers a few things that would put an order's money w
 - **"With Carry over promotions on …"**, in a claim or an exchange: switch it off again. The order keeps the prices that it was placed at.
 - **"This payment is for …, and order #… owes …"**, at Mark as paid: the order was edited, or marked as paid already, since you opened its page. Reload it: the button is there only while something is owed.
 - **"The store makes no draft orders"**: have the shopper order in the shop. To write an order down for somebody on the phone, there is no way in Admin.
-- **"The store has no store credit"**, **"The store runs its workflows by itself"**, **"A payment is opened for exactly what the order still owes"** and **"… is captured whole"** come only to a program that uses Admin's API. Use Admin's own buttons.
+- **"The store has no store credit"**, **"The store runs its workflows by itself"**, **"A payment is opened for exactly what the order still owes"**, **"… is captured whole"** and **"A parcel is cancelled, shipped or delivered on its order's page"** come only to a program that uses Admin's API. Use Admin's own buttons.
 
 ### An order that won't cancel
 
