@@ -4,6 +4,9 @@
 // that states the hold reads the number here, and so does the deadline, so the two never part.
 export const PAYMENT_HOLD_MINUTES = 10
 
+/** How many of an account's holds can run out unpaid in an hour before paying online pauses (ADR 0137). */
+export const HOLDS_AN_HOUR = 3
+
 /** The least an order comes to: ₹1, the smallest amount that Razorpay takes (ADR 0173). */
 const LEAST_ORDER_PAISE = 100
 

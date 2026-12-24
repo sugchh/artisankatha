@@ -39,8 +39,11 @@ const SUM = "flex flex-wrap items-baseline justify-between gap-x-4 py-3"
  * the bag's pieces for what cash on delivery says before any answer.
  */
 export default async function CheckoutPage() {
-  // Five reads that don't wait for each other.
-  const reads = [readCheckout(), readDelivery(), readPayments(), readPauseNotice()] as const
+  // Five reads. The delivery's alone waits for another: the bag comes to today's prices as it is read,
+  // and the delivery's price follows from them (ADR 0173).
+  const opened = readCheckout("today")
+  const deliveryAfter = opened.then(() => readDelivery())
+  const reads = [opened, deliveryAfter, readPayments(), readPauseNotice()] as const
   const [checkout, delivery, payments, pauseNotice, closed] = await Promise.all([
     ...reads,
     readOnlineClosed(),

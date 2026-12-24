@@ -336,7 +336,8 @@ export default async function BagPage() {
   // The line forms' state, the status region and the toast hold the page whichever the bag shows,
   // so they stay in place as the last line goes, and a removal that empties the bag is said. The
   // toast takes the focus when the line pressed for it is no longer among the lines drawn.
-  const bag = await readBag()
+  // At today's prices, so the delivery and the lines are read after it (ADR 0173).
+  const bag = await readBag("today")
   if (!bag || bag.count === 0) {
     return (
       <BagForms lineIds={[]}>

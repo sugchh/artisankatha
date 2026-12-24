@@ -31,6 +31,10 @@ const run = promisify(execFile)
 
 type Json = Record<string, unknown>
 
+/** Where a bag goes: a PIN code whose courier takes cash at the fake Shiprocket, and one whose doesn't. */
+const KOLKATA = { city: "Kolkata", province: "in-wb", postal_code: "700029" }
+const GUWAHATI = { city: "Guwahati", province: "in-as", postal_code: "781001" }
+
 /**
  * Moves these bags' holds back in the stack's database, as hold.spec.ts ends one: the backend counts them
  * by their deadlines, and takes no more than three an hour.
@@ -63,7 +67,7 @@ async function newShopper(request: APIRequestContext) {
   }
 
   /** A bag of so many of the piece, ready to pay for: its id, and its total in rupees. */
-  async function bag(quantity: number) {
+  async function bag(quantity: number, place: Partial<typeof KOLKATA> = {}) {
     const { regions } = await store<{ regions: { id: string }[] }>("/store/regions")
     const { products } = await store<{ products: { variants: { id: string }[] }[] }>(
       `/store/products?handle=${PIECE}&fields=variants.id`
@@ -73,8 +77,8 @@ async function newShopper(request: APIRequestContext) {
     const { cart } = await store<{ cart: { id: string } }>("/store/carts", { region_id, items })
     const shipping_address = {
       ...{ first_name: "Asha", last_name: "Sen", phone: `+91${freshMobile()}` },
-      ...{ address_1: "12 Lake Road", address_2: "Southern Avenue", city: "Kolkata" },
-      ...{ province: "in-wb", postal_code: "700029", country_code: "in" },
+      ...{ address_1: "12 Lake Road", address_2: "Southern Avenue", country_code: "in" },
+      ...{ ...KOLKATA, ...place },
       metadata: { v: 1, landmark: null },
     }
     await store(`/store/carts/${cart.id}`, { shipping_address })
@@ -180,11 +184,31 @@ test("an account whose payments didn't go through reads from when it can pay onl
   await expectPageHeading(page, /^Order AK-\d+$/)
 })
 
+/** What Pay says after three unpaid holds in an hour, with the time in the first group. */
+const PAUSED =
+  /^We can hold pieces for you 3 times an hour while you pay\. You can pay online again from (\d{1,2}(?::\d{2})? [ap]m(?: tomorrow)?), or choose cash on delivery now\.$/
+const PAUSED_WITHOUT_CASH =
+  /^We can hold pieces for you 3 times an hour while you pay\. You can pay online again from (\d{1,2}(?::\d{2})? [ap]m(?: tomorrow)?)\.$/
+
+/** The clock in India so many minutes from now, as the page writes it, and a minute either side of it. */
+function timesAround(minutes: number): string[] {
+  return [-1, 0, 1, 2].map((more) => {
+    const at = new Date(Date.now() + (minutes + more) * 60_000)
+    const parts = new Intl.DateTimeFormat("en-IN", {
+      ...{ timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit", hour12: true },
+    }).formatToParts(at)
+    const part = (type: string) => parts.find((one) => one.type === type)!.value
+    const minute = part("minute") === "00" ? "" : `:${part("minute")}`
+    return `${part("hour")}${minute} ${part("dayPeriod").toLowerCase()}`
+  })
+}
+
 test("an account whose payments failed three times within the hour is told to wait at Pay, and orders in cash at once", async ({
   page,
 }) => {
   await installCheckoutFakes(page.context(), "dismiss")
   const shopper = await newShopper(page.request)
+  // They began 45, 30 and 15 minutes ago, so the first is an hour old in 15.
   for (let hold = 0; hold < 3; hold += 1) await shopper.unpaidHold(15)
   await shopper.open(page, (await shopper.bag(1)).id)
   const main = page.getByRole("main")
@@ -194,7 +218,10 @@ test("an account whose payments failed three times within the hour is told to wa
   await expectPageHeading(page, "Check out")
   await expect(option(page, "Pay online")).toBeChecked()
   await main.getByRole("button", { name: /^Pay ₹/ }).click()
-  await expect(main.getByText(/^That's a lot of tries\./)).toBeVisible()
+  const words = main.getByText(PAUSED)
+  await expect(words).toBeVisible()
+  const [, from] = PAUSED.exec((await words.textContent())!)!
+  expect(timesAround(15)).toContain(from!.replace(" tomorrow", ""))
   await expect(page.locator("[data-hold-bar]")).toHaveCount(0)
 
   const cash = option(page, "Cash on delivery")
@@ -204,6 +231,25 @@ test("an account whose payments failed three times within the hour is told to wa
   await expectAccessible(page)
   await main.getByRole("button", { name: "Place order" }).click()
   await expectPageHeading(page, /^Order AK-\d+$/)
+})
+
+test("an account that pauses so isn't sent to cash on delivery where the courier takes none", async ({
+  page,
+}) => {
+  await installCheckoutFakes(page.context(), "dismiss")
+  const shopper = await newShopper(page.request)
+  for (let hold = 0; hold < 3; hold += 1) await shopper.unpaidHold(15)
+  await shopper.open(page, (await shopper.bag(1, GUWAHATI)).id)
+  const main = page.getByRole("main")
+
+  await page.setViewportSize({ width: 360, height: 740 })
+  await page.goto("/checkout")
+  await expectPageHeading(page, "Check out")
+  await main.getByRole("button", { name: /^Pay ₹/ }).click()
+  await expect(main.getByText(PAUSED_WITHOUT_CASH)).toBeVisible()
+  await expect(main.getByText(/choose cash on delivery now/)).toHaveCount(0)
+  await expectNoOverflow(page)
+  await expectAccessible(page)
 })
 
 test("a press that leaves neither way to pay takes its button away, and the focus goes to when paying online opens again", async ({

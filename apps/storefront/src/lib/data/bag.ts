@@ -1,4 +1,6 @@
 import { STORE_FIELDS } from "@artisankatha/shared"
+import { headers } from "next/headers"
+import { connection } from "next/server"
 import { cache } from "react"
 import { z } from "zod"
 
@@ -6,7 +8,7 @@ import { StoreCart, toBag, type Bag } from "@/lib/bag"
 import { StoreCheckout } from "@/lib/checkout"
 import { sessionHeaders, type Bearer } from "@/lib/data/session"
 import { readCartId } from "@/lib/medusa/cookies"
-import { isNotFound, readStore, storePath } from "@/lib/medusa/request"
+import { isNotFound, openStore, readStore, storePath } from "@/lib/medusa/request"
 import { reportFailure } from "@/lib/report"
 
 /** A cart path the storefront may ask Medusa for: one the shared contract lists (ADR 0136). */
@@ -73,12 +75,42 @@ export async function readOrderedBagId(): Promise<string | null> {
   return cart?.completed_at ? cart.id : null
 }
 
+/** Which bag a read answers: as it stands, or brought to today's prices first, as its page opens. */
+export type BagAsOf = "today" | undefined
+
+/**
+ * The open cart that the cookie names, as readCart answers it, at today's prices (ADR 0173): the backend
+ * brings a bag that nobody is paying for up to date and answers it. /bag and /checkout read it so as they
+ * open. When that fails, or takes longer than a page may wait, the cart is read as it stands: Pay says a
+ * total that moved all the same.
+ *
+ * It can write, so it waits for a request first, which a link's prefetch never makes, and leaves a page
+ * that the browser only fetches ahead as it is. A robot has no cookie, and so no cart.
+ */
+export async function openCart(more: readonly string[] = []) {
+  await connection()
+  const id = await readCartId()
+  if (!id) return null
+  if ((await headers()).get("sec-purpose")?.startsWith("prefetch")) return readCart(more)
+  try {
+    const fields = [CART_FIELDS, ...more].join(",")
+    const path = storePath`/store/carts/${id}/today`
+    const { cart } = await openStore(CartAnswer, path, { fields }, await sessionHeaders())
+    return cart.completed_at ? null : cart
+  } catch (error) {
+    if (isNotFound(error)) return null
+    reportFailure("bag_open_failed", error)
+    return readCart(more)
+  }
+}
+
 /**
  * The shopper's bag, or null when the cookie names no open cart. React's cache keeps the answer for
- * the rest of one server render, so the header's count and the page read the cart once.
+ * the rest of one server render, so the header's count and the page read the cart once. The bag's own page
+ * reads it as of today, beside the header's read, whose count no price changes.
  */
-export const readBag = cache(async (): Promise<Bag | null> => {
-  const cart = await readCart()
+export const readBag = cache(async (asOf?: BagAsOf): Promise<Bag | null> => {
+  const cart = await (asOf === "today" ? openCart() : readCart())
   return cart && toBag(cart)
 })
 

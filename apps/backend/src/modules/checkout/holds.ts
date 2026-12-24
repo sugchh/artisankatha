@@ -1,4 +1,5 @@
 import {
+  HOLDS_AN_HOUR,
   PAYMENT_HOLD_MINUTES,
   type AttemptEndReason,
   type PaymentAttemptStatus,
@@ -8,7 +9,7 @@ import { ContainerRegistrationKeys, MedusaError, Modules } from "@medusajs/frame
 
 import { z } from "@medusajs/framework/zod"
 
-import { Refusal } from "../../lib/errors"
+import { Refusal, pieceGone } from "../../lib/errors"
 import { findWarehouseId } from "../../lib/warehouse"
 import { CHECKOUT_MODULE } from "./index"
 import type CheckoutModuleService from "./service"
@@ -67,7 +68,7 @@ export function isLiveHold(attempt: Pick<HoldSource, "status" | "expires_at">, n
 // start, its deadline less the hold's minutes, while it holds, lapses or is replaced; one a
 // payment reached was paid for, and one given up before its order existed failed on the store's
 // side. The three are asked for a payment online alone: cash has a limit of its own (ADR 0174).
-export const HOLD_ALLOWANCE = { holds: 3, minutes: 60 } as const
+export const HOLD_ALLOWANCE = { holds: HOLDS_AN_HOUR, minutes: 60 } as const
 
 const MINUTE_MS = 60_000
 
@@ -186,8 +187,8 @@ type ClaimStockInput = Readonly<{
 // Medusa's reserveInventoryStep locks), and this reads the store's warehouse, its levels and other
 // shoppers' live holds and asks whether every need fits. All or nothing: the first need that
 // doesn't fit refuses the whole claim, `temporarily_reserved` when stock is there but other
-// shoppers hold it, `insufficient_inventory` when it isn't. A piece that may be ordered past its
-// stock always fits.
+// shoppers hold it, `insufficient_inventory` when it isn't, which says whether any is left. A piece that
+// may be ordered past its stock always fits.
 export async function claimStock(
   container: MedusaContainer,
   input: ClaimStockInput
@@ -219,7 +220,8 @@ export async function claimStock(
     const onHand = level ? Number(level.stocked_quantity) - Number(level.reserved_quantity) : 0
     const others = held[need.inventory_item_id] ?? 0
     if (onHand - others >= need.quantity) continue
-    throw new Refusal(onHand >= need.quantity ? "temporarily_reserved" : "insufficient_inventory")
+    if (onHand >= need.quantity) throw new Refusal("temporarily_reserved")
+    throw onHand > 0 ? new Refusal("insufficient_inventory") : pieceGone()
   }
   return input.needs.map(({ inventory_item_id, quantity }) => ({ inventory_item_id, quantity }))
 }

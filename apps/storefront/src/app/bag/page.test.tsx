@@ -239,6 +239,13 @@ beforeEach(() => {
 })
 
 describe("the bag page", () => {
+  it("shows the bag at today's prices as it opens (ADR 0173)", async () => {
+    bag.mockResolvedValue(null)
+    newest.mockResolvedValue([])
+    await render()
+    expect(bag).toHaveBeenCalledWith("today")
+  })
+
   it('heads a bag with lines with "Your bag", its count and the way back to the shop', async () => {
     const markup = await render()
     expect(markup.match(/<h1/g)).toHaveLength(1)

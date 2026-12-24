@@ -178,6 +178,12 @@ medusaIntegrationTestRunner({
           (await api.get("/store/customers/me/online-payment", { headers })).data
         ).closed
 
+      /** What a press of Pay would be refused for, which the press reads to say from when. */
+      const pressClosedOf = async (headers: Headers) =>
+        OnlinePaymentResponse.parse(
+          (await api.get("/store/customers/me/online-payment", { headers })).data
+        ).press
+
       const cashAtCheckout = async (cart: string, headers: Headers) => {
         const path = `/store/pincodes/700029?mode=prepaid&cart_id=${cart}`
         const { data } = await api.get(path, {
@@ -453,6 +459,54 @@ medusaIntegrationTestRunner({
           )
         })
 
+        // The three holds an hour of ADR 0137, whose words name the minute that a press goes through again.
+        it("are paused after three in an hour until the first of them is an hour old, and a press at that minute goes through", async () => {
+          const headers = await newAccount()
+          for (let at = 0; at < 3; at += 1) {
+            await pressed(await bag(headers), headers)
+            advance(12 * MINUTE)
+          }
+          const cart = await bag(headers)
+
+          expect(await press(cart, headers)).toMatchObject({
+            status: 429,
+            data: {
+              ...{ code: "rate_limited", details: { reason: "holds_an_hour" } },
+              message: "We can hold pieces for you 3 times an hour while you pay.",
+            },
+          })
+          // The page itself still offers paying online: the press alone says it.
+          expect(await onlinePaymentOf(headers)).toBeNull()
+          const paused = (await pressClosedOf(headers))!
+          expect(paused.reason).toBe("holds_an_hour")
+          const left = Date.parse(paused.opens_at) - (Date.now() + offset)
+          expect(Math.abs(left - 24 * MINUTE)).toBeLessThan(MINUTE)
+
+          advance(left - MINUTE)
+          expect((await press(cart, headers)).data.code).toBe("rate_limited")
+          advance(MINUTE)
+          expect((await press(cart, headers)).status).toBe(200)
+        })
+
+        it("say the later of the two when the hour's three stand beside the day's six", async () => {
+          const headers = await newAccount()
+          await leaveUnpaid(3, headers)
+          // The first of the six is a day old in ten minutes, and the first of the three an hour old later.
+          advance(24 * 60 * MINUTE - (3 * 21 + 3 * 11 + 10) * MINUTE)
+          for (let at = 0; at < 3; at += 1) {
+            await pressed(await bag(headers), headers)
+            advance(11 * MINUTE)
+          }
+          expect((await press(await bag(headers), headers)).data.code).toBe("unpaid_limit")
+          const later = { reason: "holds_an_hour", opens_at: expect.any(String) }
+          expect(await pressClosedOf(headers)).toEqual(later)
+          expect(await onlinePaymentOf(headers)).toEqual(later)
+
+          const { opens_at } = (await pressClosedOf(headers))!
+          advance(Date.parse(opens_at) - (Date.now() + offset))
+          expect((await press(await bag(headers), headers)).status).toBe(200)
+        })
+
         it("tell the operator once, as the sixth starts, however often the account presses after", async () => {
           const headers = await newAccount()
           await leaveUnpaid(6, headers)
@@ -603,6 +657,66 @@ medusaIntegrationTestRunner({
           })
           razorpay.pay({ order_id: handoff.order_id })
           expect((await confirmed(attempt_id, theirs)).refund_reason).toBe("bag_changed")
+        })
+
+        // As above, with the bag's page in place of the press: it writes the same (ADR 0173).
+        it("never count one whose bag its page brought to date once the hold was over: a price, a promotion that began or ended, or a price beside a piece that is off the shop", async () => {
+          const headers = await newAccount()
+          const forAll = async () => {
+            const body = {
+              ...{ code: `FORALL${Date.now()}`, type: "standard", status: "active" },
+              ...{ is_automatic: true, is_tax_inclusive: true },
+              application_method: {
+                ...{ type: "percentage", target_type: "items", allocation: "each" },
+                ...{ max_quantity: 10, value: 20, currency_code: "inr" },
+              },
+            }
+            const { data } = await api.post("/admin/promotions", body, { headers: admin })
+            return () => api.delete(`/admin/promotions/${data.promotion.id}`, { headers: admin })
+          }
+          /** Pay pressed, something moved once its hold was over, the bag's page opened, and then paid. */
+          const paidAfter = async (
+            lines: Line[],
+            move: () => Promise<unknown>,
+            total: number
+          ): Promise<void> => {
+            const cart = await bag(headers, { lines })
+            const { attempt_id, razorpay: handoff } = await pressedNow(cart, headers)
+            advance(11 * MINUTE)
+            await move()
+            const opened = await api.post(
+              `/store/carts/${cart}/today?fields=total`,
+              {},
+              { headers }
+            )
+            expect(opened.data.cart.total).toBe(total)
+            razorpay.pay({ order_id: handoff.order_id })
+            expect(await confirmed(attempt_id, headers)).toMatchObject({
+              ...{ status: "refund_pending", refund_reason: "order_not_made", order: null },
+            })
+            advance(15 * MINUTE)
+          }
+
+          const [dearer, beside, gone] = [await onlyOne(), await onlyOne(), await onlyOne()]
+          await paidAfter([{ piece: dearer }], () => priced(dearer, 499), 598)
+
+          let ended = async (): Promise<unknown> => null
+          const begins = async () => {
+            ended = await forAll()
+          }
+          // ₹299 less a fifth, and ₹99.
+          await paidAfter([{ piece: await onlyOne() }], begins, 338.2)
+          await paidAfter([{ piece: await onlyOne() }], () => ended(), 398)
+
+          const unpublished = async () => {
+            const path = `/admin/products/${gone.product_id}`
+            await api.post(path, { status: "draft" }, { headers: admin })
+            await priced(beside, 499)
+          }
+          await paidAfter([{ piece: beside }, { piece: gone }], unpublished, 897)
+
+          expect(await onlinePaymentOf(headers)).toBeNull()
+          expect(await kindsTold(headers)).not.toContain("payments_back")
         })
 
         it("never stop a payment that is under way: it still makes its order", async () => {

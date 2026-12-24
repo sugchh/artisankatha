@@ -18,6 +18,8 @@ import { REFUND_ATTEMPT_STATUSES, type PaymentAttemptRow } from "../modules/chec
 import { HOLDING_STATUSES, isLiveHold, secondsUntil } from "../modules/checkout/holds"
 import {
   LIMITS_LOOK_BACK_MS,
+  hourClosed,
+  laterOf,
   limitsReached,
   onlineClosed,
   type ClosedUntil,
@@ -102,20 +104,26 @@ export async function refusePastLimits(container: MedusaContainer, press: PayPre
   if (closed) throw new Refusal(closed.reason, { retry_after: secondsUntil(closed.opens_at, at) })
 }
 
+/** What the checkout says of paying online for an account, before a press of Pay and for a refused one. */
+export type OnlinePaymentNow = Readonly<{ closed: ClosedUntil | null; press: ClosedUntil | null }>
+
 /**
- * Whether paying online is closed to an account now, for the checkout to say before a press. It isn't
- * while one of its payments runs, since a press then answers that one.
+ * Whether paying online is closed to an account now. `press` is what a new press would be refused for:
+ * a limit of a day, or the pause after three unpaid holds in an hour, whichever ends last, so that a press
+ * once it is over goes through. The checkout says it before a press (`closed`) while a limit of a day
+ * stands, but not while one of the account's payments runs, since a press then answers that one.
  */
 export async function readOnlineClosed(
   container: MedusaContainer,
   customerId: string
-): Promise<ClosedUntil | null> {
+): Promise<OnlinePaymentNow> {
   const at = now()
-  const day = await readDay(container, at)
-  const attempts = day.filter(({ customer_id }) => customer_id === customerId)
-  if (attempts.some((one) => one.provider === "razorpay" && isLiveHold(one, at))) return null
-  const closed = onlineClosed(attempts, at)
-  return closed && !(await isLetThrough(container, customerId)) ? closed : null
+  const attempts = (await readDay(container, at)).filter((one) => one.customer_id === customerId)
+  const ofDay = onlineClosed(attempts, at)
+  const day = ofDay && !(await isLetThrough(container, customerId)) ? ofDay : null
+  const press = laterOf<ClosedUntil["reason"]>([day, hourClosed(attempts, at)])
+  const isPaying = attempts.some((one) => one.provider === "razorpay" && isLiveHold(one, at))
+  return { closed: day && !isPaying ? press : null, press }
 }
 
 /** Whether an account has as many cash orders on their way as it can, for the checkout to say too. */

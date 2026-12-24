@@ -25,8 +25,13 @@ import {
   openOverPinnedRow,
   waitForStreamedSections,
 } from "./browse/checks"
-import { installCheckoutFakes, installTurnstileFake } from "./checkout/fakes"
-import { fillAddress } from "./checkout/journey"
+import {
+  installCheckoutFakes,
+  installTurnstileFake,
+  payHeldCheckout,
+  type CheckoutScenario,
+} from "./checkout/fakes"
+import { fillAddress, holdBar } from "./checkout/journey"
 import { BACKEND as BACKEND_URL } from "./stack/addresses"
 
 // Brought whole from the old repo in lesson 74 (ADR 0011), with checkout/fakes.ts, which one of its
@@ -933,12 +938,16 @@ test("a piece that sells while it is in a bag says so, stays in the list, and st
   }
 })
 
-// The store's own, for a bag that waited (ADRs 0083 and 0173): two spectacle cases, ₹550 each, that no
-// other journey reads. The operator changes one through Admin while the other shopper's checkout is open.
+// The store's own, for a bag that waited (ADRs 0083 and 0173): three spectacle cases, ₹550 each and three
+// in stock, that no other journey reads. The operator changes one through Admin while the other shopper's checkout is open.
 const CASES = [
   { handle: "terracotta-floral-spectacle-case", title: "Terracotta Floral Spectacle Case" },
-  { handle: "scarlet-spiral-spectacle-case", title: "Scarlet Spiral Spectacle Case" },
+  { handle: "cream-pink-green-spectacle-case", title: "Cream Pink & Green Spectacle Case" },
 ] as const
+const OPENED = {
+  handle: "green-leaf-pattern-spectacle-case",
+  title: "Green Leaf Pattern Spectacle Case",
+}
 
 /** What the operator does to a spectacle case in Admin. */
 async function operatorOf(handle: string) {
@@ -952,13 +961,28 @@ async function operatorOf(handle: string) {
       api.post(`/admin/products/${id}/variants/${variants[0]!.id}`, {
         prices: [{ currency_code: "inr", amount }],
       }),
+    /** A sale of it as a price list, and what ends it. */
+    sale: async (amount: number) => {
+      const { price_list } = (await api.post("/admin/price-lists", {
+        ...{ title: "Puja sale", description: "Pieces of the season", type: "sale" },
+        ...{
+          status: "active",
+          prices: [{ currency_code: "inr", amount, variant_id: variants[0]!.id }],
+        },
+      })) as { price_list: { id: string } }
+      return () => api.delete(`/admin/price-lists/${price_list.id}`)
+    },
     status: (status: "published" | "draft") => api.post(`/admin/products/${id}`, { status }),
   }
 }
 
 /** The checkout with these pieces in the bag, the address filled in and cash chosen. */
-async function cashCheckoutOf(page: Page, pieces: readonly (typeof CASES)[number][]) {
-  await installCheckoutFakes(page.context(), "dismiss")
+async function cashCheckoutOf(
+  page: Page,
+  pieces: readonly Readonly<{ handle: string }>[],
+  scenario: CheckoutScenario = "dismiss"
+) {
+  await installCheckoutFakes(page.context(), scenario)
   await installTurnstileFake(page.context())
   const main = page.getByRole("main")
   for (const { handle } of pieces) {
@@ -979,6 +1003,66 @@ async function cashCheckoutOf(page: Page, pieces: readonly (typeof CASES)[number
     place: main.getByRole("button", { name: "Place order" }),
   }
 }
+
+test("the bag and the checkout show today's price as they open, dearer, cheaper and once a sale ended, and the first press goes through", async ({
+  page,
+}) => {
+  const operator = await operatorOf(OPENED.handle)
+  const { main, total, place } = await cashCheckoutOf(page, [OPENED])
+  await expect(total).toHaveText("Total₹649")
+  const shows = async (price: string, due: string) => {
+    await page.goto("/bag")
+    await expect(bagLine(page, OPENED.title).line).toContainText(price)
+    await expect(summary(page)).toHaveText([`Subtotal${price}`, "Delivery₹99", `Total${due}`])
+  }
+  try {
+    await shows("₹550", "₹649")
+    await operator.price(750)
+    await shows("₹750", "₹849")
+    await operator.price(550)
+    const ended = await operator.sale(350)
+    await shows("₹350", "₹449")
+    await ended()
+    await shows("₹550", "₹649")
+
+    await operator.price(450)
+    await page.goto("/checkout")
+    await expect(total).toHaveText("Total₹549")
+    await fillAddress(page)
+    await main.getByRole("radio", { name: /^Cash on delivery/ }).check()
+    await place.click()
+    await expectPageHeading(page, /^Order AK-\d+$/)
+    await expect(main.getByText("₹549").first()).toBeVisible()
+  } finally {
+    await operator.price(550)
+  }
+})
+
+test("a bag that is being paid for in one tab keeps its price in another, and its payment makes the order", async ({
+  page,
+}) => {
+  const operator = await operatorOf(OPENED.handle)
+  const { main } = await cashCheckoutOf(page, [OPENED], "hold")
+  try {
+    await main.getByRole("radio", { name: /^Pay online/ }).check()
+    await main.getByRole("button", { name: "Pay ₹649" }).click()
+    await expect(holdBar(page)).toBeVisible()
+    await operator.price(750)
+
+    const tab = await page.context().newPage()
+    await tab.goto("/bag")
+    await expect(summary(tab)).toHaveText(["Subtotal₹550", "Delivery₹99", "Total₹649"])
+    await tab.goto("/checkout")
+    await expect(tab.getByRole("main").getByText("₹649").first()).toBeVisible()
+    await tab.close()
+
+    await payHeldCheckout(page)
+    await expectPageHeading(page, /^Order AK-\d+$/)
+    await expect(main.getByText("₹649").first()).toBeVisible()
+  } finally {
+    await operator.price(550)
+  }
+})
 
 test("a bag that waited while its price moved is told the new total at Place order, by the words and the summary, and is ordered at it", async ({
   page,
@@ -1007,7 +1091,7 @@ test("a bag that waited while its price moved is told the new total at Place ord
   }
 })
 
-test("a piece that the operator took off the shop is refused at Place order as a sold one is, and the rest of the bag is ordered once it is out", async ({
+test("a piece that the operator took off the shop is refused at Place order in words that send the shopper to the bag, and the rest of the bag is ordered once it is out", async ({
   page,
 }) => {
   const operator = await operatorOf(CASES[1].handle)
@@ -1016,7 +1100,11 @@ test("a piece that the operator took off the shop is refused at Place order as a
   try {
     await operator.status("draft")
     await place.click()
-    await expect(main.getByText(REFUSED)).toBeVisible()
+    await expect(
+      main.getByText(
+        "A piece in your bag is no longer available. Go back to your bag to take it out, then order the rest."
+      )
+    ).toBeVisible()
 
     await main.getByRole("link", { name: "Edit bag" }).click()
     await expectPageHeading(page, "Your bag")

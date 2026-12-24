@@ -1,4 +1,4 @@
-import { limitsReached, onlineClosed, type LimitSource } from "../pay-limits"
+import { hourClosed, laterOf, limitsReached, onlineClosed, type LimitSource } from "../pay-limits"
 
 // The arithmetic of the limits on one account (ADR 0174), over its payment attempts of the last day: when
 // paying online is closed to it, until when, and when the operator is told.
@@ -162,5 +162,33 @@ describe("limitsReached", () => {
       limitsReached({ provider: "cod", cash_orders, attempts }, now)
     expect([1, 2, 3].map(reached)).toEqual([[], ["cash_orders"], ["cash_orders"]])
     expect(limitsReached({ provider: "razorpay", cash_orders: 3, attempts: [] }, now)).toEqual([])
+  })
+})
+
+describe("hourClosed", () => {
+  const minutes = (count: number) => unpaid(count / 60)
+
+  it("closes at the third unpaid hold of an hour, until the first of the three is an hour old", () => {
+    const opens_at = new Date(now.getTime() + 15 * 60_000)
+    expect(hourClosed([minutes(45), minutes(20)], now)).toBeNull()
+    expect(hourClosed([minutes(45), minutes(20), minutes(5)], now)).toEqual({
+      ...{ reason: "holds_an_hour", opens_at },
+    })
+    expect(hourClosed([minutes(60), minutes(20), minutes(5)], now)).toBeNull()
+  })
+
+  it("stands beside a limit of the day, and the later of the two says", () => {
+    const recent = [minutes(40), minutes(20), minutes(5)]
+    const day = (attempts: LimitSource[]) =>
+      laterOf([onlineClosed(attempts, now), hourClosed(attempts, now)])
+    // The day's six open in ten minutes, the hour's three in twenty.
+    const old = [unpaid(24 - 10 / 60), unpaid(23), unpaid(22)]
+    expect(day([...old, ...recent])).toEqual({
+      ...{ reason: "holds_an_hour", opens_at: new Date(now.getTime() + 20 * 60_000) },
+    })
+    expect(day([unpaid(20), unpaid(16), unpaid(12), ...recent])).toMatchObject({
+      reason: "unpaid_limit",
+    })
+    expect(laterOf([null, null])).toBeNull()
   })
 })

@@ -3,7 +3,7 @@ import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { StepResponse, createStep } from "@medusajs/framework/workflows-sdk"
 
-import { readLinePrices } from "../../../lib/bag-prices"
+import { allForSale, readLinePrices } from "../../../lib/bag-prices"
 import { now } from "../../../lib/clock"
 import { reportFailure } from "../../../lib/report"
 import { notToldYet } from "../../../lib/report-once"
@@ -253,7 +253,8 @@ async function whyMovedOn(
 
 /**
  * Whether a bag is what the attempt is for in everything but what it comes to, since a press after the
- * hold brought it to today's prices and promotions, and was refused with the new total (ADR 0173). While
+ * hold brought it to today's prices and promotions, and was refused with the new total, or the bag's page
+ * did as it opened (ADR 0173). While
  * a hold runs the store changes nothing of its bag, so another total is the shopper's doing then.
  */
 function isBroughtToDate({ attempt, order, at }: Facts, cart: AttemptCart): boolean {
@@ -301,7 +302,7 @@ async function whyNotToday(
   const deadline = firstDeadlineOf(attempt)
   if (at <= deadline || (await readPaidAt(paymentId)) <= deadline) return null
   const prices = await readLinePrices(container, cart.id)
-  if (!prices) return "insufficient_inventory"
+  if (!allForSale(prices)) return "insufficient_inventory"
   const dearerBy = prices.reduce(
     (sum, { quantity, held, today }) => sum + quantity * (today - held),
     0

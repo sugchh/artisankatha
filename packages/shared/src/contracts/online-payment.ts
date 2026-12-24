@@ -2,16 +2,19 @@ import { z } from "zod"
 
 import { ONLINE_CLOSED_REASONS } from "../pay-limits"
 
+const Closed = z.object({
+  reason: z.enum(ONLINE_CLOSED_REASONS),
+  /** When it opens again, within a day. */
+  opens_at: z.iso.datetime(),
+})
+
 // GET /store/customers/me/online-payment (ADR 0174): whether the signed-in account can pay online now,
-// for the checkout to say before a press of Pay. `closed` is null while it can.
+// for the checkout to say. `closed` is what it says before a press of Pay: a limit of a day, null while
+// none stands. `press` is what a press would be refused for just now, the pause after three unpaid holds
+// in an hour among them, for the words of one that was. With several, each is the one that ends last.
 export const OnlinePaymentResponse = z.object({
-  closed: z
-    .object({
-      reason: z.enum(ONLINE_CLOSED_REASONS),
-      /** When it opens again, within a day. */
-      opens_at: z.iso.datetime(),
-    })
-    .nullable(),
+  closed: Closed.nullable(),
+  press: Closed.nullish(),
 })
 
 export type OnlinePaymentDTO = z.infer<typeof OnlinePaymentResponse>

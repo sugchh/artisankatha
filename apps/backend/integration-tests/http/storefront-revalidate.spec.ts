@@ -216,6 +216,37 @@ medusaIntegrationTestRunner({
         await told(CATALOG)
       })
 
+      // This store's own case (ADR 0173): a card and a piece's page show the price of a sale.
+      it("expires the catalogue when a sale is made, changed, ended or deleted as a price list", async () => {
+        const { data } = await api.post(
+          "/admin/price-lists",
+          {
+            ...{ title: "Puja sale", description: "Pieces of the season", status: "active" },
+            prices: [{ amount: 2500, currency_code: "inr", variant_id: piece.variant_id }],
+          },
+          operator
+        )
+        await told(CATALOG)
+
+        const list = `/admin/price-lists/${data.price_list.id}`
+        const [price] = (await api.get(`${list}/prices`, operator)).data.prices
+        for (const change of [
+          () =>
+            api.post(
+              `${list}/prices/batch`,
+              { update: [{ id: price.id, variant_id: piece.variant_id, amount: 2600 }] },
+              operator
+            ),
+          () => api.post(list, { status: "draft" }, operator),
+          () => api.post(`${list}/products`, { remove: [piece.product_id] }, operator),
+          () => api.delete(list, operator),
+        ]) {
+          await quiet()
+          await change()
+          await told(CATALOG)
+        }
+      })
+
       it("expires the settings when the store changes", async () => {
         const query = container.resolve(ContainerRegistrationKeys.QUERY)
         const { data: stores } = await query.graph({ entity: "store", fields: ["id", "name"] })

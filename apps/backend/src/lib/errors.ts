@@ -17,7 +17,7 @@ import { captureError } from "./sentry"
 
 /**
  * What a refusal may carry beside its code: the seconds until a limit lets the caller try again,
- * why an emailed code was refused, and how an account that holds an email signs in.
+ * why an emailed code or a bag was refused, and how an account that holds an email signs in.
  */
 export type RefusalDetails = Readonly<{
   retry_after?: number
@@ -39,6 +39,12 @@ export class Refusal extends MedusaError {
     super(MedusaError.Types.NOT_ALLOWED, customerMessage(code, details), code)
   }
 }
+
+/**
+ * The refusal of a bag at the checkout for a piece that none is left of, or that the shop doesn't sell any
+ * more (ADR 0173): its words send the shopper to the bag to take it out.
+ */
+export const pieceGone = () => new Refusal("insufficient_inventory", { reason: "gone" })
 
 // The backend's end of the refusal codes (ADR 0075). An error that carries one of the shared
 // codes, such as Medusa's own stock check, gets the shared status, the code and the shared words.

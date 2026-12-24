@@ -79,3 +79,23 @@ describe("the checkout of a bag that promotions leave nothing to pay for", () =>
     })
   })
 })
+
+describe("the checkout as it opens", () => {
+  it("shows today's bag, and reads the delivery once the bag has come to today's prices (ADR 0173)", async () => {
+    const order: string[] = []
+    const { promise, resolve } = Promise.withResolvers<null>()
+    vi.mocked(readCheckout).mockReturnValueOnce(promise)
+    vi.mocked(readDelivery).mockImplementationOnce(async () => {
+      order.push("delivery")
+      return null
+    })
+    const page = CheckoutPage().catch(() => {})
+    await vi.waitFor(() => expect(readPayments).toHaveBeenCalled())
+    order.push("bag")
+    resolve(null)
+    await page
+
+    expect(readCheckout).toHaveBeenCalledWith("today")
+    expect(order).toEqual(["bag", "delivery"])
+  })
+})

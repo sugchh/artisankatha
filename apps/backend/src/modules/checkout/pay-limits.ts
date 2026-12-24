@@ -1,7 +1,13 @@
 import { BUSINESS, type OnlineClosedReason, type PaymentProvider } from "@artisankatha/shared"
 
 import { REFUND_ATTEMPT_STATUSES } from "./attempt"
-import { holdStart, roomAgain, unpaidHoldStarts, type AllowanceSource } from "./holds"
+import {
+  HOLD_ALLOWANCE,
+  holdStart,
+  roomAgain,
+  unpaidHoldStarts,
+  type AllowanceSource,
+} from "./holds"
 
 // The limits on one account (ADR 0174), over its payment attempts of the last day and its cash orders on
 // their way. The numbers are the business record's. The reads, the refusals and the operator's word are
@@ -21,7 +27,24 @@ export type LimitSource = AllowanceSource &
   }>
 
 /** Paying online closed to an account: why, and when it opens again. */
-export type ClosedUntil = Readonly<{ reason: OnlineClosedReason; opens_at: Date }>
+export type ClosedUntil<Reason extends OnlineClosedReason = OnlineClosedReason> = Readonly<{
+  reason: Reason
+  opens_at: Date
+}>
+
+/** The limits of a day, each of which is a refusal's code. */
+type DayLimit = Exclude<OnlineClosedReason, "holds_an_hour">
+
+/** The one that ends last, since the others are over by then. */
+export function laterOf<Reason extends OnlineClosedReason>(
+  closed: readonly (ClosedUntil<Reason> | null)[]
+): ClosedUntil<Reason> | null {
+  return (
+    closed
+      .flatMap((one) => (one ? [one] : []))
+      .sort((a, b) => b.opens_at.getTime() - a.opens_at.getTime())[0] ?? null
+  )
+}
 
 /**
  * When each payment went back because the bag wasn't what was paid for any more: the shopper changed it,
@@ -60,17 +83,32 @@ function holdsOfTheDay(attempts: readonly LimitSource[]): number[] {
  * Whether paying online is closed to the account now, and until when: its unpaid holds of a day are used
  * up, or as many payments of a day went back for a changed bag. With both, the later one says.
  */
-export function onlineClosed(attempts: readonly LimitSource[], now: Date): ClosedUntil | null {
+export function onlineClosed(
+  attempts: readonly LimitSource[],
+  now: Date
+): ClosedUntil<DayLimit> | null {
   const { unpaid_holds_a_day, payments_back_a_day } = BUSINESS.pay_limits
-  const until = (reason: OnlineClosedReason, times: number[], count: number): ClosedUntil[] => {
+  const until = (reason: DayLimit, times: number[], count: number) => {
     const opens_at = roomAgain(times, { count, minutes: DAY_MINUTES }, now)
-    return opens_at ? [{ reason, opens_at }] : []
+    return opens_at && { reason, opens_at }
   }
-  const closed = [
-    ...until("unpaid_limit", holdsOfTheDay(attempts), unpaid_holds_a_day),
-    ...until("payments_back_limit", sentBackAt(attempts), payments_back_a_day),
-  ]
-  return closed.sort((a, b) => b.opens_at.getTime() - a.opens_at.getTime())[0] ?? null
+  return laterOf([
+    until("unpaid_limit", holdsOfTheDay(attempts), unpaid_holds_a_day),
+    until("payments_back_limit", sentBackAt(attempts), payments_back_a_day),
+  ])
+}
+
+/**
+ * Whether paying online pauses for the account now, and until when: three of its holds of the last hour
+ * went unpaid (ADR 0137). The press counts the same by itself (assert-hold-allowance.ts).
+ */
+export function hourClosed(
+  attempts: readonly LimitSource[],
+  now: Date
+): ClosedUntil<"holds_an_hour"> | null {
+  const { holds: count, minutes } = HOLD_ALLOWANCE
+  const opens_at = roomAgain(unpaidHoldStarts(attempts), { count, minutes }, now)
+  return opens_at && { reason: "holds_an_hour", opens_at }
 }
 
 /** A limit as the operator hears of it. */
