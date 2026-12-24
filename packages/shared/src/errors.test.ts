@@ -55,6 +55,18 @@ describe("error codes", () => {
     expect(errorCodeOf(400, "This email signs in with Google.")).toBeUndefined()
   })
 
+  // The store's own case (ADR 0173), in the owner's words of 24 December 2026.
+  it("says that a piece is gone where none of it is left, and keeps the smaller number for where one can be typed", () => {
+    const gone =
+      "A piece in your bag is no longer available. Go back to your bag to take it out, then order the rest."
+    expect(customerMessage("insufficient_inventory", { reason: "gone" })).toBe(gone)
+    expect(errorCodeOf(400, gone)).toBe("insufficient_inventory")
+    expect(errorCodeOf(409, gone)).toBeUndefined()
+    expect(customerMessage("insufficient_inventory")).toBe(
+      "We don't have that many of this piece. Try a smaller number."
+    )
+  })
+
   // The store's own case (ADR 0100). The old store answers every reason as cod_not_available, with
   // the reason in details that the SDK drops (the old store's Issue 368). Here each reason is a
   // code, so its sentence reaches the page.

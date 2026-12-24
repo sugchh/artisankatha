@@ -3,7 +3,7 @@ import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { StepResponse, createStep } from "@medusajs/framework/workflows-sdk"
 
 import { now } from "../../../lib/clock"
-import { Refusal } from "../../../lib/errors"
+import { pieceGone } from "../../../lib/errors"
 import { CHECKOUT_MODULE } from "../../../modules/checkout"
 import { readAttemptCart } from "../../../modules/checkout/cart"
 import type CheckoutModuleService from "../../../modules/checkout/service"
@@ -26,7 +26,7 @@ export const bringBagToDateStep = createStep(
     const checkout = container.resolve<CheckoutModuleService>(CHECKOUT_MODULE)
     const cart = await readAttemptCart(query, cart_id)
     if (cart.completed) return new StepResponse(undefined)
-    if (cart.has_deleted_piece) throw new Refusal("insufficient_inventory")
+    if (cart.has_deleted_piece) throw pieceGone()
     const active = await checkout.listPaymentAttempts({ cart_id, status: "active" })
     if (!findLiveAttempt(active, cart, provider, now())) {
       const { idempotencyKey, transactionId } = run

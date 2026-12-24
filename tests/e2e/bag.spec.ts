@@ -1007,7 +1007,7 @@ test("a bag that waited while its price moved is told the new total at Place ord
   }
 })
 
-test("a piece that the operator took off the shop is refused at Place order as a sold one is, and the rest of the bag is ordered once it is out", async ({
+test("a piece that the operator took off the shop is refused at Place order in words that send the shopper to the bag, and the rest of the bag is ordered once it is out", async ({
   page,
 }) => {
   const operator = await operatorOf(CASES[1].handle)
@@ -1016,7 +1016,11 @@ test("a piece that the operator took off the shop is refused at Place order as a
   try {
     await operator.status("draft")
     await place.click()
-    await expect(main.getByText(REFUSED)).toBeVisible()
+    await expect(
+      main.getByText(
+        "A piece in your bag is no longer available. Go back to your bag to take it out, then order the rest."
+      )
+    ).toBeVisible()
 
     await main.getByRole("link", { name: "Edit bag" }).click()
     await expectPageHeading(page, "Your bag")

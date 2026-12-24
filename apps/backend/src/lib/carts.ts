@@ -12,7 +12,7 @@ import { HOLDING_STATUSES } from "../modules/checkout/holds"
 import type CheckoutModuleService from "../modules/checkout/service"
 import { readLinePrices } from "./bag-prices"
 import { now } from "./clock"
-import { Refusal } from "./errors"
+import { Refusal, pieceGone } from "./errors"
 
 /** A store request after Medusa's own check of the customer's token, which may find none. */
 type CartRequest = MedusaStoreRequest<{ cart_id?: unknown }, { cart_id?: unknown }>
@@ -189,6 +189,6 @@ export async function refuseUnsoldPieces(
   const isSold = held
     ? !(await readAttemptCart(query, id)).has_deleted_piece
     : (await readLinePrices(req.scope, id)) !== null
-  if (!isSold) throw new Refusal("insufficient_inventory")
+  if (!isSold) throw pieceGone()
   next()
 }

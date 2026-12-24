@@ -36,6 +36,8 @@ jest.setTimeout(300_000)
 // each line the price it was put in the bag at.
 
 const KOLKATA = "700029"
+const GONE =
+  "A piece in your bag is no longer available. Go back to your bag to take it out, then order the rest."
 /** The two ways to pay, each of which starts on the one route. */
 const WAYS = ["razorpay", "cod"] as const
 
@@ -115,7 +117,7 @@ medusaIntegrationTestRunner({
       const written = async ({ cartId, as }: Bag, path: string, body: object) => {
         const config = { ...as, validateStatus: () => true }
         const { status, data } = await api.post(`/store/carts/${cartId}${path}`, body, config)
-        return { status, code: data?.code as string | undefined }
+        return { status, code: data?.code as string | undefined, message: data?.message }
       }
       /** What the bag comes to, as its page reads it. */
       const totalOf = async ({ cartId, as }: Bag): Promise<number> =>
@@ -436,8 +438,31 @@ medusaIntegrationTestRunner({
         })
       })
 
+      it("says that a piece is gone once it sold out, and only that there are too few while some are left, online and in cash", async () => {
+        const left = (one: CreatedPiece, stocked_quantity: number) =>
+          operator.pressed(
+            `/admin/inventory-items/${one.inventory_item_id}/location-levels/${fixture.warehouse_id}`,
+            { stocked_quantity }
+          )
+        const tooFew = "We don't have that many of this piece. Try a smaller number."
+        for (const provider of WAYS) {
+          const one = await piece(999)
+          const bag = await bagOf({ piece: one, quantity: 2 })
+          for (const [stock, message] of [
+            [1, tooFew],
+            [0, GONE],
+          ] as const) {
+            await left(one, stock)
+            expect(await press(bag, provider, bag.total)).toMatchObject({
+              ...{ status: 400, code: "insufficient_inventory", data: { message } },
+            })
+          }
+          expect(await attemptsOf(bag)).toEqual([])
+        }
+      })
+
       describe("with a piece that the operator took off the shop", () => {
-        const REFUSED = { status: 400, code: "insufficient_inventory" }
+        const REFUSED = { status: 400, code: "insufficient_inventory", message: GONE }
 
         it("is refused before anything is held, online and in cash, and pays for the rest once the piece is out of it", async () => {
           for (const way of EVERY_WAY_OFF) {
@@ -458,9 +483,10 @@ medusaIntegrationTestRunner({
 
               expect({
                 ...{ way, provider, status: refused.status, code: refused.code },
+                message: refused.data.message,
                 ...{ held: held.length, then: taken.status, amount: taken.data.amount_paise },
               }).toEqual({
-                ...{ way, provider, status: 400, code: "insufficient_inventory" },
+                ...{ way, provider, ...REFUSED },
                 ...{ held: 0, then: 200, amount: 74_800 },
               })
             }
@@ -521,9 +547,9 @@ medusaIntegrationTestRunner({
             await takenOff[way](gone)
 
             const address = checkoutAddress({ city: "Kolkata", postal_code: KOLKATA })
-            const { status, code } = await press(paying, "razorpay", paying.total)
+            const { status, code, data } = await press(paying, "razorpay", paying.total)
             expect({
-              ...{ way, pressed: { status, code } },
+              ...{ way, pressed: { status, code, message: data.message } },
               address: await written(paying, "", { shipping_address: address }),
             }).toEqual({ way, pressed: REFUSED, address: REFUSED })
           }

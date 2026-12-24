@@ -211,11 +211,20 @@ async function deliver(cartId: string, option_id: string, as: Bearer) {
   return (await medusa().store.cart.addShippingMethod(cartId, { option_id }, query, as)).cart
 }
 
-/** What the shopper reads for a refusal of the backend's: its shared words. Another failure is thrown on. */
+const PIECE_GONE = customerMessage("insufficient_inventory", { reason: "gone" })
+
+/**
+ * What the shopper reads for a refusal of the backend's: its shared words. Another failure is thrown on.
+ * The checkout has no number to make smaller, so a bag that asks for more of a piece than is left is sent
+ * back to the bag, whose page says how many there are. So is one with a piece that is gone, in words that
+ * say so (ADR 0173).
+ */
 function backendRefusal(error: unknown): PressRefusal {
   const code = refusalCode(error)
   if (!code) throw error
-  return { code, message: customerMessage(code) }
+  if (code !== "insufficient_inventory") return { code, message: customerMessage(code) }
+  const isGone = error instanceof FetchError && error.message === PIECE_GONE
+  return { code, message: isGone ? PIECE_GONE : BAG_CHANGED }
 }
 
 /**

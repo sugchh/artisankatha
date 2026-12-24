@@ -239,25 +239,36 @@ describe("startPayment and the payment hold", () => {
     })
   })
 
-  it("answers a bag with a piece that the shop took off as one that sold out, and starts nothing, wherever the backend refuses it", async () => {
-    const gone = {
-      ok: false,
-      code: "insufficient_inventory",
-      message: "We don't have that many of this piece. Try a smaller number.",
-      fields: ADDRESS,
+  // The backend says that none of a piece is left. When it only says that the bag asks for too many, the
+  // checkout has no number to change, and the bag's page names the piece (ADR 0173).
+  it.each([
+    [
+      "none is left of",
+      { reason: "gone" },
+      "A piece in your bag is no longer available. Go back to your bag to take it out, then order the rest.",
+    ],
+    ["too few are left of", undefined, "Your bag has changed. Go back to your bag and check it."],
+  ])(
+    "sends a bag with a piece that %s back to the bag, and starts nothing, wherever the backend refuses it",
+    async (_what, details, message) => {
+      const refused = () =>
+        new FetchError(customerMessage("insufficient_inventory", details), "Bad Request", 400)
+      const back = { ok: false, code: "insufficient_inventory", message, fields: ADDRESS }
+
+      // The bag of a shopper who signed in with it, then the address, then the start, both ways to pay.
+      vi.mocked(transferBag).mockRejectedValueOnce(refused())
+      expect(await startPayment(null, press(PAY))).toEqual(back)
+      expect(cart.update).not.toHaveBeenCalled()
+      cart.update.mockRejectedValueOnce(refused())
+      expect(await startPayment(null, press(PAY))).toEqual(back)
+      expect(client.fetch).not.toHaveBeenCalled()
+
+      for (const payment_mode of ["razorpay", "cod"]) {
+        client.fetch.mockRejectedValueOnce(refused())
+        expect(await startPayment(null, press({ ...PAY, payment_mode }))).toEqual(back)
+      }
     }
-
-    // The bag of a shopper who signed in with it, then the address.
-    vi.mocked(transferBag).mockRejectedValueOnce(refusal("insufficient_inventory"))
-    expect(await startPayment(null, press(PAY))).toEqual(gone)
-    expect(cart.update).not.toHaveBeenCalled()
-    cart.update.mockRejectedValueOnce(refusal("insufficient_inventory"))
-    expect(await startPayment(null, press(PAY))).toEqual(gone)
-    expect(client.fetch).not.toHaveBeenCalled()
-
-    client.fetch.mockRejectedValueOnce(refusal("insufficient_inventory"))
-    expect(await startPayment(null, press(PAY))).toEqual(gone)
-  })
+  )
 
   it("holds nothing for a Pay posted before the page's script ran, which has no window to open", async () => {
     vi.mocked(headers).mockResolvedValueOnce(new Headers() as never)
