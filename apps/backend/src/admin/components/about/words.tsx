@@ -28,9 +28,7 @@ export function Words({
   words: string
   onChange: (words: string) => void
 }) {
-  const { name, limit } = ABOUT_PLACES[place]
-  // The one text with paragraphs, as the store draws it.
-  const paragraphs = place === "owner_text"
+  const { name, limit, paragraphs = false } = ABOUT_PLACES[place]
   const rules = useMemo<TextRules>(() => ({ limit, paragraphs }), [limit, paragraphs])
   const box = useRef<HTMLSpanElement & HTMLDivElement>(null)
   useLayoutEffect(() => {

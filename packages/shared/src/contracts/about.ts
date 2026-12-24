@@ -18,12 +18,14 @@ function problemOf(name: string, limit: number, words: string): string | null {
 }
 
 /** The words of one place, trimmed. */
-const wordsOf = (name: string, limit: number) =>
+const wordsOf = ({ name, limit, paragraphs }: (typeof ABOUT_PLACES)[AboutPlace]) =>
   z
     .string()
     .trim()
     .superRefine((words, context) => {
-      const message = problemOf(name, limit, words)
+      const message =
+        problemOf(name, limit, words) ??
+        (!paragraphs && /[\r\n]/.test(words) ? `${name} takes no line break.` : null)
       if (message) context.addIssue({ code: "custom", message })
     })
 
@@ -49,6 +51,7 @@ const Photographs = z
           path: [at, "url"],
         })
       }
+      // A piece's alt text can hold a line break, so this takes one too.
       const message = problemOf(`${name}'s alt text`, ABOUT_ALT_LIMIT, alt)
       if (message) context.addIssue({ code: "custom", message, path: [at, "alt"] })
     })
@@ -58,7 +61,7 @@ const Photographs = z
 export const AboutV1 = z.object({
   words: z.object(
     Object.fromEntries(
-      Object.entries(ABOUT_PLACES).map(([place, { name, limit }]) => [place, wordsOf(name, limit)])
+      Object.entries(ABOUT_PLACES).map(([place, rules]) => [place, wordsOf(rules)])
     ) as Record<AboutPlace, ReturnType<typeof wordsOf>>
   ),
   photographs: Photographs,

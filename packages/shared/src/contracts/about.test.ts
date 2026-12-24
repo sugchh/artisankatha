@@ -87,6 +87,18 @@ describe("AboutV1", () => {
     expect(words.owner_text).toBe(owner_text)
   })
 
+  it("refuses a line break in a place that has no paragraphs, and names it", () => {
+    const oneLine = Object.entries(LIMITS).filter(([place]) => place !== "owner_text")
+    expect(oneLine).toHaveLength(15)
+    for (const [place, [name]] of oneLine) {
+      for (const lineBreak of ["\n", "\r\n", "\n\n"]) {
+        expect(refusals({ [place]: `One${lineBreak}two` })).toEqual([
+          `${name} takes no line break.`,
+        ])
+      }
+    }
+  })
+
   it("takes six photographs, no fewer and no more", () => {
     for (const photographs of [[], SIX.slice(1), [...SIX, photograph(7)]]) {
       expect(refusals({}, photographs)).toEqual([

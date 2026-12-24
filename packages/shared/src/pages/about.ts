@@ -4,18 +4,19 @@ import { BUSINESS } from "../business"
 // photographs it shows, and the release's words. Admin's About editor, the backend's save and the
 // storefront all read these. The schema of a whole saved version is AboutV1 in contracts/about.ts.
 
-/** One place's name, as Admin and a refusal give it, and the most letters it takes. */
-type Place = Readonly<{ name: string; limit: number }>
+/**
+ * One place's name, as Admin and a refusal give it, the most letters it takes, and whether its text has
+ * paragraphs (paragraphsOf). A place without them is one line.
+ */
+type Place = Readonly<{ name: string; limit: number; paragraphs?: true }>
 
-/** Every place of About that holds words, in the page's order. */
-export const ABOUT_PLACES = {
+const PLACES = {
   greeting: { name: "Greeting", limit: 24 },
   title: { name: "Title", limit: 40 },
   lead: { name: "Lead", limit: 200 },
   first_button: { name: "First button", limit: 24 },
   owner_heading: { name: "First section's heading", limit: 40 },
-  /** The one text with paragraphs (paragraphsOf). */
-  owner_text: { name: "First section's text", limit: 800 },
+  owner_text: { name: "First section's text", limit: 800, paragraphs: true },
   works_heading: { name: "Second section's heading", limit: 40 },
   first_statement_title: { name: "First statement's title", limit: 40 },
   first_statement_text: { name: "First statement's text", limit: 260 },
@@ -28,7 +29,9 @@ export const ABOUT_PLACES = {
   last_button: { name: "Last button", limit: 24 },
 } as const satisfies Record<string, Place>
 
-export type AboutPlace = keyof typeof ABOUT_PLACES
+export type AboutPlace = keyof typeof PLACES
+/** Every place of About that holds words, in the page's order. */
+export const ABOUT_PLACES: Readonly<Record<AboutPlace, Place>> = PLACES
 
 /** The words of every place. */
 export type AboutWords = Readonly<Record<AboutPlace, string>>
