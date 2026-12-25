@@ -10,7 +10,7 @@ import { markReconciledStep, type MarkReconciledInput } from "./steps/mark-recon
 
 // The end of the job's visit to one attempt (ADR 0138), under the attempt's lock, so a confirm
 // that comes meanwhile waits for it: the attempt lapses, is given up or stays as it is, and its
-// `last_reconciled_at` becomes the visit's time.
+// `last_reconciled_at` becomes the time that the run chose the visit by.
 
 export type MarkAttemptReconciledInput = MarkReconciledInput
 
