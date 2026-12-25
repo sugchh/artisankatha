@@ -69,6 +69,8 @@ const Refund = z
     amount: Paise,
     receipt: z.string().nullable(),
     status: z.enum(["pending", "processed", "failed"]),
+    // Only the operator's words need its time, so a refund without one is read all the same.
+    created_at: z.number().optional(),
     acquirer_data: z.record(z.string(), z.unknown()).nullish(),
   })
   .transform(({ acquirer_data, ...refund }) => {

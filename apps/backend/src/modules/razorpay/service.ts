@@ -270,14 +270,14 @@ export default class RazorpayProvider extends AbstractPaymentProvider {
         ? takeRefund(api, paymentId, receipt)
         : refundOnce(api, paymentId, asked, (held) => this.refuseUnrecorded(held, recorded))
     ).catch(asRefundError)
-    const { id: refund_id, status, utr_or_arn } = refund
+    const { id: refund_id, status, utr_or_arn, created_at } = refund
     if (status === "failed") {
       const why = "Razorpay refused the request (refund): it took the refund and failed it at once"
       throw new MedusaError(MedusaError.Types.UNEXPECTED_STATE, why, REFUND_REFUSED)
     }
     // One from the dashboard can be for more than is asked for here: a part of it is in place of a
     // refund that failed (`standingOf`, lib/refund-work.ts).
-    const added = { refund_id, receipt, amount: asked.amount, status, utr_or_arn }
+    const added = { refund_id, receipt, amount: asked.amount, status, utr_or_arn, created_at }
     const others = recorded.filter((one) => one.refund_id !== refund_id)
     return { data: { ...session, refunds: [...others, added] } }
   }
