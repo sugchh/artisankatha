@@ -1,6 +1,6 @@
 import type { GstRateClass } from "@artisankatha/shared"
 import type { BigNumberInput, MedusaContainer } from "@medusajs/framework/types"
-import { ContainerRegistrationKeys, MedusaError } from "@medusajs/framework/utils"
+import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { StepResponse } from "@medusajs/framework/workflows-sdk"
 import {
   updateOrderTaxLinesWorkflow,
@@ -9,7 +9,7 @@ import {
 } from "@medusajs/medusa/core-flows"
 
 import { addedPricePaise, factsOfPieces, rateClassOf } from "../../lib/added-piece"
-import { findWarehouse, type Query } from "../../lib/warehouse"
+import { warehouseProvince } from "../../lib/warehouse"
 import {
   GST_CONTEXT_KEY,
   piecePricePaise,
@@ -17,13 +17,14 @@ import {
   type GstTaxContext,
 } from "../../modules/gst/context"
 
-// The facts the `gst` provider needs for a cart (ADR 0117), added to Medusa's tax calculation
+// The facts the `gst` provider needs (ADR 0117). For a cart they are added to Medusa's tax calculation
 // through the setTaxLineContext hook of both cart tax workflows: updateTaxLinesWorkflow taxes the
 // whole cart again (a new delivery state), upsertTaxLinesWorkflow the lines a change touched. The
 // provider can't query other modules, so this reads the warehouse's state and, for every line of
 // the cart, the piece's rate class and one piece's price after the line's discount: delivery
 // follows the highest rate among them, even when only the delivery changed. Without a delivery
-// state nothing is charged, so a bag with no address yet costs one read here.
+// state nothing is charged, so a bag with no address yet costs one read here. For a piece that joins an
+// order (ADR 0208) they come through the same hook of updateOrderTaxLinesWorkflow.
 
 /** What the hook reads of a cart: the delivery state, and each line with its piece's class. */
 type TaxCart = {
@@ -31,16 +32,6 @@ type TaxCart = {
   items: (CartLine & {
     product: { product_details: { gst_rate_class: GstRateClass | null } | null } | null
   })[]
-}
-
-/** The warehouse's state, which every rate needs: where the supply starts. */
-async function stockProvinceOf(query: Query): Promise<string> {
-  const province = (await findWarehouse(query))?.address.province
-  if (province) return province
-  throw new MedusaError(
-    MedusaError.Types.UNEXPECTED_STATE,
-    "The warehouse has no state, so the place of supply can't be compared with it"
-  )
 }
 
 async function setGstTaxContext(
@@ -67,7 +58,7 @@ async function setGstTaxContext(
 
   return new StepResponse({
     [GST_CONTEXT_KEY]: {
-      stock_province: await stockProvinceOf(query),
+      stock_province: await warehouseProvince(query),
       lines: found.items.map((item) => ({
         line_item_id: item.id,
         gst_rate_class: item.product?.product_details?.gst_rate_class ?? null,
@@ -85,8 +76,9 @@ type TaxedOrder = Readonly<{
 }>
 
 /**
- * The same for a piece that joins an order (ADR 0208): its class from its piece, at the rates of the day
- * the order was placed. Medusa's order lines name their piece by its id alone.
+ * The same for the pieces that join an order. Medusa taxes them once, at today's rates and before it writes
+ * the edit's own price, so the store looks at them again after it (`settleAddedPieces`). A piece that no
+ * rate can be told for is refused here in the operator's words, before the provider meets it.
  */
 async function setOrderGstTaxContext(
   { order, items }: TaxedOrder,
@@ -95,7 +87,7 @@ async function setOrderGstTaxContext(
   if (!order.shipping_address?.province || !items?.length) return new StepResponse(undefined)
   const query = container.resolve(ContainerRegistrationKeys.QUERY)
   const [stock_province, factsOf] = await Promise.all([
-    stockProvinceOf(query),
+    warehouseProvince(query),
     factsOfPieces(
       query,
       items.map(({ product_id }) => product_id)

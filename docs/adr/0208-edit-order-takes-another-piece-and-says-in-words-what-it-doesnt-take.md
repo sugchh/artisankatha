@@ -11,7 +11,7 @@ A shopper who has ordered asks for one more piece. Admin's Edit order offers it,
 - **One whose GST rate, at its price, is no higher than the delivery's.** The delivery was taxed at the highest rate among the pieces that it carries (ADR 0117), and an edit leaves the order's tax lines as they are. With a dearer rate beside it, the invoice would state a delivery at too low a rate. A piece at a lower rate changes nothing of that. The owner chose to refuse a higher one: "This piece is taxed at 18%, and the order's delivery at 5%. Have the shopper order it on its own."
 - **Its rate is that of the day the order was placed**, as each other rate of the order is (ADR 0194). A change of the law since then moves no edit. The pieces already in the order keep the tax lines that they were charged with.
 - **Its tax lines go with the price that it has in the end.** Medusa writes them once, as the piece goes in. A price that is changed later in the same edit can bring apparel from 18% to 5%, so the store writes them again.
-- **It costs the shop's price of that day**, or the one that the edit gives it, with no discount: no change of an order works its promotions out again (ADR 0194).
+- **It costs the shop's price of that day**, or the one that the edit gives it, with GST in it as in every price of the store, and with no discount: no change of an order works its promotions out again (ADR 0194). A price under nought is refused.
 
 ## What is refused, and where
 
@@ -38,5 +38,6 @@ Each is refused as the piece is added, as its number or price changes, and once 
 ## Consequences
 
 - An order paid online waits for the rest of its money, as when a number goes up: the page says "Not paid yet", and Create shipment refuses it until the rest is marked as paid (ADR 0192).
+- Medusa's claim and exchange share that tax workflow, so they take a new piece now too, though the store ships neither.
 - A piece without its HSN code or item type goes in, and Create shipment names it, as for any other piece.
 - Look at the two routes when Medusa is upgraded, with those of ADRs 0191 and 0194.

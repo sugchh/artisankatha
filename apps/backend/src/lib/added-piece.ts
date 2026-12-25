@@ -24,7 +24,7 @@ import GstTaxProvider from "../modules/gst/service"
 import { taxLinesOf, type TaxLineRow } from "../modules/invoicing/source"
 import { paiseOf } from "./money"
 import { PAYMENT_METHOD_FIELDS, paymentMethodOf } from "./order-view"
-import { findWarehouse, type Query } from "./warehouse"
+import { warehouseProvince, type Query } from "./warehouse"
 
 // Another piece in an order that stands, which the operator adds with Edit order (ADR 0208). The order's
 // delivery was taxed at the highest rate among its pieces, since it follows the goods that it carries (ADR
@@ -232,7 +232,7 @@ export async function writeTaxLines(
 }
 
 async function readJoinedOrder(query: Query, orderId: string): Promise<JoinedOrder> {
-  const [{ data }, warehouse] = await Promise.all([
+  const [{ data }, province] = await Promise.all([
     query.graph({
       entity: "order",
       fields: [
@@ -242,7 +242,7 @@ async function readJoinedOrder(query: Query, orderId: string): Promise<JoinedOrd
       ],
       filters: { id: orderId },
     }),
-    findWarehouse(query),
+    warehouseProvince(query),
   ])
   const order = data[0] as unknown as OrderRow
   const charged = taxLinesOf(order.shipping_methods?.[0]?.tax_lines)
@@ -250,7 +250,7 @@ async function readJoinedOrder(query: Query, orderId: string): Promise<JoinedOrd
     placed_at: new Date(order.created_at),
     payment_method: paymentMethodOf(order),
     charged: charged.length > 0 ? rateAndSupplyOf(charged) : null,
-    stock: findIndianState(warehouse?.address.province ?? "")!,
+    stock: findIndianState(province)!,
     delivery: findIndianState(order.shipping_address?.province ?? "") ?? null,
   }
 }

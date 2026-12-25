@@ -1,4 +1,5 @@
 import type { RemoteQueryFunction } from "@medusajs/framework/types"
+import { MedusaError } from "@medusajs/framework/utils"
 
 // The store's warehouse: its first stock location. setup-store makes one when the store has none,
 // and production uses the one the operator entered in Admin. The publish gate checks each
@@ -39,6 +40,16 @@ export async function findWarehouse(query: Query): Promise<Warehouse | null> {
       postal_code: warehouse.address?.postal_code ?? null,
     },
   }
+}
+
+/** The state every parcel starts from, which GST compares with the delivery's (ADR 0117). */
+export async function warehouseProvince(query: Query): Promise<string> {
+  const province = (await findWarehouse(query))?.address.province
+  if (province) return province
+  throw new MedusaError(
+    MedusaError.Types.UNEXPECTED_STATE,
+    "The warehouse has no state, so the place of supply can't be compared with it"
+  )
 }
 
 /** The warehouse's id, or null while the store has no stock location. */
