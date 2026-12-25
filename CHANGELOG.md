@@ -25,6 +25,7 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 - Edit order in Admin keeps a cash on delivery order to ₹5,000, as the checkout does. A piece, a number or a price that would take it past that is refused in words, as you make the edit and as you confirm it, and the shopper can order the rest online. An order that comes to more already can still be made smaller. An order paid online has no such limit.
 - Many shoppers can pay at the same time from one address, as the customers of a mobile carrier often share one. What one bag and one account may do stays the same.
 - Refund in Admin asks for a refund reason once nothing more is owed for the pieces that came back. The first press sends nothing and says why, and the next one for the same amount goes with a reason. When there is more than one thing to ask about a refund, Admin says all of it at once. A refund for goodwill on an order with no return goes at the first press.
+- Refund in Admin names a refund that went: after an answer in words that said so, the next press for the same amount sends nothing and gives that refund's amount and when Razorpay made it. To send another, choose a refund reason and press Refund again. Another amount goes as before.
 
 ### Fixed
 

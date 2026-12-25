@@ -343,6 +343,8 @@ export type AnswerPress = (error?: unknown) => Promise<boolean>
  * answer got lost on the way, by the job or from the dashboard, and whoever reads of it can still say
  * that another is meant. So what is written down is the telling, and only once the answer has gone out:
  * a run that stops anywhere before that, whatever it had written, leaves a refund untold.
+ *
+ * A press for an amount that an answer in words said went is asked about before it sends another (ADR 0198).
  */
 export async function pressRefund(
   container: MedusaContainer,
