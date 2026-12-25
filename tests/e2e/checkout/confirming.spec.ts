@@ -47,6 +47,9 @@ import { checkoutFrom, fillAddress, holdBar, openedOrders, payButton } from "./j
 const PIECE = "/products/forest-green-floral-diary"
 const PHONE_PIECE = "/products/mustard-blue-motif-diary"
 const UNHEARD_PIECE = "/products/black-cream-woven-tray"
+const REOPENED_PIECE = "/products/orange-sunburst-woven-tray"
+const RETURNED_PIECE = "/products/blue-accent-oval-woven-tray"
+const SLOW_PIECE = "/products/openwork-woven-hat"
 // The connection notice's title.
 const UNANSWERED = "We didn't hear back from the stall"
 
@@ -115,10 +118,10 @@ async function confirmOnBackend(
 }
 
 /**
- * Razorpay down for the order's payments once `after` more reads of them were answered, or back up (the
- * fake's outage control).
+ * Razorpay down for the order's payments once `after` more reads of them were answered, slower than the
+ * checkout may wait, or back up (the fake's outage control).
  */
-async function razorpayReads(orderId: string, reads: "down" | "up", after = 0) {
+async function razorpayReads(orderId: string, reads: "down" | "slow" | "up", after = 0) {
   const response = await fetch(`${RAZORPAY_FAKE}/_fake/orders/${orderId}/outage`, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -380,6 +383,93 @@ test("cash is refused while the store can't check for a payment, and a payment i
   await confirmOnBackend(context, attemptId, signedFieldsOf(orderId))
   const number = await expectConfirmation(page, email)
   await expectOneEmail(email, number)
+})
+
+// The store's own (ADR 0196): the checkout asks whether its bag is paid for, as it opens.
+test.describe("a checkout whose payment window closed at the bank", () => {
+  /** Pay pressed on the piece, and its window closed. The account's email, and the Razorpay order. */
+  async function closedAtTheBank(page: Page, piece: string) {
+    await installCheckoutFakes(page.context(), "dismiss")
+    const email = await checkoutFrom(page, piece)
+    await fillAddress(page)
+    await payButton(page).click()
+    const closed = page.getByRole("main").getByRole("status").filter({ hasText: "You closed" })
+    await expect(closed).toBeVisible()
+    const [orderId = ""] = await openedOrders(page)
+    return { email, orderId }
+  }
+  /** Razorpay has the one payment, and nobody gave it back. */
+  async function expectPaidOnce(orderId: string) {
+    const { payments, refunds } = await fakeOrder(orderId)
+    expect(payments).toHaveLength(1)
+    expect(refunds).toEqual([])
+  }
+
+  test("reads that the payment is being confirmed once it is reloaded, with no Pay, and opens the order by itself", async ({
+    page,
+  }) => {
+    const { email, orderId } = await closedAtTheBank(page, REOPENED_PIECE)
+    await payAtFake(orderId)
+
+    // Razorpay says that the payment is there, and is gone again before the order is made.
+    await razorpayReads(orderId, "down", 1)
+    await page.reload()
+    await expectConfirmingState(page)
+    await expect(payButton(page)).toHaveCount(0)
+    await expectAccessible(page)
+
+    // Opened once more: nobody but the store itself makes the order.
+    await razorpayReads(orderId, "up")
+    await page.goto("/checkout")
+    const number = await expectConfirmation(page, email)
+    await expectOneEmail(email, number)
+    await expectPaidOnce(orderId)
+  })
+
+  test("asks the store again at Back, with Pay turned off meanwhile: unpaid it is offered again, and paid the order opens", async ({
+    page,
+  }) => {
+    const { email, orderId } = await closedAtTheBank(page, RETURNED_PIECE)
+    const main = page.getByRole("main")
+    /** Leaves for the bag and comes back. Answers the page's ask of the store, which waits here. */
+    async function toBagAndBack(): Promise<Route> {
+      await main.getByRole("link", { name: "Edit bag" }).click()
+      await expectPageHeading(page, "Your bag")
+      let asked: Route | undefined
+      await page.route("**/checkout?_rsc=*", (route) => void (asked = route), { times: 1 })
+      await page.goBack()
+      const checking = main.getByRole("button", { name: "Checking payment" })
+      await expect(checking).toHaveAttribute("aria-busy", "true")
+      await expect(payButton(page)).toHaveCount(0)
+      await expect.poll(() => asked !== undefined).toBe(true)
+      return asked!
+    }
+
+    await (await toBagAndBack()).continue()
+    await expect(payButton(page)).toBeEnabled()
+    await expect(page).toHaveURL(/\/checkout$/)
+
+    const asked = await toBagAndBack()
+    await payAtFake(orderId)
+    await asked.continue()
+    await expectConfirmation(page, email)
+    await expectPaidOnce(orderId)
+  })
+
+  test("shows Pay while Razorpay is slower than the page may wait, and the press opens the order", async ({
+    page,
+  }) => {
+    const { email, orderId } = await closedAtTheBank(page, SLOW_PIECE)
+    await payAtFake(orderId)
+    await razorpayReads(orderId, "slow")
+    await page.reload()
+    await expect(payButton(page)).toBeEnabled()
+    await razorpayReads(orderId, "up")
+    await payButton(page).click()
+    await expectConfirmation(page, email)
+    expect(await openedOrders(page)).toEqual([])
+    await expectPaidOnce(orderId)
+  })
 })
 
 test("once Checkout returns paid Pay says Confirming payment with the hold bar kept, and a confirm that gets no answer waits for the connection, then goes to the payment-confirming state, which opens the order", async ({

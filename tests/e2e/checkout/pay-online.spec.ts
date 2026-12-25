@@ -21,7 +21,10 @@ import { checkoutFrom, fillAddress, openedOrders, payButton } from "./journey"
 // the bank had the shopper, and the money came all the same.
 
 const ORDERED = "/products/blue-coral-chevron-diary"
-const PAID_UNHEARD = "/products/royal-blue-geometric-spectacle-case"
+const PAID_UNHEARD = {
+  Pay: "/products/royal-blue-geometric-spectacle-case",
+  "Place order": "/products/yellow-brown-handled-woven-tray",
+} as const
 
 test("a shopper pays online through the fake Razorpay, and the order is placed", async ({
   page,
@@ -76,7 +79,7 @@ for (const way of ["Pay", "Place order"] as const) {
     page,
   }) => {
     await installCheckoutFakes(page.context(), "dismiss")
-    await checkoutFrom(page, PAID_UNHEARD)
+    await checkoutFrom(page, PAID_UNHEARD[way])
     await fillAddress(page)
     const main = page.getByRole("main")
     await payButton(page).click()
