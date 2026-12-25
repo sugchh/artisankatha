@@ -31,8 +31,11 @@ const paise = (value: number) => value as Paise
 // (ADR 0101).
 
 describe("the order's shared constants", () => {
-  it("walks the five stages and the five steps in order and keeps the two token lifetimes", () => {
-    expect(ORDER_STAGES).toEqual(["placed", "packed", "shipped", "delivered", "cancelled"])
+  it("walks the seven stages and the five steps in order and keeps the two token lifetimes", () => {
+    expect(ORDER_STAGES).toEqual([
+      ...["placed", "packed", "shipped", "delivered"],
+      ...["returning", "returned", "cancelled"],
+    ])
     // The phone confirmation of cash on delivery comes before anything is packed (ADR-140).
     expect(ORDER_STEPS).toEqual(["placed", "confirmed", "packed", "shipped", "delivered"])
     expect(ORDER_VIEW_TOKEN_HOURS).toBe(24)
