@@ -448,8 +448,9 @@ async function pressed(formData: FormData): Promise<PaymentState> {
   // The page asks for a sign-in, and a post can come without the page. So the function asks too.
   const token = await readSessionToken()
   if (!token) redirect(signInPath("/checkout"))
-  const checkout = await readCheckout()
+  const checkout = await readCheckout("press")
   if (!checkout) redirect(signInPath("/checkout"))
+  if (checkout.paidAttempt) await openPaidFirst(checkout.paidAttempt)
 
   const typed = addressValuesOf(formData)
   // A saved address's press posts no new address, so a refusal gives the page's own back.
@@ -575,6 +576,20 @@ async function confirm(attemptId: string, body: PaymentAttemptConfirmBody): Prom
   if (attemptMaySettle(confirmed)) return "unconfirmed"
   const { refund_reason = "bag_changed" } = confirmed
   return refund_reason === "bag_changed" ? "changed" : "unconfirmed"
+}
+
+/**
+ * Opens what became of a payment that the checkout's read found, before the press writes anything (ADR
+ * 0196). A piece that is off the shop by now has the bag's address refused, and another total deletes the
+ * payment's session, so either write could come between the shopper and an order that is paid for. It
+ * settles the payment as the window's confirm does, and starts nothing. Comes back when the payment goes
+ * back, since the bag changed after it, and the press then starts afresh.
+ */
+async function openPaidFirst(attemptId: string): Promise<void> {
+  if ((await confirm(attemptId, {})) === "changed") return
+  // Back then asks the store for the checkout again, and never shows this one with its Pay.
+  refresh()
+  redirect(confirmingPagePath(attemptId))
 }
 
 /** After the window: confirms the payment Razorpay handed back, with the fields it signed. */

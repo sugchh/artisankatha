@@ -17,6 +17,7 @@ import { POLICY_LINKS } from "@/components/layout/navigation"
 import { recheckSessionPath } from "@/lib/auth-return-path"
 import { bagCashOffer, waysToPay } from "@/lib/cash"
 import { checkoutChoice, codBeforePin, finishedSections } from "@/lib/checkout"
+import { confirmingPagePath } from "@/lib/confirming"
 import { readBagFacts, readCheckout, readPayments } from "@/lib/data/checkout"
 import { readDelivery } from "@/lib/data/delivery"
 import { readOnlineClosed } from "@/lib/data/online-payment"
@@ -50,6 +51,8 @@ export default async function CheckoutPage() {
   ])
   // Checking out needs an account, and something to buy.
   if (!checkout) redirect(recheckSessionPath("/checkout"))
+  // Paid for already, as when the browser closed at the bank: that page opens the order (ADR 0196).
+  if (checkout.paidAttempt) redirect(confirmingPagePath(checkout.paidAttempt))
   const { customer, bag, address, saved } = checkout
   if (!bag || bag.count === 0) redirect("/bag")
   const { account, defaults, pincode } = checkoutChoice(address, customer, saved)

@@ -74,6 +74,7 @@ export function standInRazorpay() {
   const asked: { call: string; body: Record<string, unknown> }[] = []
   const refundModes = new Map<string, RefundMode>()
   const outages = new Map<string, { after: number }>()
+  const slowReads = new Map<string, number>()
   const captureFaults = new Map<string, CaptureFault>()
   const making = new Set<string>()
   const unlisted = new Set<string>()
@@ -280,6 +281,8 @@ export function standInRazorpay() {
       meanwhile = null
       await race()
     }
+    const slow = slowReads.get(/^GET \/orders\/([^/]+)\/payments$/.exec(call)?.[1] ?? "")
+    if (slow) await sleep(slow)
     const { status, json, lost } = call.endsWith("/refund")
       ? await refundInTurn(call, body)
       : answer(call, body)
@@ -366,6 +369,10 @@ export function standInRazorpay() {
       if (reads === "down") outages.set(orderId, { after })
       else outages.delete(orderId)
     },
+    /** Razorpay takes this long, in ms, for each read of the order's payments from now on. */
+    slow(orderId: string, ms: number) {
+      slowReads.set(orderId, ms)
+    },
     /**
      * Razorpay turns away the next `times` calls whose path has this end, as the real one does with
      * some just after a full fifth minute: 429, with the 2 or 3 seconds to wait, and nothing done.
@@ -397,6 +404,7 @@ export function standInRazorpay() {
       asked.length = 0
       refundModes.clear()
       outages.clear()
+      slowReads.clear()
       captureFaults.clear()
       unlisted.clear()
       busyFor.times = 0
