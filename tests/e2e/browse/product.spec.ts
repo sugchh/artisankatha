@@ -276,6 +276,21 @@ test("a piece's page states its returns window, and its record ends with deliver
   await expect(page.getByRole("main").locator("details")).toHaveCount(2)
 })
 
+/**
+ * Where the lightbox draws a photograph: whole and in its own shape, at the middle of its img's box
+ * (ADR 0182).
+ */
+const drawnPhoto = (photograph: Locator) =>
+  photograph.locator("img").evaluate((img: HTMLImageElement) => {
+    const box = img.getBoundingClientRect()
+    const shape = img.naturalWidth / img.naturalHeight
+    const width = Math.min(box.width, box.height * shape)
+    const height = width / shape
+    const left = box.left + (box.width - width) / 2
+    const top = box.top + (box.height - height) / 2
+    return { left, top, right: left + width, bottom: top + height, width, height }
+  })
+
 /** The screen's height in the gallery's band journeys. */
 const BAND_HEIGHT = 900
 
@@ -700,30 +715,13 @@ test("View larger, and the photograph itself, open the lightbox, which steps thr
     await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
     await expect(photograph("Photo 2 of 2, zoomed")).toBeVisible()
   } else {
-    // On a 1280 by 720 laptop the photograph's square is bound by the
-    // height, which only the caption shares, so it is larger than the 474px
-    // a strip of thumbnails would leave it (ADR-270). The square's box keeps
-    // 28 px under it, so with the caption it sits at the middle (ADR 0071):
-    // the height it is bound by is its box's, inside that padding.
+    // On a 1280 by 720 laptop the photograph takes the screen's whole height,
+    // larger than the 474px a strip of thumbnails would leave it (ADR-270).
+    // It stood in a square of up to 620 px until ADR 0182.
     await page.setViewportSize({ width: 1280, height: 720 })
     await expect
-      .poll(() =>
-        photograph("Photo 1 of 2").evaluate((node) => {
-          const square = node.parentElement?.parentElement
-          const box = square?.parentElement
-          const padding = box
-            ? Number.parseFloat(getComputedStyle(box).paddingTop) +
-              Number.parseFloat(getComputedStyle(box).paddingBottom)
-            : 0
-          const [width, height] = [square?.offsetWidth ?? 0, square?.offsetHeight ?? 0]
-          return {
-            square: width === height,
-            boundByHeight: Math.abs(height - ((box?.clientHeight ?? 0) - padding)) < 1,
-            larger: width > 474,
-          }
-        })
-      )
-      .toEqual({ square: true, boundByHeight: true, larger: true })
+      .poll(async () => (await drawnPhoto(photograph("Photo 1 of 2"))).height)
+      .toBeCloseTo(720, 0)
     // Previous is disabled on the first, Next on the last; the counter follows.
     await expect(previous).toHaveAttribute("aria-disabled", "true")
     await next.click()
@@ -741,11 +739,13 @@ test("View larger, and the photograph itself, open the lightbox, which steps thr
     await expect(photograph("Photo 2 of 2")).toBeFocused()
     await page.keyboard.press("ArrowLeft")
     await expect(counter).toHaveText("Photo 1 of 2")
-    // Zoom in draws the photograph larger than its scroller, which then pans.
+    // Zoom in draws the photograph larger than its scroller, which then pans:
+    // up and down, since at twice its size a tall one is still narrower than
+    // the whole screen it scrolls in (ADR 0182).
     await dialog.getByRole("button", { name: "Zoom in" }).click()
     const zoomed = photograph("Photo 1 of 2, zoomed")
     await expect
-      .poll(() => zoomed.evaluate((node) => node.scrollWidth > node.clientWidth))
+      .poll(() => zoomed.evaluate((node) => node.scrollHeight > node.clientHeight))
       .toBe(true)
     await dialog.getByRole("button", { name: "Zoom out" }).click()
     await expect(dialog.getByRole("button", { name: "Zoom out" })).toHaveAttribute(
@@ -777,6 +777,127 @@ test("View larger, and the photograph itself, open the lightbox, which steps thr
   await page.keyboard.press("Escape")
   await expect(dialog).toBeHidden()
   await expect(photo).toBeFocused()
+})
+
+// The lightbox takes the whole screen (ADR 0182). On a wide screen the controls stand in the empty
+// sides and the photograph touches the top and the foot. On a tall one they stand over and under
+// it, and it touches both sides. Zoomed, it fills the screen, and the controls stand on it.
+test("the lightbox shows the photograph as large as the whole screen holds it, with nothing on it, and zoomed it fills the screen", async ({
+  page,
+  isMobile,
+}) => {
+  const screens = isMobile
+    ? [
+        { width: 740, height: 360 },
+        { width: 360, height: 740 },
+      ]
+    : [
+        { width: 768, height: 1180 },
+        { width: 1440, height: 900 },
+      ]
+  await page.goto(SAREE)
+  const main = page.getByRole("main")
+  await main.getByRole("button", { name: "View larger", exact: true }).click()
+  const dialog = page.getByRole("dialog", { name: "Yellow Floral Stripe Saree" })
+  const whole = dialog.getByRole("region", { name: "Photo 1 of 2", exact: true })
+  const zoomed = dialog.getByRole("region", { name: "Photo 1 of 2, zoomed", exact: true })
+  for (const { width, height } of screens) {
+    await test.step(`${width} by ${height}`, async () => {
+      await page.setViewportSize({ width, height })
+      const touches = async () => {
+        const { left, top, right, bottom } = await drawnPhoto(whole)
+        const edges = width > height ? [top, height - bottom] : [left, width - right]
+        return edges.every((gap) => Math.abs(gap) < 1)
+      }
+      await expect.poll(touches).toBe(true)
+      const photo = await drawnPhoto(whole)
+      const controls = await dialog.locator("button:visible, p:visible").evaluateAll((nodes) =>
+        nodes.map((node) => {
+          const { left, top, right, bottom } = node.getBoundingClientRect()
+          return {
+            name: node.getAttribute("aria-label") ?? node.textContent,
+            left,
+            top,
+            right,
+            bottom,
+          }
+        })
+      )
+      const over = controls.filter(
+        (control) =>
+          control.left < photo.right - 1 &&
+          control.right > photo.left + 1 &&
+          control.top < photo.bottom - 1 &&
+          control.bottom > photo.top + 1
+      )
+      expect(over).toEqual([])
+      expect(controls.map(({ name }) => name)).toEqual(
+        expect.arrayContaining(["Close", "Photo 1 of 2", expect.stringContaining(BATCH_CAPTION)])
+      )
+      await expectNoOverflow(page)
+    })
+  }
+
+  // Now 360 by 740 on the phone and 1440 by 900 on the laptop. A mouse zooms by a click and pans by
+  // a drag; a finger double taps.
+  const screen = screens[1]!
+  const [x, y] = [screen.width / 2, screen.height / 2]
+  const small = await drawnPhoto(whole)
+  if (isMobile) {
+    await page.touchscreen.tap(x, y)
+    await page.touchscreen.tap(x, y)
+  } else {
+    await page.mouse.click(x, y)
+  }
+  await expect(zoomed).toBeVisible()
+  expect(await zoomed.boundingBox()).toEqual({ x: 0, y: 0, ...screen })
+  // Zoomed, the photograph fills its img's box.
+  const large = (await zoomed.locator("img").boundingBox())!
+  expect(large.height / small.height).toBeCloseTo(2, 2)
+  // The point pressed stays under the finger or the pointer.
+  expect(large.x + large.width / 2).toBeCloseTo(small.left + small.width / 2, 0)
+  expect(Math.abs(y - small.top - (y - large.y) / 2)).toBeLessThan(1)
+  // Its caption waits till it is whole again, and Close stays in reach.
+  await expect(dialog.getByText(BATCH_CAPTION)).toBeHidden()
+  await expect(dialog.getByRole("button", { name: "Close", exact: true })).toBeInViewport()
+  await expectAccessible(page)
+  if (isMobile) return
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x - 60, y - 80, { steps: 6 })
+  await page.mouse.up()
+  const dragged = (await zoomed.locator("img").boundingBox())!
+  expect(dragged.y).toBeCloseTo(large.y - 80, 0)
+  // The drag's end is no click: the photograph stays zoomed until the next one.
+  await page.mouse.click(x, y)
+  await expect(whole).toBeVisible()
+  await expect(dialog.getByText(BATCH_CAPTION)).toBeVisible()
+})
+
+// The controls move between the photograph's sides and its top and foot as a phone turns (ADR 0182).
+test("a phone turned on its side and back keeps the lightbox on the photograph it shows", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(!isMobile, "a laptop's screen doesn't turn")
+  await page.goto(SAREE)
+  await page.getByRole("main").getByRole("button", { name: "View larger", exact: true }).click()
+  const dialog = page.getByRole("dialog", { name: "Yellow Floral Stripe Saree" })
+  await dialog.getByRole("button", { name: "Photo 2 of 2", exact: true }).click()
+  const second = dialog.getByRole("region", { name: "Photo 2 of 2", exact: true })
+  const left = async () => (await second.boundingBox())?.x
+  await expect.poll(left).toBe(0)
+  for (const screen of [
+    { width: 740, height: 360 },
+    { width: 360, height: 740 },
+  ]) {
+    await page.setViewportSize(screen)
+    await expect.poll(async () => (await second.boundingBox())?.width).toBe(screen.width)
+    // A row that lost its place comes to rest on the first within a second, and the status with it.
+    await page.waitForTimeout(1_000)
+    expect(await left()).toBe(0)
+    await expect(dialog.getByRole("status")).toHaveText("Photo 2 of 2")
+  }
 })
 
 test("on a phone the buy bar pins the price and Add to bag to the first screen and adds the piece; from 768px there is none", async ({
@@ -1065,28 +1186,25 @@ test("a piece with one photograph opens it larger from View larger and from the 
   await expect(dialog.getByRole("button", { name: "Close", exact: true })).toBeFocused()
   await expect(dialog.getByRole("region", { name: "Photo 1 of 1", exact: true })).toBeVisible()
   await expect(dialog.locator("img")).toHaveCSS("object-fit", "contain")
-  // In its own shape, with no khadi round it, and as tall as its square, since it is taller than
-  // wide (ADR 0071).
+  // In its own shape, with no khadi round it, as large as the screen holds it: as tall as a laptop's,
+  // and as wide as a phone's (ADR 0182).
+  const square = dialog.getByRole("region", { name: "Photo 1 of 1", exact: true })
+  const screen = page.viewportSize()!
   await expect
-    .poll(() =>
-      dialog.locator("img").evaluate((img: HTMLImageElement) => {
-        const box = img.getBoundingClientRect()
-        const square = img.closest('[role="region"]')?.parentElement?.parentElement
-        const side = square?.getBoundingClientRect().height ?? 0
-        const natural = img.naturalWidth / img.naturalHeight
-        return {
-          ownShape: img.naturalWidth > 0 && Math.abs(box.width / box.height - natural) < 0.02,
-          fills: Math.round(box.height) === Math.round(side),
-        }
-      })
-    )
-    .toEqual({ ownShape: true, fills: true })
+    .poll(async () => {
+      const photo = await drawnPhoto(square)
+      return isMobile ? photo.width : photo.height
+    })
+    .toBeCloseTo(isMobile ? screen.width : screen.height, 0)
+  const small = await drawnPhoto(square)
   // Nothing to step to: no place, no dots and no arrows, at any width. Close is its one button on a
   // phone, and Zoom out and Zoom in join it from 768 px.
   await expect(dialog.getByRole("status")).toHaveCount(0)
   await expect(dialog.getByRole("button")).toHaveCount(isMobile ? 1 : 3)
-  // It zooms as any photograph does: twice as tall as its square, which pans it (ADR 0072).
-  const square = dialog.getByRole("region", { name: "Photo 1 of 1", exact: true })
+  // It zooms as any photograph does: twice as tall, in the whole screen, which pans it (ADR 0182).
+  // The wider file that a zoom asks for never comes here, as on a slow line, and the browser gives a
+  // photograph no size of its own meanwhile: the zoom out waits for nothing either.
+  await page.route("**/_next/image?*", () => {})
   const box = (await square.boundingBox())!
   if (isMobile) {
     await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2)
@@ -1098,9 +1216,10 @@ test("a piece with one photograph opens it larger from View larger and from the 
   await expect
     .poll(() =>
       zoomed.evaluate(
-        (node) =>
-          Math.round(node.querySelector("img")!.getBoundingClientRect().height) ===
-            node.clientHeight * 2 && node.scrollHeight > node.clientHeight
+        (node, twice) =>
+          Math.abs(node.querySelector("img")!.getBoundingClientRect().height - twice) < 1 &&
+          node.scrollHeight > node.clientHeight,
+        small.height * 2
       )
     )
     .toBe(true)
@@ -1108,6 +1227,7 @@ test("a piece with one photograph opens it larger from View larger and from the 
     await dialog.getByRole("button", { name: "Zoom out" }).click()
     await expect(square).toBeVisible()
   }
+  await page.unrouteAll({ behavior: "ignoreErrors" })
   await expectAccessible(page)
   await page.keyboard.press("Escape")
   await expect(dialog).toBeHidden()

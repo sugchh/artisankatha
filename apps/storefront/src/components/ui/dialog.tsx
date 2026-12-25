@@ -12,8 +12,8 @@ import { cn } from "@/lib/utils"
 //   phone, over a kajal scrim at 42 percent, with no shadow and no blur. The scrim does the lifting.
 // - It fades in with its scrim over 200 ms, easing out, and fades out easing in. Opacity alone, so
 //   reduced motion needs nothing of its own.
-// - The gallery's lightbox passes its own classes for a full screen, and its backdrop's: kajal at
-//   92 percent over 280 ms, a full-screen overlay's time.
+// - The gallery's lightbox passes its own classes for a full screen, and its backdrop's: solid kajal
+//   over 280 ms, a full-screen overlay's time.
 // - The kit's trigger, header, footer, description and floating Close are left out. The control
 //   that opens a dialog is in the page's first load and the dialog is not, so the dialog's owner
 //   names that control with finalFocus. A dialog draws its own top row with its title and Close.

@@ -129,8 +129,12 @@ describe("the gallery's lightbox", () => {
     // A finger still pans, and the browser never zooms the page under the photograph (ADR 0072).
     expect(region).toMatch(/\btouch-pan-x touch-pan-y\b/)
     expect(values(markup, "img", "style")).toEqual([])
+    // The width of the screen, less the controls' sides where they stand beside the photograph, and
+    // there no wider than a 4:3 photograph as tall as the screen (ADR 0182).
     expect(new Set(values(markup, "img", "sizes"))).toEqual(
-      new Set(["(min-width: 48rem) 620px, calc(100vw - 1.5rem)"])
+      new Set([
+        "(min-width: 35rem) and (min-height: 20rem) and (min-aspect-ratio: 6/5) min(100vw - 19rem, 133vh), 100vw",
+      ])
     )
   })
 
