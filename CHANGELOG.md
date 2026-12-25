@@ -126,6 +126,7 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 - A claim or an exchange in Admin says in words that it takes no new piece, and that no other delivery can be added to an order, where it answered an error. The store ships neither: take the return, and have the shopper order again. `deploy/README.md` says what to press.
 - Sentry tells you once a day of an order paid online whose parcel is back in the warehouse and whose money isn't back with the shopper, `returned_not_refunded`, with the amount that is still to go. It goes on until all of it has gone, the delivery included. When another parcel of the order isn't back, it tells you of the price of the pieces that you received. `deploy/README.md` says what to do.
 - An online payment that the store can't make an order of goes back within an hour once three days have passed since its 10 minutes, and its pieces are on sale again. What Razorpay itself says of a payment decides whether it makes an order.
+- A shopper who presses Pay or Place order while their payment for another bag is open, as on another phone, reads "You have another payment open. Finish it, or try again after 8:05 pm.", with the time at which that payment's 10 minutes are over. Until now one press was called a lot of tries.
 
 ### Removed
 
