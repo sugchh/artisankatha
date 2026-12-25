@@ -113,10 +113,10 @@ export const readTrackingEventStep = createStep(
     const live = fulfilmentsOf(row, fulfilments).find((fulfilment) => !fulfilment.canceled_at)
     const read = { ...none, shipment_id: row.id, order_id: row.order_id }
 
-    const moved = live
+    const dates = live
       ? { shipped_at: live.shipped_at ?? null, delivered_at: live.delivered_at ?? null }
       : null
-    const plan = planTrackingEvent(row, moved, { label, at })
+    const plan = planTrackingEvent(row, dates, { label, at })
     if (plan.kind === "repeat") return new StepResponse({ ...read, outcome: "repeat" as const })
     if (plan.kind === "unfulfilled") {
       throw new MedusaError(
@@ -140,7 +140,7 @@ export const readTrackingEventStep = createStep(
       stage: plan.stage,
       record: plan.record,
       undelivered: plan.undelivered === true,
-      returning_at: returningAtAfter(row, moved, { label, at })?.toISOString() ?? null,
+      returning_at: returningAtAfter(row, dates, { label, at })?.toISOString() ?? null,
       fulfilment: live
         ? {
             id: live.id,

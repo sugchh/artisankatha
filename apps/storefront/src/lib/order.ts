@@ -625,11 +625,11 @@ export type NextStepView = Readonly<{
  * The card at the head of an order's page (DESIGN.md "An order's page"): where the order stands
  * and the one thing its buyer can do now, the first that fits. A cancelled order says what is owed
  * and to write if the buyer didn't ask for it. One whose parcel comes back says why, and what
- * becomes of its money, before anything that a scan had said of a delivery. A delivered one says its day, and while `toReview`
- * pieces wait for a review (slice 73) asks how they turned out, with "Review your pieces";
- * otherwise the return rule, which the help section then leaves out. Until then: the phone
- * confirmation while a cash order waits for it; once the courier's tracking
- * page exists, "Track the parcel"; otherwise the stage's word alone. The window is the promise
+ * becomes of its money, whatever a scan had said of a delivery. A delivered one says its day, and
+ * while `toReview` pieces wait for a review (slice 73) asks how they turned out, with "Review your
+ * pieces"; otherwise the return rule, which the help section then leaves out. Until then: the phone
+ * confirmation while a cash order waits for it; once the courier's tracking page exists, "Track the
+ * parcel"; otherwise the stage's word alone. The window is the promise
  * frozen on the order, and a cash order not yet delivered ends with the cash for the door. `today`
  * is the IST date the page renders on.
  */

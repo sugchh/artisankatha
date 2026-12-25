@@ -393,7 +393,7 @@ medusaIntegrationTestRunner({
           expect(await stageOf(id)).toBe("returned")
         })
 
-        /** A second parcel of an order, on its way: Create shipment books one alone, so it is written here. */
+        /** The shipment of a second parcel, on its way: Create shipment books one alone, so it is written here. */
         const besideIt = async (orderId: string) => {
           const fulfillments = container.resolve(Modules.FULFILLMENT)
           const awb = `9${orderId.slice(-11)}`
@@ -418,30 +418,35 @@ medusaIntegrationTestRunner({
           const row = await container
             .resolve<LogisticsModuleService>(LOGISTICS_MODULE)
             .createShipments({ order_id: orderId, fulfillment_id: id, sr_order_ref: orderId, awb })
-          const delivered = (at: Date | null) =>
-            fulfillments.updateFulfillment(id, { delivered_at: at })
-          return { awb, row: row.id, delivered }
+          return row.id
         }
 
-        it("leaves the order where its other parcel is: delivered, or else on its way, and back once both are", async () => {
+        it("leaves the order where its other parcel is: still on its way, or coming back while only one is back", async () => {
           const { id, awb } = await onItsWay()
-          const other = await besideIt(id)
-          await desk.scanned(awb, "RTO INITIATED")
-          const onItsOwnWay = { stage: "shipped", parcel: { awb: other.awb } }
-          expect(await desk.pageOf(id)).toMatchObject(onItsOwnWay)
-          await other.delivered(new Date())
-          expect(await desk.pageOf(id)).toMatchObject({
-            ...{ stage: "delivered", parcel: { awb: other.awb } },
-          })
-          await desk.scanned(awb, "RTO DELIVERED")
-          expect(await stageOf(id)).toBe("delivered")
+          const newer = await besideIt(id)
+          await change(newer, { returning_at: new Date() })
+          expect(await desk.pageOf(id)).toMatchObject({ stage: "shipped", parcel: { awb } })
+          await change(newer, { stage: "rto" })
+          expect(await desk.pageOf(id)).toMatchObject({ stage: "shipped", parcel: { awb } })
 
-          await other.delivered(null)
-          expect(await desk.pageOf(id)).toMatchObject(onItsOwnWay)
-          await change(other.row, { returning_at: new Date() })
+          await desk.scanned(awb, "RTO INITIATED")
           expect(await stageOf(id)).toBe("returning")
-          await change(other.row, { stage: "rto" })
+          await desk.scanned(awb, "RTO DELIVERED")
           expect(await stageOf(id)).toBe("returned")
+        })
+
+        it("leaves the order delivered when its other parcel was", async () => {
+          const { id, awb } = await onItsWay()
+          const newer = await besideIt(id)
+          await desk.scanned(awb, "DELIVERED")
+          const delivered = { stage: "delivered", parcel: { awb } }
+          expect(await desk.pageOf(id)).toMatchObject(delivered)
+          for (const back of [{ returning_at: new Date() }, { stage: "rto" }]) {
+            await change(newer, back)
+            const page = await desk.pageOf(id)
+            expect(page).toMatchObject(delivered)
+            expect(page).not.toHaveProperty("refund_owed_paise")
+          }
         })
       })
     })
