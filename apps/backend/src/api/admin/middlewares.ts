@@ -22,7 +22,7 @@ import { refuseMoreOffDelivery } from "../../lib/delivery-discounts"
 import { validateUploadedImages } from "../../lib/media-validation"
 import { refuseNul } from "../../lib/nul"
 import { shutRoutes } from "../../lib/shut-routes"
-import { waitingForRefunds } from "../../lib/wait-for-refunds"
+import { typedIntoReceives, waitingForRefunds } from "../../lib/wait-for-refunds"
 import { readListingValues } from "../../modules/catalog/listing-values"
 
 /** Checks a save of a piece's facts for the values the store has at this request (ADR 0122). */
@@ -43,8 +43,9 @@ async function validateFacts(req: MedusaRequest, res: MedusaResponse, next: Medu
 // keeps only a copy with nothing hidden in it (ADR 0115). A change to a promotion on Medusa's own
 // route is refused when it would take a fixed amount off the delivery, or a bigger one (ADR 0194).
 // Medusa's routes that open a change of an order, or confirm an edit or a return's pieces, wait for a
-// refund or a cancellation of that order (ADR 0191). Its route that opens a payment takes only what the
-// order owes (ADR 0192), and those that would go round the store's rules are shut (ADR 0195).
+// refund or a cancellation of that order (ADR 0191), and so do those that type the pieces (ADR 0197).
+// Its route that opens a payment takes only what the order owes (ADR 0192), and those that would go
+// round the store's rules are shut (ADR 0195).
 export const adminMiddlewares: MiddlewareRoute[] = [
   { matcher: "/admin/products/:id/details", middlewares: [refuseNul] },
   {
@@ -91,4 +92,5 @@ export const adminMiddlewares: MiddlewareRoute[] = [
   { matcher: "/admin/payment-collections", method: ["POST"], middlewares: [refuseOtherThanOwed] },
   ...shutRoutes,
   ...waitingForRefunds,
+  ...typedIntoReceives,
 ]

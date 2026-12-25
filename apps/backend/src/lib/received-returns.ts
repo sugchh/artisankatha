@@ -11,6 +11,11 @@ import {
 // Medusa's Receive items, begun on a return that is in already (ADR 0192). Medusa takes the receive and
 // refuses its pieces, so a change of the order stays open that Admin has no button for, and Refund and
 // Cancel order refuse the order for good.
+//
+// It is the same while only some of a return's pieces are in (ADR 0197). Just after Save, Admin's page
+// begins the next receive by itself and fills in every piece that was asked back, which is more than there
+// is left, so Medusa refuses them. That receive may be begun, and one with no piece in it is nobody's work:
+// whatever has to write on the order closes it first (open-changes.ts).
 
 type Many<Row> = readonly (Row | null)[] | null
 type ReturnRow = Readonly<{
@@ -19,7 +24,7 @@ type ReturnRow = Readonly<{
   items?: Many<Readonly<{ quantity: unknown }>>
 }>
 /** A go of a return, as Medusa keeps it: the change of the order that its receipt confirmed. */
-type ReceiptRow = Readonly<{
+export type ReceiptRow = Readonly<{
   actions?: Many<Readonly<{ action: string; details?: Readonly<{ quantity?: unknown }> | null }>>
 }>
 
@@ -28,6 +33,12 @@ const RECEIVES: readonly string[] = [
   ChangeActionType.RECEIVE_RETURN_ITEM,
   ChangeActionType.RECEIVE_DAMAGED_RETURN_ITEM,
 ]
+
+/** What some receives have of pieces, line by line. */
+const takenIn = (receipts: readonly ReceiptRow[]) =>
+  receipts
+    .flatMap(({ actions }) => actions ?? [])
+    .flatMap((one) => (one && RECEIVES.includes(one.action) ? [one.details ?? null] : []))
 
 const piecesOf = (rows: readonly (Readonly<{ quantity?: unknown }> | null)[]) =>
   rows.reduce((sum, row) => sum + Number(row?.quantity ?? 0), 0)
@@ -46,11 +57,11 @@ export function isAllIn(
 ): boolean {
   if (status === ReturnStatus.RECEIVED) return true
   if (status === ReturnStatus.REQUESTED) return false
-  const came = receipts
-    .flatMap(({ actions }) => actions ?? [])
-    .flatMap((one) => (one && RECEIVES.includes(one.action) ? [one.details ?? null] : []))
-  return piecesOf(came) >= piecesOf(items ?? [])
+  return piecesOf(takenIn(receipts)) >= piecesOf(items ?? [])
 }
+
+/** Whether nothing is typed into a receive, neither a piece that came whole nor a damaged one. */
+export const isEmpty = (receive: ReceiptRow): boolean => takenIn([receive]).length === 0
 
 /**
  * Refuses to begin a receive that nothing is left for. Its caller holds the lock of the order's refunds,
@@ -81,5 +92,27 @@ export async function refuseReceived(container: MedusaContainer, returnId: strin
   throw new MedusaError(
     MedusaError.Types.NOT_ALLOWED,
     "This return is received already. Nothing is left to do for it."
+  )
+}
+
+/**
+ * Refuses a piece typed into a receive that is over, such as one that the store closed. Medusa's own
+ * words name a change of the order, which the page shows nowhere. Its caller holds the lock of the
+ * order's refunds, as whoever closes one does.
+ */
+export async function refuseClosed(container: MedusaContainer, returnId: string): Promise<void> {
+  const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
+    entity: "order_change",
+    fields: ["id"],
+    filters: {
+      return_id: returnId,
+      change_type: OrderChangeType.RETURN_RECEIVE,
+      status: [OrderChangeStatus.PENDING, OrderChangeStatus.REQUESTED],
+    },
+  })
+  if (data.length > 0) return
+  throw new MedusaError(
+    MedusaError.Types.NOT_ALLOWED,
+    "This receive isn't open any more, so nothing was typed into it. The store closes one with no pieces in it when a refund, a cancellation or a parcel of the order goes on. Reload the page, and type the pieces again."
   )
 }
