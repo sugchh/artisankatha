@@ -1,5 +1,6 @@
 import {
   CLIENT_IP_HEADER,
+  PAYMENT_HOLD_MINUTES,
   PaymentAttemptResponse,
   type PaymentAttemptDTO,
 } from "@artisankatha/shared"
@@ -11,7 +12,12 @@ import { overrideClock } from "../../src/lib/clock"
 import { reconcilePaymentAttempts } from "../../src/lib/reconcile-attempts"
 import { CHECKOUT_EVENTS } from "../../src/modules/checkout/attempt"
 import { setupStore } from "../../src/scripts/setup-store"
-import { catalogFixture, createPiece, type CatalogFixture } from "../helpers/catalog"
+import {
+  catalogFixture,
+  createPiece,
+  type CatalogFixture,
+  type CreatedPiece,
+} from "../helpers/catalog"
 import { eventsHaveRun, forgetLater, runLaterNow } from "../helpers/events"
 import { orderPlacer, recordedCaptures, type OrderPlacer } from "../helpers/orders"
 import { standInRazorpay } from "../helpers/razorpay"
@@ -26,6 +32,7 @@ jest.setTimeout(300_000)
 
 const KOLKATA = "700029"
 const MINUTE = 60_000
+const HOUR = 60 * MINUTE
 
 const razorpay = standInRazorpay()
 standInShiprocket()
@@ -34,7 +41,7 @@ type Pressed = Awaited<ReturnType<OrderPlacer["pressedPay"]>>
 
 medusaIntegrationTestRunner({
   moduleName: "attempt-ends",
-  testSuite: ({ api, getContainer }) => {
+  testSuite: ({ api, getContainer, dbConnection }) => {
     describe("a payment attempt", () => {
       let container: MedusaContainer
       let storefront: Record<string, string>
@@ -58,7 +65,7 @@ medusaIntegrationTestRunner({
       }
 
       /** Pay pressed for the piece, by an account of its own. */
-      const pressedPay = async (piece: Awaited<ReturnType<typeof onlyOne>>): Promise<Pressed> =>
+      const pressedPay = async (piece: CreatedPiece): Promise<Pressed> =>
         placer.pressedPay([{ piece }], KOLKATA, await accountHolder(api, storefront))
 
       const confirm = async ({ started, as }: Pressed): Promise<PaymentAttemptDTO> => {
@@ -73,6 +80,9 @@ medusaIntegrationTestRunner({
         const path = `/store/payment-attempts/${started.attempt_id}`
         return PaymentAttemptResponse.parse((await api.get(path, { headers })).data)
       }
+
+      const deadlineOf = ({ expires_at }: Pick<PaymentAttemptDTO, "expires_at">) =>
+        new Date(expires_at).getTime()
 
       /** A run of the job that finishes late payments: what it did with the attempt. */
       const visit = async ({ started }: Pressed) =>
@@ -164,6 +174,94 @@ medusaIntegrationTestRunner({
             expect(JSON.stringify(data)).not.toContain("Unsigned")
           }
         )
+      })
+
+      // Razorpay holds the money and refuses the store's capture, so no order can be made yet.
+      describe("whose order can't be made", () => {
+        async function paidInVain(piece?: CreatedPiece) {
+          const pressed = await pressedPay(piece ?? (await onlyOne()))
+          const { started } = pressed
+          const { order_id } = started.razorpay
+          const payment = razorpay.pay({ order_id, status: "authorized" })
+          /** What one more confirm answers, the capture refused again. */
+          const confirmInVain = async () => {
+            razorpay.captureFault(order_id, "refused")
+            return confirm(pressed)
+          }
+          /** The attempt was made, and paid for, so long ago that its 72 hours end this far from now. */
+          const endsIn = async (ms: number) => {
+            const made = Date.now() + offset + ms - 72 * HOUR - PAYMENT_HOLD_MINUTES * MINUTE
+            await dbConnection.raw(`update payment_attempt set created_at = ? where id = ?`, [
+              ...[new Date(made), started.attempt_id],
+            ])
+            payment.created_at = Math.floor(made / 1_000)
+          }
+          return { ...pressed, order_id, confirmInVain, endsIn }
+        }
+
+        /** Two minutes, and the moment in which the database wrote the attempt. */
+        const MOST_PAST_THE_FIRST = 2 * MINUTE + 1_000
+
+        it("holds its piece until two minutes after its first deadline at the most, and is refunded once another shopper has it", async () => {
+          const piece = await onlyOne()
+          const paid = await paidInVain(piece)
+          for (let minute = 1; minute <= 14; minute += 1) {
+            advance(MINUTE)
+            const answer = await paid.confirmInVain()
+            expect(answer).toMatchObject({ status: "settling", order: null })
+            const past = deadlineOf(answer) - deadlineOf(paid.started)
+            expect(past).toBeLessThanOrEqual(MOST_PAST_THE_FIRST)
+          }
+
+          const other = await pressedPay(piece)
+          expect(other.started).toMatchObject({ status: "active" })
+          expect(await confirm(paid)).toMatchObject({
+            ...{ status: "refund_pending", refund_reason: "unavailable", order: null },
+          })
+          expect((await other.pay()).confirmed).toMatchObject({ status: "converted" })
+        })
+
+        it("ends 72 hours after its first deadline: its money goes back, and its piece is on sale", async () => {
+          const piece = await onlyOne()
+          const paid = await paidInVain(piece)
+          const confirmEachMinute = async (minutes: number) => {
+            for (let minute = 1; minute <= minutes; minute += 1) {
+              advance(MINUTE)
+              expect(await paid.confirmInVain()).toMatchObject({ status: "settling", order: null })
+            }
+          }
+          // Its first 14 minutes, and then the last ones of its 72 hours.
+          await confirmEachMinute(14)
+          await paid.endsIn(3 * MINUTE)
+          await confirmEachMinute(2)
+          expect(razorpay.refundsOf(paid.order_id)).toEqual([])
+
+          // Once they are over a confirm changes nothing, and the job's last look ends it.
+          for (let minute = 1; minute <= 2; minute += 1) {
+            advance(MINUTE)
+            expect(await confirm(paid)).toMatchObject({ status: "settling", order: null })
+          }
+          expect(await visit(paid)).toEqual(["close"])
+          expect(await read(paid)).toMatchObject({
+            ...{ status: "refund_pending", refund_reason: "order_not_made", order: null },
+          })
+          expect(razorpay.refundsOf(paid.order_id)).toMatchObject([
+            { amount: paid.started.amount_paise, receipt: `late_${paid.started.attempt_id}` },
+          ])
+          expect((await pressedPay(piece)).started).toMatchObject({ status: "active" })
+        })
+
+        it("becomes the order once it can be made, in the last hour too, while nobody else has the piece", async () => {
+          const paid = await paidInVain()
+          advance(MINUTE)
+          expect(await paid.confirmInVain()).toMatchObject({ status: "settling", order: null })
+          await paid.endsIn(HOUR)
+
+          const answer = await confirm(paid)
+          expect(answer).toMatchObject({ status: "converted", order: { id: expect.any(String) } })
+          expect(await recordedCaptures(container, answer.order!.id)).toEqual([paid.total])
+          expect(razorpay.refundsOf(paid.order_id)).toEqual([])
+        })
       })
     })
   },

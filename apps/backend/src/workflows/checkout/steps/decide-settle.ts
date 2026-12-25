@@ -12,6 +12,7 @@ import { CHECKOUT_MODULE } from "../../../modules/checkout"
 import {
   ORDER_NOT_MADE,
   PAYMENT_UNMATCHED,
+  deadlineAfterTry,
   firstDeadlineOf,
   ranOutUnpaid,
   settleableAt,
@@ -48,6 +49,12 @@ export type DecideSettleInput = Readonly<{
    * hours are over, and whenever Razorpay says that its order was paid.
    */
   closed_too?: boolean
+  /**
+   * Whether the pieces stay held for the time that this try takes them for, though it makes no order: ten
+   * minutes for a late payment. True for the job, which comes once an hour after the first half hour (ADR
+   * 0138). After anybody else's try the attempt's first deadline counts again (`deadlineAfterTry`).
+   */
+  keeps_hold?: boolean
 }>
 
 // Settle's decision (ADR 0137), taken under the attempt's lock and the cart's. An attempt that
@@ -82,7 +89,7 @@ export const decideSettleStep = createStep(
     const open = settleableAt(attempt, at)
     if (!open && !input.closed_too) return new StepResponse<SettlePlan>(as(attempt, "stored"))
     const order = await readCartOrder(query, attempt.cart_id)
-    const facts: Facts = { attempt, at, open, order }
+    const facts: Facts = { attempt, at, open, order, keeps_hold: input.keeps_hold === true }
     return new StepResponse<SettlePlan>(
       attempt.provider === "cod"
         ? await decideCash(query, facts, input.place_cod_order)
@@ -91,12 +98,16 @@ export const decideSettleStep = createStep(
   }
 )
 
-/** What the decision starts from: the attempt, the instant, whether it may still settle, and its cart's order. */
+/**
+ * What the decision starts from: the attempt, the instant, whether it may still settle, its cart's order,
+ * and whether the try leaves the pieces held.
+ */
 type Facts = Readonly<{
   attempt: PaymentAttemptRow
   at: Date
   open: boolean
   order: CartOrder | null
+  keeps_hold: boolean
 }>
 
 /** The plan of an attempt that settle leaves as it stands, or whose payment pays for nothing. */
@@ -166,6 +177,7 @@ async function decideOnline(
     late: isLate(facts),
     payment_id: paid.id,
     authorized: !paid.captured,
+    ...(!facts.keeps_hold && { deadline_after: deadlineAfterTry(attempt, facts.at) }),
   }
 }
 
