@@ -9,7 +9,8 @@ import type { ParcelShipmentRow } from "./shipping"
 // delivers it once. RTO delivered, confirmed the same way, and Cancelled for a shipment with no
 // standing fulfilment set the shipment's stage: a standing fulfilment records its own cancellation,
 // which the operator makes in Admin. A parcel that comes back to origin after a scan said delivered is
-// told to the operator (ADR 0192). Every other label is only kept as the last status, never
+// told to the operator (ADR 0192). A label of the way back, by an exact list, keeps when the parcel turned
+// round, which the shopper reads (ADR 0206). Every other label is only kept as the last status, never
 // guessed from a word it contains. A label that repeats the last status is ignored, unless the fulfilment
 // has nothing of what it says, and the last status never moves back in time, though an older event still moves the fulfilment, so an event
 // that arrives late is not lost.
@@ -26,9 +27,28 @@ const FAMILY_OF_LABEL: ReadonlyMap<string, CourierStatusFamily> = new Map([
   ["SHIPPED", "shipped"],
   ["DELIVERED", "delivered"],
   ["RTO DELIVERED", "rto_delivered"],
+  ["RTO ACKNOWLEDGED", "rto_delivered"],
   ["CANCELED", "cancelled"],
   ["CANCELLED", "cancelled"],
   ["CANCELLED BEFORE DISPATCHED", "cancelled"],
+])
+
+/**
+ * The labels of a parcel that the courier is bringing back, in one spelling (`courierLabelKey`): each is a
+ * status that Shiprocket's documents describe so, as its webhook, its shipments and its tracking read
+ * write it (ADR 0206). Any other label starts no way back.
+ */
+const RETURN_LABELS: ReadonlySet<string> = new Set([
+  "RTO INITIATED",
+  "RTO IN TRANSIT",
+  "RTO IN-TRANSIT",
+  "RTO IN INTRANSIT",
+  "RTO NDR",
+  "RTO OFD",
+  "REACHED BACK AT SELLER CITY",
+  "REACHED BACK AT THE SELLER CITY",
+  "RTO DELIVERED",
+  "RTO ACKNOWLEDGED",
 ])
 
 /** One spelling of a label: the webhook says "PICKED UP", the tracking read "Picked Up", a table "PICKED_UP". */
@@ -39,6 +59,53 @@ function courierLabelKey(label: string): string {
 /** The family of a Shiprocket status label, or null for a label that is only kept. */
 export function courierStatusFamily(label: string): CourierStatusFamily | null {
   return FAMILY_OF_LABEL.get(courierLabelKey(label)) ?? null
+}
+
+/** A parcel that the courier couldn't deliver: on its way back to the warehouse, or there. */
+export type WayBack = "returning" | "returned"
+
+/** What a shipment row says of its parcel's way back. */
+export type ReturnFacts = Pick<
+  ParcelShipmentRow,
+  "stage" | "last_status_label" | "last_status_at" | "returning_at"
+>
+
+/**
+ * When the courier first said that a parcel comes back, or null when it never did. A row from before the
+ * store kept that time has the label alone, while no later scan took its place.
+ */
+function turnedRoundAt(row: ReturnFacts): Date | null {
+  if (row.returning_at) return new Date(row.returning_at)
+  const { last_status_label: label, last_status_at: at } = row
+  return label && at && RETURN_LABELS.has(courierLabelKey(label)) ? new Date(at) : null
+}
+
+/**
+ * Whether a parcel comes back or is back, or null for one that does neither. One that turned round and
+ * was delivered after all doesn't come back, and one that a scan had said was delivered can.
+ */
+export function wayBackOf(
+  row: ReturnFacts,
+  { delivered_at }: Readonly<{ delivered_at?: string | Date | null }>
+): WayBack | null {
+  if (row.stage === "rto") return "returned"
+  const since = turnedRoundAt(row)
+  return since && (!delivered_at || since > new Date(delivered_at)) ? "returning" : null
+}
+
+/**
+ * The time that a scan leaves a shipment to keep as the start of its parcel's way back, or null when it
+ * changes nothing there: the scan's own when it is the first of the way back, late or not, and the last
+ * label's when that is all the row had, and this scan's label is about to take its place.
+ */
+export function returningAtAfter(
+  row: ReturnFacts,
+  fulfilment: TrackedFulfilment | null,
+  { label, at }: TrackingEvent
+): Date | null {
+  const turnsRound = RETURN_LABELS.has(courierLabelKey(label)) && !wayBackOf(row, fulfilment ?? {})
+  if (turnsRound) return at
+  return row.returning_at ? null : turnedRoundAt(row)
 }
 
 // Shiprocket writes its times in IST without a zone: the webhook's `current_timestamp` day first

@@ -30,6 +30,8 @@ const Shipment = model
       stage: model.enum([...SHIPMENT_STAGES]).default("draft"),
       last_status_label: model.text().nullable(),
       last_status_at: model.dateTime().nullable(),
+      /** When the courier first said that the parcel comes back (ADR 0206). A later scan replaces the label. */
+      returning_at: model.dateTime().nullable(),
       /** The courier's scans that the store couldn't take yet, which the follow-up job takes (ADR 0192). */
       scans_waiting: model.json().nullable(),
       /** The step that failed and what Shiprocket said, cleared when a step passes. */

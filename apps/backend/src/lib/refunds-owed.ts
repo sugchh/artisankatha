@@ -44,14 +44,21 @@ export function refundInPaise(rupees: number, payment: PaymentMoney): number {
 }
 
 /**
+ * What payments took and still have to give back, once all of it goes back: nought when nobody paid, and
+ * once less is left than Razorpay refunds.
+ */
+export function leftToRefund(payments: readonly PaymentMoney[]): Paise {
+  const left = payments.reduce((total, payment) => total + leftOf(payment), 0)
+  return paise(left < LEAST_REFUND_PAISE ? 0 : left)
+}
+
+/**
  * What a cancelled order still has to give back, of the payments that paid for it (payingPayments):
  * nought for one that stands, for one that nobody paid, and once all of it has gone back. Medusa
  * cancels an order whether or not Razorpay takes its refund.
  */
 export function refundOwed(status: string, payments: readonly PaymentMoney[]): Paise {
-  if (status !== "canceled") return paise(0)
-  const left = payments.reduce((total, payment) => total + leftOf(payment), 0)
-  return paise(left < LEAST_REFUND_PAISE ? 0 : left)
+  return status === "canceled" ? leftToRefund(payments) : paise(0)
 }
 
 /**
