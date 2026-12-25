@@ -103,5 +103,5 @@ Your orders names it in its place, by its number, and says to message the store.
 - The start asks whether Medusa sells a piece, not the publish gate. A piece that is published and that the gate hides, such as one whose facts were emptied, can still be ordered from a bag that has it.
 - An order that was edited before this release keeps the discount that Medusa left on it, until it is edited again.
 - `POST /admin/order-edits/:id/items/item/:item_id` and `POST /admin/order-edits/:id/confirm` are the store's own files: look at them when Medusa is upgraded, with the two routes of ADR 0191.
-- Adding a new piece with Edit order, and an exchange or a claim with a replacement, still answer an error before any money moves (ADR 0117).
+- Until 25 December 2026 a new piece that Edit order added answered an error, and so did one on an exchange or a claim. ADR 0208 says what became of each.
 - A promotion's budget isn't given back when its order is cancelled, which is Medusa's own rule.

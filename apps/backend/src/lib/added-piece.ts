@@ -1,15 +1,16 @@
 import {
   findIndianState,
   gstRateBp,
+  gstTaxLines,
   percentFromRateBp,
   rateAndSupplyOf,
   supplyTypeOf,
   type GstRateClass,
   type GstSupply,
+  type GstTaxLine,
   type IndianState,
   type Paise,
   type PaymentProvider,
-  type RateBp,
 } from "@artisankatha/shared"
 import type { BigNumberInput, MedusaContainer } from "@medusajs/framework/types"
 import {
@@ -19,6 +20,7 @@ import {
   Modules,
 } from "@medusajs/framework/utils"
 
+import GstTaxProvider from "../modules/gst/service"
 import { taxLinesOf, type TaxLineRow } from "../modules/invoicing/source"
 import { paiseOf } from "./money"
 import { PAYMENT_METHOD_FIELDS, paymentMethodOf } from "./order-view"
@@ -49,41 +51,55 @@ export type JoinedOrder = Readonly<{
 
 const ON_ITS_OWN = "Have the shopper order it on its own"
 
-/** Medusa works a piece's tax out as it is added, so its hook says this first (gst-tax-context.ts). */
-export const NO_RATE_CLASS =
-  "This piece has no GST rate class, so the tax in its price can't be told. Pick one in Listing details " +
-  "on the piece's page in Admin, then add it again."
+const refuse = (words: string): never => {
+  throw new MedusaError(MedusaError.Types.NOT_ALLOWED, words)
+}
 
-/** Why an edit can't add a piece to an order, in the operator's words, or null when it can. */
-export function whyNotAdded(piece: AddedPiece, order: JoinedOrder): string | null {
-  const { payment_method, charged, stock, delivery } = order
-  if (!piece.gst_rate_class) return NO_RATE_CLASS
-  if (payment_method === "cod" && !piece.cod_eligible) {
-    return `This piece isn't sold with cash on delivery. ${ON_ITS_OWN} and pay online.`
+/** A piece's GST rate class. One without any is refused in the operator's words. */
+export function rateClassOf({ gst_rate_class }: PieceFacts): GstRateClass {
+  return (
+    gst_rate_class ??
+    refuse(
+      "This piece has no GST rate class, so the tax in its price can't be told. Pick one in Listing " +
+        "details on the piece's page in Admin, then add it again."
+    )
+  )
+}
+
+/** The tax lines of a piece that joins an order. One that can't is refused in the operator's words. */
+export function taxOfAddedPiece(piece: AddedPiece, order: JoinedOrder): readonly GstTaxLine[] {
+  const rateClass = rateClassOf(piece)
+  if (order.payment_method === "cod" && !piece.cod_eligible) {
+    return refuse(`This piece isn't sold with cash on delivery. ${ON_ITS_OWN} and pay online.`)
   }
+  const { charged, stock, delivery } = order
   if (!charged) {
-    return `This order was charged no GST, so no invoice could hold a new piece. ${ON_ITS_OWN}.`
+    return refuse(
+      `This order was charged no GST, so no invoice could hold a new piece. ${ON_ITS_OWN}.`
+    )
   }
   if (!delivery) {
-    return `This order has no delivery address in India, so a new piece can't be taxed. ${ON_ITS_OWN}.`
+    return refuse(
+      `This order has no delivery address in India, so a new piece can't be taxed. ${ON_ITS_OWN}.`
+    )
   }
   if (supplyTypeOf(delivery.code, stock.code) !== charged.supply) {
     const [tax, where] =
       charged.supply === "intra_state" ? ["CGST and SGST", "inside"] : ["IGST", "outside"]
-    return (
+    return refuse(
       `This order was charged ${tax}, as a delivery ${where} ${stock.name} is, and its address is in ` +
-      `${delivery.name} now, so a new piece would be taxed another way. ${ON_ITS_OWN}.`
+        `${delivery.name} now, so a new piece would be taxed another way. ${ON_ITS_OWN}.`
     )
   }
-  const rate = rateOf(piece.gst_rate_class, piece, order)
-  return rate > charged.rate_bp
-    ? `This piece is taxed at ${percentFromRateBp(rate)}%, and the order's delivery at ` +
+  const rate = gstRateBp(rateClass, piece.price_paise, order.placed_at)
+  if (rate > charged.rate_bp) {
+    return refuse(
+      `This piece is taxed at ${percentFromRateBp(rate)}%, and the order's delivery at ` +
         `${percentFromRateBp(charged.rate_bp)}%. ${ON_ITS_OWN}.`
-    : null
+    )
+  }
+  return gstTaxLines(rate, charged.supply)
 }
-
-const rateOf = (rateClass: GstRateClass, { price_paise }: AddedPiece, order: JoinedOrder): RateBp =>
-  gstRateBp(rateClass, price_paise, order.placed_at)
 
 /** The facts of these pieces, by their ids. */
 export async function factsOfPieces(
@@ -109,11 +125,23 @@ export async function factsOfPieces(
   }
 }
 
+/** A tax line of an order's line, as Medusa keeps it. */
+type TaxLineOfItem = Readonly<{
+  code: string
+  rate: number
+  description?: string | null
+  provider_id?: string | null
+}>
+
+/** A line of an order with the tax lines it has, or is to have. */
+export type TaxedItem = Readonly<{ item_id: string; tax_lines: readonly TaxLineOfItem[] }>
+
 /** A line of an order as its open edit would leave it, with what the edit does to it. */
 type LineAhead = Readonly<{
   id: string
   product_id: string | null
   unit_price: BigNumberInput
+  tax_lines?: readonly TaxLineOfItem[]
   actions?: readonly Readonly<{ action: string }>[]
 }>
 
@@ -125,19 +153,21 @@ type OrderRow = Parameters<typeof paymentMethodOf>[0] &
   }>
 
 /**
- * Refuses an open edit that adds a piece which can't go in. Its caller holds the lock that Medusa's
- * workflows of an edit take.
+ * Looks at each piece that an open edit adds, at the price that the edit gives it: refuses one that can't
+ * go in, and puts the others' tax lines right. Medusa writes those once, as the piece is added and at the
+ * shop's own price, so a new price could leave another rate on them. Answers the lines whose tax it wrote,
+ * with what they had. Its caller holds the lock that Medusa's workflows of an edit take.
  */
-export async function refuseAddedPieces(
+export async function settleAddedPieces(
   container: MedusaContainer,
   orderId: string
-): Promise<void> {
+): Promise<TaxedItem[]> {
   const { items } = await container.resolve(Modules.ORDER).previewOrderChange(orderId)
   // Medusa hands each line that the edit touches the edit's own actions on it. Its type leaves them out.
   const added = ((items ?? []) as unknown as readonly LineAhead[]).filter(({ actions }) =>
     actions?.some(({ action }) => action === ChangeActionType.ITEM_ADD)
   )
-  if (added.length === 0) return
+  if (added.length === 0) return []
   const query = container.resolve(ContainerRegistrationKeys.QUERY)
   const [order, factsOf] = await Promise.all([
     readJoinedOrder(query, orderId),
@@ -146,10 +176,53 @@ export async function refuseAddedPieces(
       added.map(({ product_id }) => product_id)
     ),
   ])
-  for (const { product_id, unit_price } of added) {
-    const why = whyNotAdded({ ...factsOf(product_id), price_paise: paiseOf(unit_price) }, order)
-    if (why) throw new MedusaError(MedusaError.Types.NOT_ALLOWED, why)
-  }
+  const wrong = added.flatMap(({ id, product_id, unit_price, tax_lines = [] }) => {
+    const piece = { ...factsOf(product_id), price_paise: paiseOf(unit_price) }
+    const right = taxOfAddedPiece(piece, order)
+    const now = taxLinesOf(tax_lines)
+    const isRight =
+      now.length === right.length &&
+      right.every(({ code, rate_bp }) =>
+        now.some((line) => line.code === code && line.rate_bp === rate_bp)
+      )
+    return isRight ? [] : [{ item_id: id, now: tax_lines, right }]
+  })
+  await writeTaxLines(
+    container,
+    wrong.map(({ item_id, right }) => ({
+      item_id,
+      tax_lines: right.map(({ code, rate_bp }) => ({
+        ...{ code, rate: percentFromRateBp(rate_bp) },
+        ...{ description: code, provider_id: GstTaxProvider.identifier },
+      })),
+    }))
+  )
+  return wrong.map(({ item_id, now }) => ({ item_id, tax_lines: now }))
+}
+
+/** Medusa's order module as it runs: it deletes by what it finds too, which its type leaves out. */
+type TaxLineWrites = Readonly<{
+  deleteOrderLineItemTaxLines: (found: Readonly<{ item_id: string[] }>) => Promise<void>
+  createOrderLineItemTaxLines: (
+    rows: (TaxLineOfItem & Readonly<{ item_id: string }>)[]
+  ) => Promise<unknown>
+}>
+
+/** Gives each of these lines these tax lines, in place of whatever it has. */
+export async function writeTaxLines(
+  container: MedusaContainer,
+  items: readonly TaxedItem[]
+): Promise<void> {
+  if (items.length === 0) return
+  const orders = container.resolve(Modules.ORDER) as unknown as TaxLineWrites
+  await orders.deleteOrderLineItemTaxLines({ item_id: items.map(({ item_id }) => item_id) })
+  await orders.createOrderLineItemTaxLines(
+    items.flatMap(({ item_id, tax_lines }) =>
+      tax_lines.map(({ code, rate, description, provider_id }) => ({
+        ...{ item_id, code, rate, description, provider_id },
+      }))
+    )
+  )
 }
 
 async function readJoinedOrder(query: Query, orderId: string): Promise<JoinedOrder> {

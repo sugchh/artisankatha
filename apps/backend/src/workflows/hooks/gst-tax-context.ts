@@ -8,7 +8,7 @@ import {
   upsertTaxLinesWorkflow,
 } from "@medusajs/medusa/core-flows"
 
-import { factsOfPieces } from "../../lib/added-piece"
+import { factsOfPieces, rateClassOf } from "../../lib/added-piece"
 import { paiseOf } from "../../lib/money"
 import { findWarehouse, type Query } from "../../lib/warehouse"
 import {
@@ -107,7 +107,7 @@ async function setOrderGstTaxContext(
       stock_province,
       lines: items.map((item) => ({
         line_item_id: item.id,
-        gst_rate_class: factsOf(item.product_id).gst_rate_class,
+        gst_rate_class: rateClassOf(factsOf(item.product_id)),
         price_paise: paiseOf(item.unit_price),
       })),
     },

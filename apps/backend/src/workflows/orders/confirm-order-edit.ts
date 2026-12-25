@@ -6,6 +6,7 @@ import {
 } from "@medusajs/medusa/core-flows"
 
 import { EDIT_LOCK } from "./edit-lock"
+import { settleAddedPiecesStep } from "./steps/settle-added-pieces"
 import { refuseAnotherGstRateStep } from "./steps/refuse-another-gst-rate"
 import { settleShelfStep } from "./steps/settle-shelf"
 import { shareEditedDiscountsStep } from "./steps/share-edited-discounts"
@@ -22,6 +23,7 @@ export const confirmOrderEditWorkflow = createWorkflow(
     acquireLockStep({ key: input.order_id, ...EDIT_LOCK })
     shareEditedDiscountsStep(input)
     refuseAnotherGstRateStep(input)
+    settleAddedPiecesStep(input)
     settleShelfStep(input).config({ name: "settle-shelf-before" })
     const preview = confirmOrderEditRequestWorkflow.runAsStep({ input })
     settleShelfStep(input).config({ continueOnPermanentFailure: true })

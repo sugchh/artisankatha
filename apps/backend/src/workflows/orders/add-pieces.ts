@@ -8,7 +8,7 @@ import {
 } from "@medusajs/medusa/core-flows"
 
 import { EDIT_LOCK } from "./edit-lock"
-import { refuseAddedPiecesStep } from "./steps/refuse-added-pieces"
+import { settleAddedPiecesStep } from "./steps/settle-added-pieces"
 
 // Another piece added to an open edit (ADR 0208): Medusa's own workflow, then the store's look at what it
 // added, under one hold of the order's lock. A piece that can't go in is refused, and Medusa's own steps
@@ -18,7 +18,7 @@ export const addPiecesWorkflow = createWorkflow(
   function (input: OrderWorkflow.OrderEditAddNewItemWorkflowInput) {
     acquireLockStep({ key: input.order_id, ...EDIT_LOCK })
     orderEditAddNewItemWorkflow.runAsStep({ input })
-    refuseAddedPiecesStep(input)
+    settleAddedPiecesStep(input)
     const preview = previewOrderChangeStep(input.order_id)
     releaseLockStep({ key: input.order_id })
     return new WorkflowResponse(preview)

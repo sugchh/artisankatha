@@ -1,5 +1,6 @@
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
+import { updateOrderEditAddItemWorkflow } from "@medusajs/medusa/core-flows"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { runSetupStore } from "../../src/scripts/setup-store"
@@ -72,6 +73,8 @@ medusaIntegrationTestRunner({
         return {
           add: ({ variant_id }: CreatedPiece, more: Change = {}) =>
             operator.press(`${edit}/items`, { items: [{ variant_id, quantity: 1, ...more }] }),
+          change: (actionId: string, more: Change) =>
+            operator.press(`${edit}/items/${actionId}`, more),
           confirm: () => operator.press(`${edit}/confirm`),
         }
       }
@@ -80,6 +83,12 @@ medusaIntegrationTestRunner({
         status,
         said: data.message,
       })
+      /** The edit's action that added the piece, by which Admin's page changes it: the last one. */
+      const actionOf = ({ data }: { data: any }): string =>
+        data.order_preview.items.at(-1).actions[0].id
+      /** The tax lines of the piece that the edit added, as Admin's page shows the order ahead. */
+      const taxedAt = ({ data }: { data: any }): string[] =>
+        data.order_preview.items.at(-1).tax_lines.map(({ code, rate }: any) => `${code} ${rate}`)
       /** The order as its open edit would leave it: what it comes to, and each line's pieces and price. */
       const ahead = async (orderId: string) => {
         const { data } = await api.get(`/admin/orders/${orderId}/preview`, { headers: admin })
@@ -114,6 +123,55 @@ medusaIntegrationTestRunner({
             },
           })
         })
+
+        it("joins an order paid online, whose parcel goes once the rest is marked as paid, with an invoice right to the paisa", async () => {
+          const orderId = await desk.placedPrepaid({ pin: "400001" })
+
+          await operator.edited(orderId, { add: await desk.piece({ price: 649, gst: "flat_5" }) })
+
+          expect((await desk.pageOf(orderId)).totals.unpaid_paise).toBe(64_900)
+          expect((await (await operator.markAsPaid(orderId))()).status).toBe(200)
+          await desk.shipped(orderId)
+          expect(await invoiceOf(orderId)).toEqual({
+            ...INVOICED,
+            supply: "inter_state",
+            totals: {
+              ...{ taxable_paise: 214_001, total_paise: 224_700 },
+              ...{ cgst_paise: 0, sgst_paise: 0, igst_paise: 10_699 },
+            },
+          })
+        })
+
+        it("is invoiced at the rate of the price it has in the end, and the pieces beside it at theirs", async () => {
+          // A saree of ₹2,999 is taxed at 18%, and one of ₹2,000 at 5%. Delivery is free from ₹1,500 on.
+          const dear = await desk.piece({ price: 2999, gst: "apparel_threshold" })
+          const orderId = await desk.placedPrepaid({ lines: [{ piece: dear }], pin: "400001" })
+          const edit = await editOf(orderId)
+          const added = await edit.add(dear)
+          const cheaper = await edit.change(actionOf(added), { unit_price: 2000 })
+          expect([added, cheaper].map(taxedAt)).toEqual([["IGST 18"], ["IGST 5"]])
+
+          await edit.confirm()
+
+          await (
+            await operator.markAsPaid(orderId)
+          )()
+          await desk.shipped(orderId)
+          expect(await invoiceOf(orderId)).toEqual({
+            supply: "inter_state",
+            ...{
+              lines: [
+                [299_900, 1800],
+                [200_000, 500],
+              ],
+              delivery: null,
+            },
+            totals: {
+              ...{ taxable_paise: 444_629, total_paise: 499_900 },
+              ...{ cgst_paise: 0, sgst_paise: 0, igst_paise: 55_271 },
+            },
+          })
+        })
       })
 
       describe("whose GST rate is higher than the order's delivery", () => {
@@ -136,6 +194,85 @@ medusaIntegrationTestRunner({
 
           expect(await ahead(orderId)).toEqual([1598, [1, 1499]])
         })
+
+        it("is refused when a new price lifts it there, and the piece keeps the price it had", async () => {
+          const orderId = await desk.placedCod()
+          const edit = await editOf(orderId)
+          const saree = await desk.piece({ price: 1000, gst: "apparel_threshold" })
+          const added = actionOf(await edit.add(saree))
+
+          expect(answerOf(await edit.change(added, { quantity: 2, unit_price: 2700 }))).toEqual(
+            HIGHER
+          )
+
+          expect(await ahead(orderId)).toEqual([2598, [1, 1499], [1, 1000]])
+          expect((await edit.change(added, { quantity: 2 })).status).toBe(200)
+          expect(await ahead(orderId)).toEqual([3598, [1, 1499], [2, 1000]])
+        })
+
+        it("is refused as the edit is confirmed too, when it was open like that already", async () => {
+          const orderId = await desk.placedPrepaid()
+          const edit = await editOf(orderId)
+          const saree = await desk.piece({ price: 1000, gst: "apparel_threshold" })
+          const added = actionOf(await edit.add(saree))
+          // What a backend leaves that died after Medusa's own write.
+          const data = { unit_price: 2700 }
+          await updateOrderEditAddItemWorkflow(container).run({
+            input: { order_id: orderId, action_id: added, data },
+          })
+
+          expect(answerOf(await edit.confirm())).toEqual(HIGHER)
+
+          expect((await operator.moneyOf(orderId)).total).toBe(1598)
+          expect((await edit.change(added, { unit_price: 1200 })).status).toBe(200)
+          expect((await edit.confirm()).status).toBe(200)
+          expect((await operator.moneyOf(orderId)).total).toBe(2798)
+        })
+      })
+
+      it("is refused in words without a GST rate class, and nothing changes", async () => {
+        const orderId = await desk.placedCod()
+        const edit = await editOf(orderId)
+
+        // A piece whose facts nobody has filled in.
+        expect(answerOf(await edit.add(await desk.piece({ details: null })))).toEqual({
+          status: 400,
+          said:
+            "This piece has no GST rate class, so the tax in its price can't be told. Pick one in " +
+            "Listing details on the piece's page in Admin, then add it again.",
+        })
+        expect(await ahead(orderId)).toEqual([1598, [1, 1499]])
+      })
+
+      it("is refused in words once the address has moved to where GST is split another way", async () => {
+        const orderId = await desk.placedPrepaid()
+        await operator.pressed(`/admin/orders/${orderId}`, {
+          shipping_address: { city: "Mumbai", province: "in-mh", postal_code: "400001" },
+        })
+        const edit = await editOf(orderId)
+
+        expect(answerOf(await edit.add(await desk.piece()))).toEqual({
+          status: 400,
+          said:
+            "This order was charged CGST and SGST, as a delivery inside West Bengal is, and its " +
+            "address is in Maharashtra now, so a new piece would be taxed another way. Have the " +
+            "shopper order it on its own.",
+        })
+        expect(await ahead(orderId)).toEqual([1598, [1, 1499]])
+      })
+
+      it("is refused in a cash order when it isn't sold with cash on delivery, and joins one paid online", async () => {
+        const prepaidOnly = await desk.piece({ details: { cod_eligible: false } })
+        const [cash, online] = [await desk.placedCod(), await desk.placedPrepaid()]
+
+        expect(answerOf(await (await editOf(cash)).add(prepaidOnly))).toEqual({
+          status: 400,
+          said:
+            "This piece isn't sold with cash on delivery. Have the shopper order it on its own " +
+            "and pay online.",
+        })
+        expect(await ahead(cash)).toEqual([1598, [1, 1499]])
+        expect((await (await editOf(online)).add(prepaidOnly)).status).toBe(200)
       })
     })
   },
