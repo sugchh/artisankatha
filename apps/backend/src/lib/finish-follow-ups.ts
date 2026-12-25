@@ -36,6 +36,7 @@ import { PAID_FOR_ORDER_FIELDS, readOrderShipments } from "./order-view"
 import { notifyLateRefund } from "./payment-notifications"
 import { finishEveryRefund } from "./refund-job"
 import { reportFailure } from "./report"
+import { tellOfReturned } from "./returned-not-refunded"
 import { readEmailRows } from "./send-email"
 import { correctEveryTaxDocument, readOrderTaxes } from "./tax-corrections"
 import { readUnreserved } from "./unreserved"
@@ -83,7 +84,7 @@ export type FollowUpTry = Readonly<{
 export async function finishFollowUps(container: MedusaContainer): Promise<FollowUpTry[]> {
   const at = now()
   // Side by side: a Razorpay that doesn't answer holds back no email, nor an Amazon a refund.
-  const [refunds, scans, others] = await Promise.all([
+  const [refunds, scans, others, returned] = await Promise.all([
     finishEveryRefund(container, at, NEXT_ORDER_WITHIN_MS).catch((cause: unknown) => {
       const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
       reportFailure(logger, "follow_ups_failed", { part: "refunds" }, cause)
@@ -95,8 +96,13 @@ export async function finishFollowUps(container: MedusaContainer): Promise<Follo
       return []
     }),
     finishTheRest(container, at),
+    tellOfReturned(container, at).catch((cause: unknown) => {
+      const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
+      reportFailure(logger, "follow_ups_failed", { part: "returned" }, cause)
+      return []
+    }),
   ])
-  return [...refunds, ...scans, ...others]
+  return [...refunds, ...scans, ...others, ...returned]
 }
 
 /** Everything but the refunds: the emails, the cash, a payment online, the tax documents, the reports. */

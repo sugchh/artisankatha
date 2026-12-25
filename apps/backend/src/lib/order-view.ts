@@ -354,17 +354,13 @@ function viewOf(
     delivery: Number(order.shipping_total),
     charged,
   })
-  const paying = payingPayments(order)
-  const online = paying.some(({ provider_id }) => provider_id === RAZORPAY)
   const payment_method = paymentMethodOf(order)
   const meta = readOrderMeta(order.metadata)
   const { shipment, fulfilment, way_back } = parcelOf(shipments, order.fulfillments ?? [])
   // All of it goes back once the operator cancels the order, or once the courier brings back what was
   // paid for online (ADR 0206). Nobody has paid for a cash order's parcel that comes back.
-  const goesBack = order.status === "canceled" || (online && way_back !== null)
-  const owed = goesBack
-    ? leftToRefund(paying.filter((payment) => !online || !isMarkedAsPaid(payment)))
-    : paise(0)
+  const goesBack = order.status === "canceled" || (isPaidOnline(order) && way_back !== null)
+  const owed = goesBack ? leftToGiveBack(order) : paise(0)
   const awb = fulfilment ? awbOf(fulfilment) : null
   const trackingUrl = fulfilment?.labels?.[0]?.tracking_url ?? null
   const facts: StepFacts = {
@@ -617,6 +613,27 @@ export function payingPayments<Payment extends OrderPayment>(
   order: PaymentCollections<Payment> & OrderOfPayment
 ): Payment[] {
   return paymentRows(order).filter((payment) => paidForOrder(payment, order))
+}
+
+/** Whether a payment by Razorpay paid for an order, whatever else did. */
+export function isPaidOnline(
+  order: PaymentCollections<OrderPayment & Readonly<{ provider_id: string }>> & OrderOfPayment
+): boolean {
+  return payingPayments(order).some(({ provider_id }) => provider_id === RAZORPAY)
+}
+
+/**
+ * What an order's payments have still to give back once all of it goes back, the delivery included. What
+ * was marked as paid of an order paid online isn't in it: the operator sends that by UPI (ADR 0191).
+ */
+export function leftToGiveBack(
+  order: PaymentCollections<OrderPayment & PaymentMoney & Readonly<{ provider_id: string }>> &
+    OrderOfPayment
+): Paise {
+  const online = isPaidOnline(order)
+  return leftToRefund(
+    payingPayments(order).filter((payment) => !online || !isMarkedAsPaid(payment))
+  )
 }
 
 /**

@@ -3,6 +3,8 @@ import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { beginReturnOrderWorkflow } from "@medusajs/medusa/core-flows"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
+import { overrideClock } from "../../src/lib/clock"
+import { runFollowUpJob } from "../../src/lib/finish-follow-ups"
 import { openChangeOf } from "../../src/lib/open-changes"
 import { runUndoCapture } from "../../src/lib/undo-capture"
 import { LOGISTICS_MODULE } from "../../src/modules/logistics"
@@ -16,6 +18,7 @@ import { operatorOf } from "../helpers/operator"
 import { orderPlacer } from "../helpers/orders"
 import { packingDesk, type PackingDesk } from "../helpers/parcels"
 import { standInRazorpay } from "../helpers/razorpay"
+import { recordSentry } from "../helpers/sentry"
 import { standInShiprocket } from "../helpers/shiprocket"
 
 jest.setTimeout(300_000)
@@ -23,6 +26,9 @@ jest.setTimeout(300_000)
 // A parcel that the courier brought back to the warehouse, taken in again from Order operations (ADR
 // 0192), on the booted backend: Receive the parcel opens Medusa's own return, and Medusa's own Receive
 // items finishes it. Admin's Create return is grey for such a parcel, since none of it was delivered.
+
+const MINUTE = 60_000
+const DAY = 24 * 60 * MINUTE
 
 const razorpay = standInRazorpay()
 standInShiprocket()
@@ -36,9 +42,14 @@ medusaIntegrationTestRunner({
       let desk: PackingDesk
       let operator: ReturnType<typeof operatorOf>
       let headers: Record<string, string>
+      let sentry: ReturnType<typeof recordSentry>
+      let restoreClock: () => void = () => {}
+      let later = 0
 
       beforeAll(async () => {
         container = getContainer()
+        restoreClock = overrideClock(() => new Date(Date.now() + later))
+        sentry = recordSentry()
         const { publishableKey } = await runSetupStore(container, { appEnv: "test", check: false })
         const storefront = { "x-publishable-api-key": String(publishableKey) }
         headers = await signInOperator(container, api)
@@ -51,8 +62,15 @@ medusaIntegrationTestRunner({
         fixture = await catalogFixture(container)
         desk = packingDesk({ api, container, admin: headers, storefront, fixture, place })
       })
-      beforeEach(() => razorpay.reset())
+      beforeEach(() => {
+        later = 0
+        razorpay.reset()
+      })
       afterEach(() => eventsHaveRun())
+      afterAll(async () => {
+        restoreClock()
+        await sentry.close()
+      })
 
       type Way = "cod" | "online"
       /** An order whose parcel left and came back. Its piece, for the count in stock. */
@@ -447,6 +465,44 @@ medusaIntegrationTestRunner({
             expect(page).toMatchObject(delivered)
             expect(page).not.toHaveProperty("refund_owed_paise")
           }
+        })
+      })
+
+      // ADR 0206: its shopper has paid, and the operator starts the refund.
+      describe("whose money hasn't gone back", () => {
+        /** What the operator has been told of the order's money, once the job has run this much later. */
+        const toldAfter = async (orderId: string, ms: number) => {
+          later += ms
+          await runFollowUpJob(container)
+          const reports = await sentry.reported(orderId, "order_id")
+          return reports
+            .filter(({ label }) => label === "returned_not_refunded")
+            .map(({ value }) => value)
+        }
+        const still = (amount: string) =>
+          `A parcel of this order is back in the warehouse, and ${amount} is still to go back to the shopper`
+
+        it("is told once a day until it has gone, in an issue of its own each time", async () => {
+          const { id } = await cameBack("online")
+          await received((await pressReceive(id)).id, 1)
+          const once = [still("₹1,598")]
+          expect(await toldAfter(id, MINUTE)).toEqual(once)
+          expect(await toldAfter(id, 5 * MINUTE)).toEqual(once)
+          expect(await toldAfter(id, 23 * 60 * MINUTE)).toEqual(once)
+          expect(await toldAfter(id, 60 * MINUTE)).toEqual([...once, ...once])
+          const issues = await sentry.issuesOf(id, "order_id")
+          expect(new Set(issues).size).toBe(2)
+
+          expect((await operator.refund(id, 1598)).status).toBe(200)
+          expect(await toldAfter(id, DAY)).toHaveLength(2)
+        })
+
+        it("is told for the delivery alone too, long after the job has stopped looking at the order's emails and refunds", async () => {
+          const { id } = await cameBack("online")
+          expect((await operator.refund(id, 1499)).status).toBe(200)
+          expect(await toldAfter(id, 31 * DAY)).toEqual([still("₹99")])
+          expect((await operator.refund(id, 99)).status).toBe(200)
+          expect(await toldAfter(id, DAY)).toHaveLength(1)
         })
       })
     })
