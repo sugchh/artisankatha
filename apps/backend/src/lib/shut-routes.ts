@@ -67,8 +67,9 @@ export const shutRoutes: MiddlewareRoute[] = [
     "Nothing was saved. The store makes no draft orders, since one could become an order that nobody " +
       "has paid for. Have the shopper order in the shop, online or in cash."
   ),
+  // Nor is one from before made an order, or changed. It can be deleted.
   shut(
-    "/admin/draft-orders/:id/convert-to-order",
+    "/admin/draft-orders/*",
     "Nothing was saved. The store makes no order of a draft, since nobody has paid for it. Delete the " +
       "draft, and have the shopper order in the shop, online or in cash."
   ),
