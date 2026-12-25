@@ -11,6 +11,7 @@ import type { ShipmentRow } from "../modules/logistics/service"
 import { currentShipment, fulfilmentFacts, isBookedFrom } from "../modules/logistics/shipping"
 import { ShiprocketError, shiprocketClient } from "../modules/shiprocket/client"
 import { causeOf } from "./errors"
+import { closeEmptyReceive } from "./open-changes"
 import {
   PIECES_FIELDS,
   isHalfSent,
@@ -88,6 +89,7 @@ export async function cancelParcel(
   const order = data[0] as unknown as
     Readonly<{ fulfillments?: ({ id: string; shipped_at?: unknown } | null)[] | null }> | undefined
   const parcel = order?.fulfillments?.find((one) => one?.id === fulfillmentId)
+  await closeEmptyReceive(container, orderId)
   // Medusa's route refuses one that has left, or that is no parcel of this order.
   if (parcel && !parcel.shipped_at) await settlePieces(container, orderId, fulfillmentId)
   try {
@@ -109,6 +111,7 @@ export async function goOnWithParcel(
   container: MedusaContainer,
   orderId: string
 ): Promise<MedusaContainer> {
+  await closeEmptyReceive(container, orderId)
   const current = await currentOf(container, orderId)
   if (current?.outcome?.stage === "rto") return container
   await settlePieces(container, orderId)
