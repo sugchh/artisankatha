@@ -56,7 +56,7 @@ import {
   readPincode,
   type PinLookupFailure,
 } from "@/lib/data/pincode"
-import { clearCartId, readSessionToken } from "@/lib/medusa/cookies"
+import { clearCartId, readSessionToken, writePayingAttempt } from "@/lib/medusa/cookies"
 import { isMedusaId, isRateLimited, isUnauthorized, refusalCode } from "@/lib/medusa/request"
 import { medusa } from "@/lib/medusa/sdk"
 import { onlineClosedWords } from "@/lib/pay-limits"
@@ -550,6 +550,8 @@ async function pressed(formData: FormData): Promise<PaymentState> {
     reportFailure("checkout_start_unexpected", new Error(attempt.status))
     return refuse(REFUSALS.payment)
   }
+  // Sign in names the payment, should the shopper be signed out before it is an order (ADR 0204).
+  await writePayingAttempt(attempt.attempt_id)
   const prefill = { name: customer.name, email: customer.email, contact: parsed.data.phone }
   return {
     ok: true,

@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { useGuardedActionState } from "@/lib/action-state"
 import { isSignedIn } from "@/lib/data/account"
-import { readResetToken, readTypedEmail } from "@/lib/medusa/cookies"
+import { readPayingAttempt, readResetToken, readTypedEmail } from "@/lib/medusa/cookies"
 
 import { ForgotPasswordForm } from "./forgot-password-page"
 import { ResetPasswordForm } from "./reset-password-page"
@@ -71,6 +71,7 @@ vi.mock("@/lib/env", () => ({
 vi.mock("@/lib/medusa/cookies", () => ({
   readTypedEmail: vi.fn(),
   readResetToken: vi.fn(),
+  readPayingAttempt: vi.fn(),
 }))
 vi.mock("@/lib/data/account", () => ({ isSignedIn: vi.fn() }))
 vi.mock("@/lib/actions/password", () => ({
@@ -106,6 +107,7 @@ beforeEach(() => {
   userAgent.value = "Mozilla/5.0 Chrome/124"
   vi.mocked(readTypedEmail).mockResolvedValue(undefined)
   vi.mocked(readResetToken).mockResolvedValue(undefined)
+  vi.mocked(readPayingAttempt).mockResolvedValue(undefined)
   vi.mocked(isSignedIn).mockResolvedValue(false)
   // Sign in's form before any answer; the static renderer writes a path for its dispatcher.
   vi.mocked(useGuardedActionState).mockReturnValue([null, "/sign-in" as never, false])
@@ -238,6 +240,37 @@ describe("SignInChoice, the store's own", () => {
     expect(await render(SignInChoice, { session: "ended", error: "rate_limited" })).not.toContain(
       "Sign in again to carry on."
     )
+  })
+
+  // The store's own (ADR 0204).
+  it("says that the payment is being checked where signing in leads back to it, in place of the session's end, and never beside a refusal", async () => {
+    const next = "/order/confirmed/pending?attempt=pa_1"
+    const checking = "We&#x27;re checking your payment."
+    vi.mocked(readPayingAttempt).mockResolvedValue("pa_1")
+
+    for (const query of [{ next }, { next, session: "ended" }] as Record<string, string>[]) {
+      const markup = await render(SignInChoice, query)
+      expect(markup).toContain(checking)
+      expect(markup).toContain("Sign in to see your order, and don&#x27;t pay again.")
+      expect(markup).not.toContain('role="alert"')
+      expect(markup).not.toContain("You&#x27;ve been signed out.")
+    }
+    for (const error of ["rate_limited", "invalid_credentials"]) {
+      expect(await render(SignInChoice, { next, error })).not.toContain(checking)
+    }
+    // Any other way to Sign in: the store's own pages, and another payment's.
+    for (const elsewhere of [
+      {},
+      { next: "/checkout" },
+      { next: "/order/confirmed/pending" },
+      { next: "/order/confirmed/pending?attempt=pa_2" },
+    ] as Record<string, string>[]) {
+      expect(await render(SignInChoice, elsewhere)).not.toContain(checking)
+    }
+    vi.mocked(readPayingAttempt).mockResolvedValue(undefined)
+    const unmarked = await render(SignInChoice, { next, session: "ended" })
+    expect(unmarked).not.toContain(checking)
+    expect(unmarked).toContain("You&#x27;ve been signed out.")
   })
 
   it("sends a shopper Medusa names on to the page asked for, or to the account, before any form", async () => {

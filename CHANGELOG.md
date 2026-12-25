@@ -129,6 +129,7 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 - Create shipment goes on with an order whose phone number you corrected after a first press had stopped. It replaces the invoice and the courier's order once, and the next press books the parcel. The new invoice names whom the parcel goes to, with the corrected number, beside the buyer. Until now each press cancelled the last invoice and started again, so the parcel never left.
 - An online payment that the store can't make an order of goes back within an hour once three days have passed since its 10 minutes, and its pieces are on sale again. What Razorpay itself says of a payment decides whether it makes an order.
 - A shopper who presses Pay or Place order while their payment for another bag is open, as on another phone, reads "You have another payment open. Finish it, or try again after 8:05 pm.", with the time at which that payment's 10 minutes are over. Until now one press was called a lot of tries.
+- A shopper who was signed out while paying online, as by Sign out in another tab, reads on Sign in: "We're checking your payment. Sign in to see your order, and don't pay again." Signing in opens the payment's page, and then the order. Until now Sign in said nothing of the payment.
 
 ### Removed
 

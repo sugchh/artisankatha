@@ -1,7 +1,7 @@
 import { expect, type Page } from "@playwright/test"
 
 import { expectPageHeading } from "../browse/checks"
-import { freshMobile, signInCiShopper } from "../ci-shopper"
+import { freshMobile, signInCiShopper, type Credentials } from "../ci-shopper"
 import { openedCheckouts } from "./fakes"
 
 // The steps the checkout's journeys share (hold.spec.ts, confirming.spec.ts): a shopper of its
@@ -11,10 +11,10 @@ import { openedCheckouts } from "./fakes"
 /**
  * Signs a new shopper in, adds the piece to the bag and opens the checkout, waiting for its load
  * event: until its stylesheet holds, a breakpoint's twin in the header reads as visible. Answers
- * the shopper's email.
+ * the shopper's email and password.
  */
-export async function checkoutFrom(page: Page, piecePath: string): Promise<string> {
-  const { email } = await signInCiShopper(page.context())
+export async function shopperAtCheckout(page: Page, piecePath: string): Promise<Credentials> {
+  const credentials = await signInCiShopper(page.context())
   const main = page.getByRole("main")
   await page.goto(piecePath)
   await main.getByRole("button", { name: "Add to bag", exact: true }).click()
@@ -22,7 +22,12 @@ export async function checkoutFrom(page: Page, piecePath: string): Promise<strin
   await page.goto("/checkout")
   await expectPageHeading(page, "Check out")
   await page.waitForLoadState("load")
-  return email
+  return credentials
+}
+
+/** The same checkout, for a journey that signs in no second time. Answers the shopper's email. */
+export async function checkoutFrom(page: Page, piecePath: string): Promise<string> {
+  return (await shopperAtCheckout(page, piecePath)).email
 }
 
 /** Fills the mobile number and a new address at a PIN code the fake Shiprocket serves. */

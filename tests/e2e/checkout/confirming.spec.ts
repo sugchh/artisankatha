@@ -28,7 +28,14 @@ import {
   payHeldCheckout,
   signedFieldsOf,
 } from "./fakes"
-import { checkoutFrom, fillAddress, holdBar, openedOrders, payButton } from "./journey"
+import {
+  checkoutFrom,
+  fillAddress,
+  holdBar,
+  openedOrders,
+  payButton,
+  shopperAtCheckout,
+} from "./journey"
 
 // What happens after the shopper pays (ADR 0138), from the old store's checkout.spec.ts: a payment
 // for a bag that changed in another tab is refunded with the apology email and never becomes an
@@ -57,6 +64,7 @@ const UNHEARD_PIECE = "/products/black-cream-woven-tray"
 const REOPENED_PIECE = "/products/orange-sunburst-woven-tray"
 const RETURNED_PIECE = "/products/blue-accent-oval-woven-tray"
 const SLOW_PIECE = "/products/openwork-woven-hat"
+const SIGNED_OUT_PIECE = "/products/painted-fish-conch-utensil-pair"
 // The connection notice's title.
 const UNANSWERED = "We didn't hear back from the stall"
 
@@ -480,6 +488,84 @@ test.describe("a checkout whose payment window closed at the bank", () => {
     expect(await openedOrders(page)).toEqual([])
     await expectPaidOnce(orderId)
   })
+})
+
+// The store's own (ADR 0204): the payment came, and the browser that made it has no session any more.
+test("a shopper who signed out in another tab while paying reads at Sign in that the payment is being checked, there alone, and signing in opens the order", async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  const context = page.context()
+  await installCheckoutFakes(context, "hold")
+  const { email, password } = await shopperAtCheckout(page, SIGNED_OUT_PIECE)
+  await fillAddress(page)
+  await payButton(page).click()
+  await expect.poll(async () => (await openedOrders(page)).length).toBe(1)
+  const [orderId = ""] = await openedOrders(page)
+  const accepted = Date.now()
+
+  // While Razorpay is open, the shopper signs out in another tab.
+  const other = await context.newPage()
+  await other.goto("/account/details")
+  await other
+    .getByRole("main")
+    .getByRole("region", { name: "Sign out" })
+    .getByRole("button", { name: "Sign out" })
+    .click()
+  await expect(other).toHaveURL("/")
+  await other.close()
+
+  await payHeldCheckout(page)
+  await expect(page).toHaveURL(/\/login\?next=%2Forder%2Fconfirmed%2Fpending%3Fattempt%3Dpa_/)
+  await expectPageHeading(page, "Sign in")
+  const signInAddress = page.url()
+  const attemptId = signInAddress.split("%3D")[1]!
+  const main = page.getByRole("main")
+  const title = main.getByText("We're checking your payment.", { exact: true })
+  await expect(title).toBeVisible()
+  await expect(
+    main.getByText("Sign in to see your order, and don't pay again.", { exact: true })
+  ).toBeVisible()
+  await expectAccessible(page)
+  await expectNoOverflow(page)
+
+  // What says so is the attempt's id alone, for an hour, and no script reads it.
+  const mark = (await context.cookies()).find((cookie) => cookie.name === "ak_paying")
+  expect(mark).toMatchObject({ value: attemptId, httpOnly: true, sameSite: "Lax", path: "/" })
+  expect(Math.abs(mark!.expires - accepted / 1_000 - 3_600)).toBeLessThan(120)
+  expect(await page.evaluate(() => document.cookie)).not.toContain("ak_paying")
+
+  // The same address in another browser is Sign in as ever.
+  const elsewhere = await browser.newContext({ baseURL })
+  try {
+    const theirs = await elsewhere.newPage()
+    await theirs.goto(signInAddress)
+    await expectPageHeading(theirs, "Sign in")
+    await expect(theirs.getByRole("main").getByLabel("Email")).toBeVisible()
+    await expect(theirs.getByText("We're checking your payment.")).toHaveCount(0)
+  } finally {
+    await elsewhere.close()
+  }
+
+  // A wrong password has its own words, and nothing stands over them.
+  const typedPassword = main.getByLabel("Password", { exact: true })
+  await main.getByLabel("Email").fill(email)
+  await typedPassword.fill("not the password")
+  await main.getByRole("button", { name: "Sign in" }).click()
+  await expect(page).toHaveURL(/\/login\?error=invalid_credentials&next=/)
+  await expect(typedPassword).toHaveAccessibleDescription(
+    "That email and password don't match. Try again, or set a new password."
+  )
+  await expect(title).toHaveCount(0)
+
+  await typedPassword.fill(password)
+  await main.getByRole("button", { name: "Sign in" }).click()
+  expect(await expectConfirmingState(page)).toBe(attemptId)
+  expect((await context.cookies()).map((cookie) => cookie.name)).not.toContain("ak_paying")
+  await confirmOnBackend(context, attemptId, signedFieldsOf(orderId))
+  const number = await expectConfirmation(page, email)
+  await expectOneEmail(email, number)
 })
 
 test("once Checkout returns paid Pay says Confirming payment with the hold bar kept, and a confirm that gets no answer waits for the connection, then goes to the payment-confirming state, which opens the order", async ({
