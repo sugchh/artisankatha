@@ -47,7 +47,18 @@ This amends [ADR 0131](0131-forgot-and-reset-are-the-stores-own-routes-and-a-sav
 ## Consequences
 
 - A shopper signed in to another account than the link's reads "you're signed in" and goes to that account, which is true and may not be what they came for. The page doesn't compare the two. It should be rare: Save signs this browser in to the link's own account.
+- Save goes by the cookie, as before, so with two tabs it acts on the link opened last, whichever form it is pressed in. New here: a link that can't work, opened in one tab, takes the cookie with it, and Save in the other tab then says expired though its own link still works.
+- A page drawn in the moment between Save's spending the link and its writing the password reads that the link has expired. The next look says that it was used.
+- Save pressed twice quickly ends on the used page, signed in, and not in the account: the second press is refused after the first one saved.
 - The row for `/reset-password` in the speed budget loads with a real link that Forgot emailed to its shopper. The unsigned token it had is refused now, and the row would have weighed the expired page.
+
+## Measured
+
+On the owner's Mac on 26 December 2026, with the backend's own tests running beside it, so a quiet one is faster:
+
+- The backend answers the question in 9 ms, the median of 100, and 18 ms at the 95th. The page's answer is complete 11 ms later with a live link than with none, 26.5 ms against 15.2.
+- With a backend that never answers, the form comes after 1.52 s, and the expired page for a signed-in shopper after 1.51 s.
+- The row in the speed budget, with its real link, holds 151 KB of script of its 180, and 264 KB in all of its 500. Its largest paint with Chrome slowed is 2.05 s, the median of three, over the 2.0 s that warns and under the 2.5 s that fails, as most rows since ADR 0159. The page has no script of its own for this.
 
 ## The old tests
 
