@@ -646,9 +646,9 @@ describe("whatHappensNext", () => {
 describe("an order whose parcel comes back", () => {
   const today = "2026-10-12"
   const online = returningOrderView()
-  const { refund_owed_paise: _, ...unpaid } = online
+  const nothingOwed = returningOrderView({ refund_owed_paise: undefined })
   const cash: OrderViewDTO = {
-    ...unpaid,
+    ...nothingOwed,
     payment_method: "cod",
     cod_confirmed_at: "2026-10-04T06:30:00.000Z",
   }
@@ -684,7 +684,7 @@ describe("an order whose parcel comes back", () => {
     expect(body(back({ ...online, ...part, refund_owed_paise: 9_900 as never }))).toBe(
       "The courier couldn't deliver your parcel. We'll refund ₹99 to the account you paid from."
     )
-    expect(body(back({ ...unpaid, refunds: [started] }))).toBe(
+    expect(body(back({ ...nothingOwed, refunds: [started] }))).toBe(
       "The courier couldn't deliver your parcel. We've started a refund of ₹4,912.63 back to the account you paid from. It should reach you within 5 to 7 working days."
     )
     expect(totalWords(online)).toEqual({
