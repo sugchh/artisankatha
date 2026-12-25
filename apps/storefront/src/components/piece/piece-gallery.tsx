@@ -3,24 +3,27 @@ import { PhotoAlone } from "@/components/piece/photo-alone"
 import { Photograph } from "@/components/piece/photograph"
 import type { GalleryPhoto } from "@/lib/product"
 
-// How wide a slide is drawn: 6 of the 12 columns from 1,024 px less the thumbnails' column and its
-// gap (86 px), so 558 px once the page's container is full at 1,440 px. From 640 to 1,023 px it is
-// at most 40rem, and below 640 px it takes the page's whole column inside its margins.
+// How wide a slide can be: 6 of the 12 columns from 1,024 px less the thumbnails' column and its
+// gap (86 px), so 558 px once the page's container is full at 1,440 px. Below 640 px it takes the
+// page's whole column inside its margins. Between them the screen's height often holds it narrower
+// (GALLERY), which this leaves out: a photograph wider than 4:5 is drawn wider than its box, so the
+// browser picks its file by the wider number (ADR 0183).
 const SIZES =
   "(min-width: 90rem) 558px, (min-width: 64rem) calc(50vw - 138px), (min-width: 40rem) 40rem, calc(100vw - 2.5rem)"
 // A photograph alone has no thumbnails beside it, and takes the gallery's columns whole.
 const SIZES_ALONE =
   "(min-width: 90rem) 644px, (min-width: 64rem) calc(50vw - 52px), (min-width: 40rem) 40rem, calc(100vw - 2.5rem)"
 
-// The gallery's block: from 640 to 1,023 px no wider than 60 percent of the screen's height, or
-// 40rem, so the buy column under it starts nearer a tablet's first screen. The small viewport's
-// unit holds still while a phone's address bar comes and goes (ADR 0070).
-const GALLERY = "sm:max-lg:max-w-[min(60svh,40rem)]"
-// A slide's box: a square at every width, the photograph cropped to fill it (ADR 0070).
-const SLIDE = "aspect-square"
+// The gallery's block: from 640 to 1,023 px as wide as a 4:5 photograph 60 percent of the screen
+// tall, or 40rem, so the buy column under it starts nearer a tablet's first screen. From 1,024 px it
+// fills its half of the page, beside the buy column. The small viewport's unit holds still while a
+// phone's address bar comes and goes (ADR 0070).
+const GALLERY = "sm:max-lg:max-w-[calc(min(60svh,40rem)*4/5)]"
+// A slide's box: 4:5 at every width, as a card's, the photograph cropped to fill it (ADR 0183).
+const SLIDE = "aspect-piece"
 
 /**
- * A piece's photographs, in the operator's order, each cropped to a square, the first fetched
+ * A piece's photographs, in the operator's order, each cropped to 4:5, the first fetched
  * before anything else on the page, each described by its own alt text and captioned under the
  * row (ADR 0114). One photograph stands alone. More sit in a row that scrolls sideways and stops on
  * each, moved by a swipe or the arrow keys with no script, and by the gallery's dots and

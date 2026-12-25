@@ -44,8 +44,8 @@ for (const [width, count] of WIDTHS) {
       .evaluateAll((items) => items.map((item) => item.textContent))
     expect(await tiles(page).allTextContents()).toEqual([...written.slice(0, count), "All types"])
 
-    // Each square stands in a wider item, and still starts and ends on the column's two lines.
-    const squares = await tiles(page).evaluateAll((items) =>
+    // Each photograph stands in a wider item, and still starts and ends on the column's two lines.
+    const photos = await tiles(page).evaluateAll((items) =>
       items.map((item) => {
         const { left, right, width, height } = item
           .querySelector("a > span, button > span")!
@@ -54,10 +54,11 @@ for (const [width, count] of WIDTHS) {
       })
     )
     const left = (await main(page).getByRole("heading", { level: 1 }).boundingBox())!.x
-    expect(Math.abs(squares[0]!.left - left)).toBeLessThan(1)
-    expect(Math.abs(squares.at(-1)!.right - (width - left))).toBeLessThan(1)
-    const size = width < 768 ? 56 : 64
-    for (const square of squares) expect([square.width, square.height]).toEqual([size, size])
+    expect(Math.abs(photos[0]!.left - left)).toBeLessThan(1)
+    expect(Math.abs(photos.at(-1)!.right - (width - left))).toBeLessThan(1)
+    // Each is 4:5, as a card's photograph is (ADR 0183).
+    const size = width < 768 ? [56, 70] : [64, 80]
+    for (const photo of photos) expect([photo.width, photo.height]).toEqual(size)
 
     // The row never scrolls, and it never pushes the page.
     const row = rail(page).getByRole("list")
