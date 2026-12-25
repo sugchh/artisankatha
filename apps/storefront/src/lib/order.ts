@@ -20,10 +20,12 @@ import {
   returnLastDay,
   summaryRows,
   whatsAppHref,
+  wontArrive,
   type IsoDate,
   type OrderStage,
   type OrderStep,
   type OrderStepState,
+  type StageOfNoArrival,
   type OrderViewDTO,
   type OrderViewItemDTO,
   type OrderViewStepDTO,
@@ -141,9 +143,9 @@ export function timelineSteps(order: OrderViewDTO): TimelineStepView[] {
   })
 }
 
-/** The timeline's steps, and none once the order is cancelled, since they will not happen. */
+/** The timeline's steps, and none once the order won't arrive, since the rest will not happen. */
 export function everySteps(order: OrderViewDTO): TimelineStepView[] | null {
-  return order.stage === "cancelled" ? null : timelineSteps(order)
+  return wontArrive(order.stage) ? null : timelineSteps(order)
 }
 
 /** Every line's pieces, counted. */
@@ -182,9 +184,16 @@ export function orderLineWords(item: OrderViewItemDTO): string {
   return lineWords({ ...item, included: kept })
 }
 
-/** The line under the order's number: what was ordered, how it was paid, and when it arrives. */
+/** Why a parcel comes back, in the owner's words (ADR 0206). */
+const NOT_DELIVERED = "The courier couldn't deliver your parcel."
+
+/**
+ * The line under the order's number: what was ordered, how it was paid, and when it arrives; or that
+ * it won't.
+ */
 export function orderLead(order: OrderViewDTO): string {
   if (order.stage === "cancelled") return "This order is cancelled."
+  if (wontArrive(order.stage)) return `${stageView(order).words}. ${NOT_DELIVERED}`
   const days = deliveryWindow(order)
   const arrives = days ? `, reaching you ${days}` : ""
   return `${piecesAndTotal(order)}, ${PAID_WORDS[order.payment_method]}${arrives}.`
@@ -196,10 +205,10 @@ export type CodCallout = Readonly<{ confirmed: boolean; title: string; body: str
 /**
  * Before the phone confirmation: one quick call first, on the number the shopper gave, and the
  * parcel leaves once they have said yes. After it: thanks, with the day it was recorded, and the
- * cash to keep ready. Nothing for an order paid online, or once the order is cancelled.
+ * cash to keep ready. Nothing for an order paid online, or once the order won't arrive.
  */
 export function codCallout(order: OrderViewDTO): CodCallout | null {
-  if (order.payment_method !== "cod" || order.stage === "cancelled") return null
+  if (order.payment_method !== "cod" || wontArrive(order.stage)) return null
   if (order.cod_confirmed_at) {
     return {
       confirmed: true,
@@ -226,7 +235,7 @@ type OrderSumsView = Readonly<{
  * The order's sums: Subtotal, a promotion's Discount and Delivery; the total, what the buyer was
  * charged, named by totalWords; then each refund on its own line under it, the oldest first,
  * "Refund started 31 October" with "−₹100", so a refund never lowers the total nor reads as a
- * discount; and what a cancelled order owes.
+ * discount; and what an order that won't arrive owes.
  */
 export function orderSums(order: OrderViewDTO): OrderSumsView {
   const { label, owed } = totalWords(order)
@@ -244,7 +253,7 @@ export function orderSums(order: OrderViewDTO): OrderSumsView {
 /** How long a refund to the account the buyer paid from takes to arrive. */
 const REFUND_WORKING_DAYS = "5 to 7 working days"
 
-/** The total, named, and what is owed under the sums: nothing until the order is cancelled. */
+/** The total, named, and what is owed under the sums: nothing while the order can arrive. */
 type TotalWords = Readonly<{ label: string; owed: string | null }>
 
 /**
@@ -253,10 +262,17 @@ type TotalWords = Readonly<{ label: string; owed: string | null }>
  * cancelled, the total is named so, with nothing to pay for cash on delivery, and for an online
  * payment the refund of all of it, which Medusa's Cancel order starts through Razorpay. While part
  * of it hasn't started, as when Razorpay refused it, that is said instead (ADR 0191). So is what
- * was marked as paid, and goes back by UPI.
+ * was marked as paid, and goes back by UPI. A parcel that comes back ends the order the same way, but
+ * its refund is the operator's to start (ADR 0206).
  */
 export function totalWords(order: OrderViewDTO): TotalWords {
   const cod = order.payment_method === "cod"
+  if (order.stage === "returning" || order.stage === "returned") {
+    return {
+      label: "Total, cancelled",
+      owed: cod ? "You have nothing to pay." : returnedRefundWords(order),
+    }
+  }
   const by_upi = order.refund_by_upi_paise
   if (order.stage === "cancelled" && (order.refund_owed_paise || by_upi !== undefined)) {
     const started = paise(
@@ -285,6 +301,19 @@ export function totalWords(order: OrderViewDTO): TotalWords {
 }
 
 /**
+ * Where the refund of an order paid online stands once its parcel comes back: what is still to go back
+ * of the payment, then that all of it has started. Nothing when nothing was paid.
+ */
+function returnedRefundWords({ refund_owed_paise, refunds }: OrderViewDTO): string | null {
+  if (refund_owed_paise) {
+    return `We'll refund ${formatINR(refund_owed_paise)} to the account you paid from.`
+  }
+  const started = refunds.reduce((sum, one) => sum + (one.by_upi ? 0 : one.amount_paise), 0)
+  if (started === 0) return null
+  return `We've started a refund of ${formatINR(paise(started))} back to the account you paid from. It should reach you within ${REFUND_WORKING_DAYS}.`
+}
+
+/**
  * Where the order stands (CONTEXT.md, "Order stage"): its word, and the name of its icon, which the
  * page draws.
  */
@@ -298,6 +327,8 @@ const STAGES: Record<OrderStage, StageView> = {
   packed: { words: "Packed", icon: "check" },
   shipped: { words: "On its way", icon: "truck" },
   delivered: { words: "Delivered", icon: "circle-check" },
+  returning: { words: "Coming back to us", icon: "truck" },
+  returned: { words: "Came back to us", icon: "ban" },
   cancelled: { words: "Cancelled", icon: "ban" },
 }
 
@@ -345,8 +376,8 @@ export function orderRowWords(order: OrderViewDTO): OrderRowWords {
 }
 
 /**
- * Where an order stands, in one sentence of its card; a cancelled order's word, or one without its
- * day or days, alone.
+ * Where an order stands, in one sentence of its card; the word of one that won't arrive, or of one
+ * without its day or days, alone.
  */
 function standingWords(order: OrderViewDTO): string {
   const { words } = stageView(order)
@@ -355,7 +386,7 @@ function standingWords(order: OrderViewDTO): string {
     return `${words} on ${formatDayWithWeekday(delivered)}.`
   }
   const days = deliveryWindow(order)
-  if (order.stage === "cancelled" || order.stage === "delivered" || !days) return `${words}.`
+  if (wontArrive(order.stage) || order.stage === "delivered" || !days) return `${words}.`
   return `${words}, reaching you ${days}.`
 }
 
@@ -480,7 +511,7 @@ const CANCEL_RULE = `You can cancel ${BUSINESS.cancellation_rule}`
  * How to ask for a cancellation, by the stage: the business record's rule until the order is
  * packed.
  */
-const CANCEL_WORDS: Record<Exclude<OrderStage, "cancelled">, string> = {
+const CANCEL_WORDS: Record<Exclude<OrderStage, StageOfNoArrival>, string> = {
   placed: `${CANCEL_RULE}.`,
   packed: "It's packed, so you can't cancel it now.",
   shipped: "It's packed and on its way, so you can't cancel it now.",
@@ -549,7 +580,8 @@ type HelpWords = Readonly<{ rules: readonly string[]; write: string }>
 export function helpWords(order: OrderViewDTO, today: IsoDate, toReview = 0): HelpWords {
   const { support, returns } = BUSINESS
   const number = orderNumber(order.display_id)
-  if (order.stage === "cancelled") {
+  const { stage } = order
+  if (wontArrive(stage)) {
     return {
       rules: [],
       write: `Message us with order number ${number} if anything is unclear. We're here ${support.hours}.`,
@@ -565,7 +597,7 @@ export function helpWords(order: OrderViewDTO, today: IsoDate, toReview = 0): He
     : null
   const kept = notReturnableWords(order.items)
   return {
-    rules: [CANCEL_WORDS[order.stage], [after, kept].filter((part) => part !== null).join(" ")],
+    rules: [CANCEL_WORDS[stage], [after, kept].filter((part) => part !== null).join(" ")],
     write,
   }
 }
@@ -592,7 +624,8 @@ export type NextStepView = Readonly<{
 /**
  * The card at the head of an order's page (DESIGN.md "An order's page"): where the order stands
  * and the one thing its buyer can do now, the first that fits. A cancelled order says what is owed
- * and to write if the buyer didn't ask for it. A delivered one says its day, and while `toReview`
+ * and to write if the buyer didn't ask for it. One whose parcel comes back says why, and what
+ * becomes of its money, before anything that a scan had said of a delivery. A delivered one says its day, and while `toReview`
  * pieces wait for a review (slice 73) asks how they turned out, with "Review your pieces";
  * otherwise the return rule, which the help section then leaves out. Until then: the phone
  * confirmation while a cash order waits for it; once the courier's tracking
@@ -618,6 +651,7 @@ export function nextStep(order: OrderViewDTO, today: IsoDate, toReview = 0): Nex
       `If you didn't ask for this, message us with order number ${orderNumber(order.display_id)}.`,
     ])
   }
+  if (wontArrive(order.stage)) return step(words, [NOT_DELIVERED, totalWords(order).owed])
   const delivered = dayDone(order, "delivered")
   if (delivered) {
     const title = `Delivered ${formatDay(delivered)}`

@@ -6,6 +6,7 @@ import {
   deliveredOrderView,
   orderView,
   packedOrderView,
+  returningOrderView,
   shippedOrderView,
 } from "./order.fixtures"
 import {
@@ -15,10 +16,12 @@ import {
   invoiceWords,
   isOrderLinkToken,
   lineWords,
+  nextStep,
   orderCookie,
   orderLead,
   orderLineWords,
   orderPlacedLine,
+  orderRowWords,
   orderSums,
   orderWhatsAppHref,
   stageView,
@@ -636,5 +639,71 @@ describe("whatHappensNext", () => {
     ]) {
       expect(whatHappensNext(order)).toBeNull()
     }
+  })
+})
+
+// The store's own (ADR 0206), in the owner's words: the courier couldn't deliver the parcel.
+describe("an order whose parcel comes back", () => {
+  const today = "2026-10-12"
+  const online = returningOrderView()
+  const { refund_owed_paise: _, ...unpaid } = online
+  const cash: OrderViewDTO = {
+    ...unpaid,
+    payment_method: "cod",
+    cod_confirmed_at: "2026-10-04T06:30:00.000Z",
+  }
+  const started = { amount_paise: 491_263 as never, started_on: "2026-10-31" }
+  const back = (order: OrderViewDTO): OrderViewDTO => ({ ...order, stage: "returned" })
+
+  it("says that it is coming back and then that it came back, on its page and on Your orders", () => {
+    expect(nextStep(cash, today)).toMatchObject({ title: "Coming back to us", icon: "truck" })
+    expect(nextStep(back(cash), today)).toMatchObject({ title: "Came back to us", icon: "ban" })
+    expect(orderRowWords(online).standing).toBe("Coming back to us.")
+    expect(orderRowWords(back(online)).standing).toBe("Came back to us.")
+  })
+
+  it("asks nothing of a cash order", () => {
+    for (const order of [cash, back(cash)]) {
+      expect(nextStep(order, today).body).toBe(
+        "The courier couldn't deliver your parcel. You have nothing to pay."
+      )
+      expect(totalWords(order)).toEqual({
+        ...{ label: "Total, cancelled", owed: "You have nothing to pay." },
+      })
+      expect(codCallout(order)).toBeNull()
+    }
+  })
+
+  it("says where the refund of an order paid online stands: what is still to come, and then that it has started", () => {
+    const body = (order: OrderViewDTO) => nextStep(order, today).body
+    expect(body(online)).toBe(
+      "The courier couldn't deliver your parcel. We'll refund ₹4,912.63 to the account you paid from."
+    )
+    // A part that went back before, or all but the delivery: what is left is still to come.
+    const part = { refunds: [{ ...started, amount_paise: 481_363 as never }] }
+    expect(body(back({ ...online, ...part, refund_owed_paise: 9_900 as never }))).toBe(
+      "The courier couldn't deliver your parcel. We'll refund ₹99 to the account you paid from."
+    )
+    expect(body(back({ ...unpaid, refunds: [started] }))).toBe(
+      "The courier couldn't deliver your parcel. We've started a refund of ₹4,912.63 back to the account you paid from. It should reach you within 5 to 7 working days."
+    )
+    expect(totalWords(online)).toEqual({
+      label: "Total, cancelled",
+      owed: "We'll refund ₹4,912.63 to the account you paid from.",
+    })
+  })
+
+  it("promises no day, shows no step and offers no way to follow it, though a scan had said delivered", () => {
+    const delivered = { steps: deliveredOrderView().steps, parcel: shippedOrderView().parcel }
+    for (const order of [cash, online, back(cash), back({ ...online, ...delivered })]) {
+      expect(everySteps(order)).toBeNull()
+      expect(nextStep(order, today).action).toBeNull()
+      expect(helpWords(order, today)).toEqual({
+        rules: [],
+        write: `Message us with order number AK-1042 if anything is unclear. We're here ${BUSINESS.support.hours}.`,
+      })
+    }
+    expect(orderLead(online)).toBe("Coming back to us. The courier couldn't deliver your parcel.")
+    expect(orderLead(back(cash))).toBe("Came back to us. The courier couldn't deliver your parcel.")
   })
 })

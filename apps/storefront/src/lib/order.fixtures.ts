@@ -146,6 +146,15 @@ export const deliveredOrderView = (over: Partial<OrderViewDTO> = {}): OrderViewD
     ...over,
   })
 
+/** The order once the courier couldn't deliver it: on its way back, all of ₹4,912.63 still to refund. */
+export const returningOrderView = (over: Partial<OrderViewDTO> = {}): OrderViewDTO =>
+  shippedOrderView({
+    stage: "returning",
+    parcel: null,
+    refund_owed_paise: 491_263 as never,
+    ...over,
+  })
+
 /**
  * The order by cash on delivery: the phone confirmation current until the
  * operator records it, then done on its day with packing current. The
