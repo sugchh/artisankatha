@@ -247,7 +247,7 @@ export function standingOf(
     answersOf(row)
       .filter(({ status }) => status !== "failed")
       .reduce((left, one) => left - partOf(row, one), Number(amountOf(row)))
-  // One that Razorpay's list leaves out is taken for gone: only its own word that one failed has it
+  // One that Razorpay's list leaves out is taken for gone: only its own word that one failed lets it be
   // sent again. Less than its least refund can't be.
   const bounced = went
     .filter((row) => answersOf(row).length > 0 && short(row) >= LEAST_REFUND_PAISE)
@@ -346,6 +346,41 @@ export function shortOf(row: RefundRow, recorded: readonly RecordedRefund[]): Pa
     .filter(({ receipt, status }) => receipt === receiptOf(row) && status !== "failed")
     .reduce((sum, { amount }) => sum + amount, 0)
   return paise(Math.max(amountOf(row) - given, 0))
+}
+
+/**
+ * Whether Razorpay failed a refund that a row says went, and no other has taken its place. One without an
+ * entry is from another account. The dashboard can have given a part of one that failed (recordsAfter).
+ */
+const isBounced = (row: RefundRow, recorded: readonly RecordedRefund[]): boolean =>
+  recorded.some(({ receipt }) => receipt === receiptOf(row)) &&
+  shortOf(row, recorded) >= LEAST_REFUND_PAISE
+
+/** A refund that Razorpay took and then failed. It goes again at the operator's press alone (ADR 0199). */
+export type FailedRefund = Readonly<{
+  row: RefundRow
+  /** What of it is still to go. */
+  left: Paise
+  /** A larger amount that went back from the dashboard since, which may have been for it too. */
+  beside?: Paise
+}>
+
+/**
+ * The refunds of a payment that wait for the operator's press, by what its data records of them. All of a
+ * cancelled order's money goes back, so nothing from the dashboard can have been in place of one of those.
+ */
+export function failedRefunds(
+  order: Pick<RefundOrder, "status">,
+  rows: readonly RefundRow[],
+  recorded: readonly RecordedRefund[]
+): FailedRefund[] {
+  return rows
+    .filter((row) => succeeded(row) && isBounced(row, recorded))
+    .map((row) => {
+      const byHand = isCancelled(order) ? undefined : largerByHand(row, recorded)
+      const left = shortOf(row, recorded)
+      return { row, left, ...(byHand && { beside: paise(byHand.amount) }) }
+    })
 }
 
 /** What a payment's data records of its refunds after a look, and which Razorpay failed since the last. */
@@ -544,14 +579,12 @@ export function refundWork(order: RefundOrder): Readonly<{ since: Instant }>[] {
     const sinceOf = (row: RefundRow) => (isCancelled(order) ? row.created_at : row.updated_at)
     work.push(...rows.filter(asked).map((row) => ({ since: sinceOf(row) })))
     if (payment.provider_id === RAZORPAY) {
-      // One of which nothing is short or on its way is at its end. The dashboard can have given a part of
-      // one that failed (recordsAfter). One without an entry is from another account.
-      const open = rows.filter(succeeded).filter((row) => {
-        const entries = recorded.filter(({ receipt }) => receipt === receiptOf(row))
-        const isOnItsWay = entries.some(({ status }) => status === "pending")
-        const isShort = shortOf(row, recorded) >= LEAST_REFUND_PAISE
-        return entries.length > 0 && (isOnItsWay || isShort)
-      })
+      // One of which nothing is short or on its way is at its end.
+      const isOnItsWay = (row: RefundRow) =>
+        recorded.some(({ receipt, status }) => receipt === receiptOf(row) && status === "pending")
+      const open = rows
+        .filter(succeeded)
+        .filter((row) => isOnItsWay(row) || isBounced(row, recorded))
       work.push(...open.map(({ created_at }) => ({ since: created_at })))
     }
     if (THE_STORES.includes(payment.provider_id) && refundOwed(order.status, [payment]) > 0) {

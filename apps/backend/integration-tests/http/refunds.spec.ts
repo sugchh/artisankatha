@@ -1213,7 +1213,37 @@ medusaIntegrationTestRunner({
           said: "Razorpay had failed the ₹500 refund that the order shows already, so this press sent that one again, and no other. The store asks for a refund reason before it sends another ₹500.",
         }
 
-        it("is told with its order, and sent again until it stands, with nothing written on the order twice", async () => {
+        /** What the operator is told of one that waits for their press. */
+        const waits = (left: string) => ({
+          label: "refund_failed",
+          value: `Razorpay took a refund and failed it afterwards, so ${left} is still to go to the shopper. The store doesn't send it by itself: press Send it again under Order operations on the order's page`,
+        })
+        const told = (order: Placed) => sentry.reported(order.id, "order_id")
+        const reported = ({ id }: Placed) => [{ key: `refunds:${id}`, outcome: "reported" }]
+        /** The refunds that Order operations offers to send again, in rupees, each with its id. */
+        async function offered({ id }: Placed) {
+          const { data } = await api.get(`/admin/orders/${id}/shipments`, admin)
+          return (data.failed_refunds ?? []).map(
+            (one: { id: string; amount_paise: number }) => [one.id, one.amount_paise / 100] as const
+          ) as (readonly [string, number])[]
+        }
+        /** Send it again, on the one refund that Order operations offers it for. */
+        async function sendAgain(order: Placed) {
+          const [refund, ...more] = await offered(order)
+          if (!refund || more.length > 0) throw new Error("not one refund to send again")
+          return pressAgain(order, refund[0])
+        }
+        async function pressAgain({ id }: Placed, refundId: string) {
+          const path = `/admin/orders/${id}/refunds/${refundId}/send-again`
+          const { status, data } = await api.post(
+            path,
+            {},
+            { ...admin, validateStatus: () => true }
+          )
+          return status === 200 ? data : { status, said: String(data?.message ?? "") }
+        }
+
+        it("is told with its order once a day, and goes once when the operator sends it again, with nothing written on the order twice", async () => {
           const order = await paidOrder()
           await invoiced(order)
           razorpay.refundMode(order.razorpay_order, "failed")
@@ -1221,20 +1251,23 @@ medusaIntegrationTestRunner({
           await eventsHaveRun()
 
           later(11 * MINUTE)
-          expect(await job()).toEqual([{ key: `refunds:${order.id}`, outcome: "done" }])
-          const failed = {
-            label: "refund_failed",
-            value:
-              "Razorpay took the ₹500 refund and failed it afterwards, so the store has the money again. It sends the refund again by itself",
-          }
-          expect(await sentry.reported(order.id, "order_id")).toEqual([failed])
-          later(HOUR)
-          expect(await job()).toEqual([{ key: `refunds:${order.id}`, outcome: "done" }])
-          expect(await sentry.reported(order.id, "order_id")).toEqual([failed, failed])
-
+          expect(await job()).toEqual(reported(order))
+          expect(await told(order)).toEqual([waits("₹500")])
           razorpay.refundMode(order.razorpay_order, "processed")
           for (let hours = 0; hours < 3; hours += 1) {
             later(HOUR)
+            expect(await job()).toEqual([])
+          }
+          later(21 * HOUR)
+          expect(await job()).toEqual(reported(order))
+          expect(await told(order)).toEqual([waits("₹500"), waits("₹500")])
+          expect(givenBack(order)).toEqual([])
+
+          expect((await offered(order)).map(([, amount]) => amount)).toEqual([500])
+          expect(await sendAgain(order)).toEqual({ amount_paise: 50_000 })
+          expect(await offered(order)).toEqual([])
+          for (let days = 0; days < 3; days += 1) {
+            later(25 * HOUR)
             expect(await job()).toEqual([])
           }
           await eventsHaveRun()
@@ -1242,11 +1275,11 @@ medusaIntegrationTestRunner({
           expect(await books(order)).toEqual(books500)
           expect(await creditNotes(order)).toEqual([500])
           expect(await emails(order)).toHaveLength(1)
-          expect(await sentry.reported(order.id, "order_id")).toHaveLength(2)
+          expect(await told(order)).toHaveLength(2)
 
-          // An operator who has only read that it failed doesn't send a second one.
-          expect((await refund(order, 500)).said).toMatch(/^The ₹500 refund .* went after all/)
-          expect(givenBack(order)).toEqual([500])
+          // The operator knows of that one, so another of the same amount is another.
+          expect(await refund(order, 500)).toEqual({ status: 200, said: "" })
+          expect(givenBack(order)).toEqual([500, 500])
         })
 
         it("is sent again by the operator's own press, once, with no second one beside it", async () => {
