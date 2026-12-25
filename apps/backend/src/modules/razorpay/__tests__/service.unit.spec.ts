@@ -362,23 +362,20 @@ describe("the razorpay payment provider", () => {
       }
     })
 
-    it("checks the browser's signature when the browser returns one, and takes the payment it names", async () => {
+    it("takes the payment that the browser names when Razorpay signed it, and goes by its own read beside details that nobody signed", async () => {
       const { razorpay } = paidWith(
         payment({ id: "pay_First01", created_at: 1_790_000_000 }),
         payment({ id: "pay_Browser01", created_at: 1_790_000_060 })
       )
-      const signed = await razorpay.authorizePayment({
-        data: sessionData({
-          client: {
-            razorpay_payment_id: "pay_Browser01",
-            razorpay_signature: paymentSignature(ORDER_ID, "pay_Browser01"),
-          },
-        }),
-        context: CONTEXT,
+      const authorizedWith = (client: unknown) =>
+        razorpay.authorizePayment({ data: sessionData({ client }), context: CONTEXT })
+      const signed = await authorizedWith({
+        razorpay_payment_id: "pay_Browser01",
+        razorpay_signature: paymentSignature(ORDER_ID, "pay_Browser01"),
       })
       expect(signed.data).toMatchObject({ razorpay_payment_id: "pay_Browser01" })
 
-      for (const forged of [
+      for (const unsigned of [
         { razorpay_payment_id: "pay_Browser01", razorpay_signature: "0".repeat(64) },
         {
           razorpay_payment_id: "pay_Browser01",
@@ -386,13 +383,42 @@ describe("the razorpay payment provider", () => {
         },
         { razorpay_payment_id: "pay_Browser01", razorpay_signature: "short" },
         { razorpay_payment_id: "pay_Browser01" },
+        "pay_Browser01",
+        null,
       ]) {
-        const refused = await refusal(
-          razorpay.authorizePayment({ data: sessionData({ client: forged }), context: CONTEXT })
-        )
-        expect(refused.type).toBe(MedusaError.Types.INVALID_DATA)
-        expect(refused.message).toMatch(/signature/)
+        const { status, data } = await authorizedWith(unsigned)
+        expect(status).toBe(PaymentSessionStatus.CAPTURED)
+        expect(data).toMatchObject({ razorpay_payment_id: "pay_First01" })
       }
+    })
+
+    it("keeps nothing with the payment of what a browser sent", async () => {
+      const { razorpay } = paidWith(payment())
+      const signed = {
+        razorpay_payment_id: PAYMENT_ID,
+        razorpay_signature: paymentSignature(ORDER_ID, PAYMENT_ID),
+      }
+      for (const client of [signed, { ...signed, razorpay_signature: "short" }]) {
+        const result = await razorpay.authorizePayment({
+          data: sessionData({ client }),
+          context: CONTEXT,
+        })
+        expect(result.data).toEqual({
+          ...sessionData(),
+          razorpay_payment_id: PAYMENT_ID,
+          status: "captured",
+          method: "upi",
+        })
+      }
+    })
+
+    it("makes no payment of details that nobody signed, when Razorpay has none", async () => {
+      const { razorpay } = paidWith()
+      const client = { razorpay_payment_id: "pay_Browser01", razorpay_signature: "0".repeat(64) }
+      const refused = await refusal(
+        razorpay.authorizePayment({ data: sessionData({ client }), context: CONTEXT })
+      )
+      expect(refused.type).toBe(MedusaError.Types.PAYMENT_AUTHORIZATION_ERROR)
     })
 
     it("cannot authorise while Razorpay cannot be read, so the completion fails, in Razorpay's words, and is retried", async () => {

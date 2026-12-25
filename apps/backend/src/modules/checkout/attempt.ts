@@ -71,6 +71,7 @@ export const SETTLE_WINDOW_HOURS = 72
 export type SettleWindowSource = Readonly<{
   expires_at: Date | string
   created_at?: Date | string
+  status?: PaymentAttemptStatus
   late?: boolean
 }>
 
@@ -83,15 +84,37 @@ export function firstDeadlineOf({ created_at }: Readonly<{ created_at: Date | st
 }
 
 /**
- * When the attempt's settle window closes: 72 hours after the deadline it was made with. Each settle
- * of a late payment takes the pieces again and moves the deadline ten minutes ahead, so for such an
- * attempt the first deadline is worked out from when it was made (ADR 0190). Counted from the moved
- * one, a payment that can't become an order would be tried, and its pieces held, for ever.
+ * When the attempt's settle window closes: 72 hours after the deadline it was made with (ADRs 0190 and
+ * 0210). A try to settle moves the deadline and leaves the attempt `settling`, or `late` once it took the
+ * pieces again, so the first deadline of either is worked out from when it was made. Any other attempt has
+ * the deadline that it was made with.
  */
-export function settleWindowEnd({ expires_at, created_at, late }: SettleWindowSource): Date {
+export function settleWindowEnd({
+  expires_at,
+  created_at,
+  status,
+  late,
+}: SettleWindowSource): Date {
   const deadline = new Date(expires_at).getTime()
-  const first = late && created_at ? firstDeadlineOf({ created_at }).getTime() : deadline
+  const moved = late || status === "settling"
+  const first = moved && created_at ? firstDeadlineOf({ created_at }).getTime() : deadline
   return new Date(Math.min(first, deadline) + SETTLE_WINDOW_HOURS * 3_600_000)
+}
+
+/**
+ * The deadline of an attempt after a try that made no order of it, from the attempt as the try found it
+ * (ADR 0210). A try holds the pieces for as long as it may take. After it they are held until two minutes
+ * past the deadline that the attempt was made with at the most, or until where the deadline stood, when a
+ * visit of the job's had put it further.
+ */
+export function deadlineAfterTry(
+  { created_at, expires_at }: Readonly<{ created_at: Date | string; expires_at: Date | string }>,
+  at: Date
+): Date {
+  const within = ATTEMPT_LOCK_TTL_S * 1000
+  const furthest = firstDeadlineOf({ created_at }).getTime() + within
+  const stood = new Date(expires_at).getTime()
+  return new Date(Math.max(stood, Math.min(at.getTime() + within, furthest)))
 }
 
 /** Whether the attempt's settle window has closed. */
@@ -160,6 +183,7 @@ export type AttemptColumns = Readonly<{
   razorpay_payment_id?: string | null
   last_error?: string | null
   settled_at?: Date | null
+  expires_at?: Date
   refund_receipt?: string | null
   refund_id?: string
   refund_status?: RefundStatus
@@ -220,6 +244,8 @@ export type SettlePlan =
       payment_id: string | null
       /** Whether Razorpay only authorized the payment, so that the store captures it first. */
       authorized?: boolean
+      /** The deadline that the attempt gets if it is still open after this try (`deadlineAfterTry`). */
+      deadline_after?: Date
     }>
 
 /** A late payment's pieces taken again, with a fresh promise for the cart, or why not. */
@@ -267,7 +293,8 @@ export function abandonedColumns(attemptId: string, why: string): AttemptColumns
  * cash attempt moved no money, so any failure before its order exists gives it up. Any other failure
  * of a payment online is recorded and leaves the attempt settling, for the job that finishes late
  * payments to settle again. So does an order whose money couldn't be taken: the attempt names it, and
- * is converted only once it is (`taken`), or at the store's last look.
+ * is converted only once it is (`taken`), or at the store's last look. An attempt that is left so gets the
+ * deadline that its plan names, since the try had moved it for its own time (ADR 0210).
  */
 export function settleOutcome(
   plan: SettlePlan,
@@ -278,6 +305,8 @@ export function settleOutcome(
 ): SettleOutcome {
   const id = plan.attempt_id
   const unchanged: SettleOutcome = { columns: null, refusal: null, refund: false }
+  const left_open = plan.outcome === "complete" &&
+    plan.deadline_after && { expires_at: new Date(plan.deadline_after) }
   const ran_out = "lapsed" in plan && plan.lapsed && { end_reason: "lapsed" as const }
   const converted = (order_id: string, payment_id?: string, last = false): SettleOutcome => ({
     columns:
@@ -289,7 +318,7 @@ export function settleOutcome(
             settled_at: at,
             ...(payment_id && { razorpay_payment_id: payment_id }),
           }
-        : { id, status: "settling", order_id, last_error: taken.message },
+        : { id, status: "settling", order_id, last_error: taken.message, ...left_open },
     refusal: null,
     refund: false,
   })
@@ -357,7 +386,11 @@ export function settleOutcome(
           refund: false,
         }
       }
-      return { columns: { id, last_error: completion.message }, refusal: null, refund: false }
+      return {
+        columns: { id, last_error: completion.message, ...left_open },
+        refusal: null,
+        refund: false,
+      }
   }
 }
 

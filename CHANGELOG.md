@@ -125,6 +125,7 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 - Refund, Cancel order and Create shipment go once some of a return's pieces are in, and so does what the courier's scans write on the order. Just after Save, Admin's page begins the next receive by itself with nothing in it, and until now that held the whole order back, with nothing on the page to end it. A receive with a piece typed in still does, until you save it or cancel it. `deploy/README.md` says how to receive the pieces that come later, which Admin has no button for.
 - A claim or an exchange in Admin says in words that it takes no new piece, and that no other delivery can be added to an order, where it answered an error. The store ships neither: take the return, and have the shopper order again. `deploy/README.md` says what to press.
 - Sentry tells you once a day of an order paid online whose parcel is back in the warehouse and whose money isn't back with the shopper, `returned_not_refunded`, with the amount that is still to go. It goes on until all of it has gone, the delivery included. When another parcel of the order isn't back, it tells you of the price of the pieces that you received. `deploy/README.md` says what to do.
+- An online payment that the store can't make an order of goes back within an hour once three days have passed since its 10 minutes, and its pieces are on sale again. What Razorpay itself says of a payment decides whether it makes an order.
 
 ### Removed
 

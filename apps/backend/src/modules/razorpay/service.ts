@@ -184,13 +184,13 @@ export default class RazorpayProvider extends AbstractPaymentProvider {
   /**
    * Decides whether the order is paid. Medusa asks when it turns the cart into an order, whether the
    * browser asked or Razorpay's webhook did. Razorpay's order must be this session's, and one of its
-   * payments must hold the whole amount. When the browser sent Razorpay's signature, the signature
-   * must be right, and that payment is the one taken.
+   * payments must hold the whole amount. A payment that the browser named is the one taken when
+   * Razorpay signed it. Details that Razorpay didn't sign count for nothing (ADR 0210).
    */
   async authorizePayment(input: AuthorizePaymentInput): Promise<AuthorizePaymentOutput> {
     const session = sessionOf(input.data ?? {})
     const orderId = session.razorpay_order_id
-    const claimed = this.claimedPayment(orderId, session.client)
+    const signed = this.signedPayment(orderId, session.client)
     const { api } = this.account
     const [order, payments] = await Promise.all([
       api.order(orderId),
@@ -203,11 +203,12 @@ export default class RazorpayProvider extends AbstractPaymentProvider {
       throw new MedusaError(MedusaError.Types.INVALID_DATA, "This order is of another session.")
     }
     const { id: order_id, amount, currency } = order
-    const candidates = payments.filter(({ id }) => !claimed || id === claimed)
+    const candidates = payments.filter(({ id }) => !signed || id === signed)
     const chosen = choosePayment(candidates, { order_id, amount, currency })
     if ("mismatch" in chosen) throw unpaid(chosen.mismatch)
-    // A session has no refunds before its payment, so any it holds now are a browser's.
-    const { refunds: _written, ...kept } = session
+    // A session has no refunds before its payment, so any it holds now are a browser's, as its `client`
+    // is. The payment keeps neither.
+    const { refunds: _refunds, client: _client, ...kept } = session
     return { status: statusOf(chosen.payment), data: withPayment(kept, chosen.payment) }
   }
 
@@ -381,13 +382,10 @@ export default class RazorpayProvider extends AbstractPaymentProvider {
     }
   }
 
-  /** The payment the browser names, when it sent one: Razorpay must have signed it. */
-  private claimedPayment(orderId: string, client: unknown): string | null {
-    if (client === undefined) return null
+  /** The payment that the browser names, when Razorpay signed it for this order, or null. */
+  private signedPayment(orderId: string, client: unknown): string | null {
     const claim = Claim.safeParse(client)
-    if (!claim.success || !isSigned(orderId, claim.data, this.account.keySecret)) {
-      throw new MedusaError(MedusaError.Types.INVALID_DATA, "Invalid Razorpay payment signature")
-    }
+    if (!claim.success || !isSigned(orderId, claim.data, this.account.keySecret)) return null
     return claim.data.razorpay_payment_id
   }
 
