@@ -5,7 +5,7 @@ import { AllTypesControl } from "@/components/listing/all-types-control"
 import {
   TILE,
   TILE_NAME,
-  TILE_SQUARE,
+  TILE_PHOTO,
   TypeTile,
   type TileType,
 } from "@/components/listing/type-tile"
@@ -22,8 +22,8 @@ import { cn } from "@/lib/utils"
 // script measures it. A hidden tile's photograph waits, and a photograph that waits in a hidden box
 // is never fetched.
 //
-// An item is wider than its square, so that a name keeps its words whole. The first and the last
-// hang half the difference past the row's ends, so the first square starts on the content's left
+// An item is wider than its photograph, so that a name keeps its words whole. The first and the last
+// hang half the difference past the row's ends, so the first photograph starts on the content's left
 // edge and the last one ends on its right edge. The sizes and the widths are in rem, so with the
 // text enlarged a row holds fewer, wider tiles.
 
@@ -83,7 +83,7 @@ const FROM: Readonly<Record<number, Readonly<{ show: string; hide: string }>>> =
 const ROW =
   "-mx-3 grid max-w-[calc(var(--types)*5rem+4.9rem)] grid-cols-[repeat(auto-fill,4.5rem)] items-start justify-between gap-x-2 px-1 md:-mx-4 md:max-w-[calc(var(--types)*6.5rem+5.9rem)] md:grid-cols-[repeat(auto-fill,5.5rem)] md:gap-x-4"
 
-// The sheet's list: the rail's own columns, so its first square starts on the title's line and a
+// The sheet's list: the rail's own columns, so its first photograph starts on the title's line and a
 // full row's last one ends on the content's right edge. The gap takes the width four tiles leave on a
 // phone, or seven in the dialog (DESIGN.md), a hair less so that they always fit, and no more tiles
 // do. With the text enlarged the gap stops at 8 px, and fewer, wider tiles stand in a row.
@@ -133,7 +133,7 @@ export function TypeRail({
               label={
                 <>
                   <span
-                    className={`${TILE_SQUARE} flex items-center justify-center border border-transparent bg-khadi`}
+                    className={`${TILE_PHOTO} flex items-center justify-center border border-transparent bg-khadi`}
                   >
                     <LayoutGridIcon size={24} className="size-6 md:size-7" focusable="false" />
                   </span>

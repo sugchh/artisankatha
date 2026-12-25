@@ -25,7 +25,7 @@ import {
 // lightbox and the phone's buy bar with its line run, with the not-found case, the bar's case of a
 // client link and the store's own cases at the end. Some old cases change where an earlier ADR of
 // this store replaced what they pin, each said in its own comment: the gallery's status says
-// nothing as the page opens (ADR 0068), the well at 639 px is square (ADR 0070), and the bar's
+// nothing as the page opens (ADR 0068), and the bar's
 // button is in the buy row's form (ADR 0080). Since lesson 111 the delivery check runs, and since
 // lesson 112 the first case, with the piece's craft and place, and the sold turtle's page, with its
 // way on to its craft. Their lines on the returns window and the record's two last rows, which read
@@ -298,6 +298,7 @@ test("from 640 to 767 px the gallery's thumbnails run in a row under a photograp
     await expect(main.getByRole("button", { name: "Photo 2 of 2", exact: true })).toBeHidden()
     await expect(thumbnail).toBeVisible()
     expect(well.height).toBeLessThanOrEqual(BAND_HEIGHT * 0.6 + 1)
+    expect(well.width / well.height).toBeCloseTo(4 / 5, 2)
     expect((await thumbnail.boundingBox())!.y).toBeGreaterThan(caption.y + caption.height)
     await thumbnail.click()
     await expect(main.locator("figcaption")).toHaveText(`${BATCH_CAPTION} Photo 2 of 2`)
@@ -313,7 +314,7 @@ test("from 640 to 767 px the gallery's thumbnails run in a row under a photograp
   }
 })
 
-test("at 639 px the gallery keeps the phone's dots under a square photograph", async ({
+test("at 639 px the gallery keeps the phone's dots under a 4:5 photograph", async ({
   page,
   isMobile,
 }) => {
@@ -328,8 +329,8 @@ test("at 639 px the gallery keeps the phone's dots under a square photograph", a
     .boundingBox())!
   await expect(main.getByRole("button", { name: "Up close. Photo 2 of 2" })).toBeHidden()
   await expect(main.getByRole("button", { name: "Photo 2 of 2", exact: true })).toBeVisible()
-  // A square well, where the old store's was 4:5 (ADR 0070).
-  expect(well.height).toBeCloseTo(well.width, 0)
+  // 4:5, as a card's photograph is (ADR 0183).
+  expect(well.width / well.height).toBeCloseTo(4 / 5, 2)
 })
 
 test("the price, the stock line and the buy row follow ?variant= in the server's own HTML", async ({
@@ -1053,11 +1054,11 @@ test("a piece with one photograph opens it larger from View larger and from the 
   await waitForStreamedSections(page)
   const main = page.getByRole("main")
   await expect(main.getByRole("region", { name: "Photos" })).toHaveCount(0)
-  // The photograph fills a square well, cropped; the lightbox shows it whole (ADR 0070).
+  // The photograph fills a 4:5 well, cropped; the lightbox shows it whole (ADR 0183).
   // Named by its own alt text, from its note (ADR 0114).
   const photo = main.getByRole("button", { name: /^View larger: Lord Krishna Wall Art / })
   const well = (await photo.boundingBox())!
-  expect(well.height).toBeCloseTo(well.width, 0)
+  expect(well.width / well.height).toBeCloseTo(4 / 5, 2)
   await expect(photo.locator("img")).toHaveCSS("object-fit", "cover")
   const viewLarger = main.getByRole("button", { name: "View larger", exact: true })
   await viewLarger.click()
@@ -1149,12 +1150,10 @@ test("from 1024 px the buy column stands beside the gallery, 24 px under the hea
     const aside = (await main.getByText("Achha chunaav!").boundingBox())!
     expect(aside.x).toBeGreaterThan(row.x + row.width)
     expect(aside.y).toBeCloseTo(row.y, 0)
-    // The gallery takes 6 of the 12 columns at both widths: at 1440 its square is 558 px, beside
-    // the thumbnails' column (ADR 0070).
-    if (width === 1440) {
-      expect(row.width).toBeCloseTo(558, 0)
-      expect(row.height).toBeCloseTo(558, 0)
-    }
+    // The photograph is 4:5 and fills its half of the page beside the thumbnails' column: nothing
+    // but the grid's 24 px gap stands between it and the buy column (ADR 0183).
+    expect(row.width / row.height).toBeCloseTo(4 / 5, 2)
+    expect(aside.x - (row.x + row.width)).toBeCloseTo(24, 0)
     const header = (await headerRow(page).boundingBox())!
     await page.mouse.move(width / 2, height / 2)
     await page.mouse.wheel(0, 400)

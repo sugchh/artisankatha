@@ -103,9 +103,9 @@ describe("a piece's gallery", () => {
     expect(values(row, "img", "src")).toEqual(URLS)
   })
 
-  it("sets each photograph in a square well, a piece with one photograph too", () => {
+  it("sets each photograph in a 4:5 well, a piece with one photograph too", () => {
     const wells = (markup: string) =>
-      markup.match(/<span class="block aspect-square">(?:<link [^>]*>)?<img /g)?.length ?? 0
+      markup.match(/<span class="block aspect-piece">(?:<link [^>]*>)?<img /g)?.length ?? 0
 
     expect(wells(draw(PHOTOS))).toBe(3)
     expect(wells(draw(PHOTOS.slice(0, 1)))).toBe(1)
@@ -147,9 +147,19 @@ describe("a piece's gallery", () => {
     )
   })
 
-  it("shows an empty square khadi well for a piece with no photograph", () => {
-    expect(draw([])).toBe(
-      '<div class="sm:max-lg:max-w-[min(60svh,40rem)]"><div class="aspect-square rounded-md bg-khadi"></div></div>'
+  // From 640 to 1,023 px alone, where the buy column comes under it: 60 percent of the screen, or
+  // 40rem. From 1,024 px it fills its half of the page (ADR 0183).
+  it("holds the photograph's height to the screen's on a tablet alone", () => {
+    const box = (photos: readonly GalleryPhoto[]) => /<div class="([^"]*)"/.exec(draw(photos))?.[1]
+
+    for (const photos of [PHOTOS, PHOTOS.slice(0, 1), []]) {
+      expect(box(photos)).toBe("sm:max-lg:max-w-[calc(min(60svh,40rem)*4/5)]")
+    }
+  })
+
+  it("shows an empty 4:5 khadi well for a piece with no photograph", () => {
+    expect(draw([])).toMatch(
+      /^<div class="[^"]*"><div class="aspect-piece rounded-md bg-khadi"><\/div><\/div>$/
     )
   })
 })
