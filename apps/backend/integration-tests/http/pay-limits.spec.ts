@@ -184,6 +184,12 @@ medusaIntegrationTestRunner({
           (await api.get("/store/customers/me/online-payment", { headers })).data
         ).press
 
+      /** The account's payment that is open, with the end of its hold, which a refused press names. */
+      const openPaymentOf = async (headers: Headers) =>
+        OnlinePaymentResponse.parse(
+          (await api.get("/store/customers/me/online-payment", { headers })).data
+        ).open_payment
+
       const cashAtCheckout = async (cart: string, headers: Headers) => {
         const path = `/store/pincodes/700029?mode=prepaid&cart_id=${cart}`
         const { data } = await api.get(path, {
@@ -517,6 +523,54 @@ medusaIntegrationTestRunner({
           await press(cart, headers)
           await press(cart, headers)
           expect(await told(headers)).toHaveLength(1)
+        })
+      })
+
+      // One hold at a time (ADR 0137), whose words name the end of the one that runs (ADR 0204).
+      describe("a payment that is open for another bag", () => {
+        it("refuses Pay and Place order in words of its own until its hold ends, and the store says when that is", async () => {
+          const headers = await newAccount()
+          expect(await openPaymentOf(headers)).toBeNull()
+          const first = await bag(headers)
+          const { attempt_id, expires_at } = await pressed(first, headers)
+          const second = await bag(headers)
+
+          for (const provider of ["razorpay", "cod"] as const) {
+            const refused = await press(second, headers, provider)
+            expect(refused).toMatchObject({
+              status: 429,
+              data: {
+                ...{ code: "rate_limited", details: { reason: "payment_open" } },
+                message: "You have another payment open. Finish it, or try again in 10 minutes.",
+              },
+            })
+            const wait = Number(refused.headers["retry-after"])
+            expect(Math.abs(wait - 10 * 60)).toBeLessThan(60)
+          }
+          expect(await attemptsOf(second)).toEqual([])
+          expect(await openPaymentOf(headers)).toEqual({ ends_at: expires_at })
+          // The bag that is being paid for goes on, and its checkout closes nothing.
+          expect((await pressed(first, headers)).attempt_id).toBe(attempt_id)
+          expect(await onlinePaymentOf(headers)).toBeNull()
+
+          advance(Date.parse(expires_at) - (Date.now() + offset))
+          expect(await openPaymentOf(headers)).toBeNull()
+          expect((await press(second, headers, "cod")).data.order).toBeTruthy()
+        })
+
+        it("is the account's own, and no other's of its mailbox", async () => {
+          const name = `asha${randomInt(100_000_000)}`
+          const account = async (email: string): Promise<Headers> => ({
+            ...storefront,
+            ...(await accountHolder(api, storefront, email)),
+          })
+          const one = await account(`${name}@example.com`)
+          const other = await account(`${name}+a@example.com`)
+          await pressed(await bag(one), one)
+
+          expect(await openPaymentOf(one)).not.toBeNull()
+          expect(await openPaymentOf(other)).toBeNull()
+          expect((await press(await bag(other), other)).status).toBe(200)
         })
       })
 

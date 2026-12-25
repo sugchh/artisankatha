@@ -1,6 +1,6 @@
 import { BUSINESS } from "./business"
 import { addCalendarDays, formatISTTime, istDate } from "./dates"
-import { HOLDS_AN_HOUR } from "./payment-attempt"
+import { HOLDS_AN_HOUR, PAYMENT_HOLD_MINUTES } from "./payment-attempt"
 
 // The limits on what one account can hold, order in cash and have sent back (ADR 0195), in the words a
 // shopper reads. The numbers are the business record's (business.ts), and the backend counts by them.
@@ -61,4 +61,17 @@ export function onlineClosedSentence(
 ): string {
   const cash = cashOffered ? ", or choose cash on delivery now" : ""
   return `${ONLINE_CLOSED[reason]} You can pay online again from ${opensAgain(new Date(opens_at), now)}${cash}.`
+}
+
+const FINISH_OR_WAIT = "You have another payment open. Finish it, or try again"
+
+/**
+ * What a press is refused with while the account pays for another bag, such as on another device (ADR
+ * 0204), where nobody can say until when. A hold is over after its minutes at the most.
+ */
+export const PAYMENT_OPEN = `${FINISH_OR_WAIT} in ${PAYMENT_HOLD_MINUTES} minutes.`
+
+/** The same with the time: the end of that payment's hold, an ISO time. */
+export function paymentOpenSentence(ends_at: string, now: Date): string {
+  return `${FINISH_OR_WAIT} after ${opensAgain(new Date(ends_at), now)}.`
 }

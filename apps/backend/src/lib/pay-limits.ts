@@ -15,7 +15,7 @@ import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 
 import { CHECKOUT_MODULE } from "../modules/checkout"
 import { REFUND_ATTEMPT_STATUSES, type PaymentAttemptRow } from "../modules/checkout/attempt"
-import { HOLDING_STATUSES, isLiveHold, secondsUntil } from "../modules/checkout/holds"
+import { HOLDING_STATUSES, isLiveHold, openPayment, secondsUntil } from "../modules/checkout/holds"
 import {
   LIMITS_LOOK_BACK_MS,
   hourClosed,
@@ -112,14 +112,20 @@ export async function refusePastLimits(container: MedusaContainer, press: PayPre
 }
 
 /** What the checkout says of paying online for an account, before a press of Pay and for a refused one. */
-export type OnlinePaymentNow = Readonly<{ closed: ClosedUntil | null; press: ClosedUntil | null }>
+export type OnlinePaymentNow = Readonly<{
+  closed: ClosedUntil | null
+  press: ClosedUntil | null
+  /** The account's own payment whose hold runs, whichever bag it is for. */
+  open: Pick<PaymentAttemptRow, "expires_at"> | null
+}>
 
 /**
  * Whether paying online is closed to an account now. `press` is what a new press would be refused for:
  * a limit of a day, or the pause after three unpaid holds in an hour, whichever ends last, so that a press
  * once it is over goes through. The day's limits are the mailbox's and the hour's the account's (ADR 0210).
  * The checkout says it before a press (`closed`) while a limit of a day stands, but not while one of the
- * account's own payments runs, since a press then answers that one.
+ * account's own payments runs, since a press then answers that one. That payment is `open`: a press for
+ * another bag is refused until its hold ends (ADR 0204).
  */
 export async function readOnlineClosed(
   container: MedusaContainer,
@@ -138,8 +144,8 @@ export async function readOnlineClosed(
       )
   const own = attempts.filter((one) => one.customer_id === customerId)
   const press = laterOf<ClosedUntil["reason"]>([day, hourClosed(own, at)])
-  const isPaying = own.some((one) => one.provider === "razorpay" && isLiveHold(one, at))
-  return { closed: day && !isPaying ? press : null, press }
+  const open = openPayment(own, at)
+  return { closed: day && !open ? press : null, press, open }
 }
 
 /** Whether an account has as many cash orders on their way as it can, for the checkout to say too. */
