@@ -481,7 +481,7 @@ medusaIntegrationTestRunner({
         expect(await logistics.listShipments({ order_id: orderId })).toHaveLength(1)
       })
 
-      it("changes nothing for an AWB the store never booked and reports nothing, and refuses a call without the webhook token", async () => {
+      it("changes nothing for an AWB the store never booked and tells the operator of it, and refuses a call without the webhook token", async () => {
         const { orderId, awb } = await shippedOrder()
         const picked = await courierScan(awb, "PICKED UP")
         expect((await deliver(picked, null)).status).toBe(401)
@@ -491,7 +491,20 @@ medusaIntegrationTestRunner({
         const stranger = "799999999999"
         expect((await deliver({ ...picked, awb: stranger })).status).toBe(200)
         expect(failures(stranger)).toEqual([])
-        expect(await sentry.reported(stranger, "awb")).toEqual([])
+        const { shipment, fulfilment } = await operations(orderId)
+        expect([shipment?.awb, shipment?.last_status, fulfilment?.shipped_at]).toEqual([
+          awb,
+          null,
+          null,
+        ])
+        // It named the order of a parcel that has another AWB (ADR 0207).
+        expect(await sentry.reported(stranger, "awb")).toEqual([
+          {
+            label: "scan_unmatched",
+            courier_status: "PICKED UP",
+            value: `Shiprocket told of PICKED UP for AWB ${stranger}, as the parcel of ${shipment!.reference}. It says that this parcel has AWB ${awb}, so nothing was changed`,
+          },
+        ])
 
         // An event that names no parcel, such as a test of the webhook URL.
         expect((await deliver({})).status).toBe(200)
