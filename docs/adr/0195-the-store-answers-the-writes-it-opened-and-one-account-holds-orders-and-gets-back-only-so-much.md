@@ -66,7 +66,7 @@ How they are counted:
 
 A payment that can't become its order goes back at Razorpay's `optimum` speed (ADR 0138): at once where the shopper's bank can, and in 5 to 7 working days where it can't. Razorpay keeps the fee of the payment either way, and asks a second one for an instant refund, together about 2.4% of the bag at its prices of December 2026.
 
-The normal speed would save the second fee and cost the shopper up to a week without the money. They pressed Pay, paid, and have no order. They may want to pay for the same pieces again now, and may not have the sum twice. So the speed stays. What it can cost the store has an end: eight payments for a day's holds of one account ("How many can go back" below).
+The normal speed would save the second fee and cost the shopper up to a week without the money. They pressed Pay, paid, and have no order. They may want to pay for the same pieces again now, and may not have the sum twice. So the speed stays, for a payment that made no order alone: an order's refunds go at normal speed (ADR 0199). What it can cost the store has an end: eight payments for a day's holds of one account ("How many can go back" below).
 
 ## How many can go back in a day
 
