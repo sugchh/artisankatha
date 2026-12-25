@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
   clearResetToken,
   clearTypedEmail,
+  markLinkDone,
   readResetToken,
   writeSessionToken,
   writeTypedEmail,
@@ -52,6 +53,7 @@ vi.mock("@/lib/medusa/cookies", () => ({
   clearTypedEmail: vi.fn(),
   readResetToken: vi.fn(),
   clearResetToken: vi.fn(),
+  markLinkDone: vi.fn(),
 }))
 vi.mock("@/lib/password", () => ({
   signInWithPassword: vi.fn(),
@@ -245,7 +247,9 @@ describe("saveResetPassword", () => {
     const path = await redirectOf(saveResetPassword(filled()))
 
     expect(saveNewPassword).toHaveBeenCalledWith("reset-token", "brass kettle monsoon")
-    expect(clearResetToken).toHaveBeenCalled()
+    // The link stays, so that opening it again says it was used (ADR 0196).
+    expect(markLinkDone).toHaveBeenCalledWith("reset-token")
+    expect(clearResetToken).not.toHaveBeenCalled()
     expect(signInWithPassword).toHaveBeenCalledWith("asha.sen@example.com", "brass kettle monsoon")
     expect(writeSessionToken).toHaveBeenCalledWith("customer-token")
     expect(moveBagToCustomer).toHaveBeenCalledWith("customer-token")
@@ -262,14 +266,17 @@ describe("saveResetPassword", () => {
     expect(saveNewPassword).not.toHaveBeenCalled()
   })
 
-  it("shows the expired link without a live token, and once Medusa refuses a spent one", async () => {
+  it("shows the expired link without a live token, and what became of one once Medusa refuses it", async () => {
     vi.mocked(resetClaimsOf).mockReturnValueOnce(null)
     expect(await redirectOf(saveResetPassword(filled()))).toBe("/reset-password")
     expect(saveNewPassword).not.toHaveBeenCalled()
+    expect(markLinkDone).not.toHaveBeenCalled()
 
     vi.mocked(saveNewPassword).mockRejectedValueOnce(refusal(401, "Invalid token"))
     expect(await redirectOf(saveResetPassword(filled()))).toBe("/reset-password")
-    expect(clearResetToken).toHaveBeenCalled()
+    // Kept, with its mark, so that the page gives the real reason and never the form (ADR 0196).
+    expect(markLinkDone).toHaveBeenCalledWith("reset-token")
+    expect(clearResetToken).not.toHaveBeenCalled()
     expect(reportFailure).not.toHaveBeenCalled()
   })
 
@@ -288,6 +295,18 @@ describe("saveResetPassword", () => {
 
     expect(await redirectOf(saveResetPassword(filled()))).toBe("/login")
     expect(reportFailure).toHaveBeenCalledWith("sign_in_failed", failure)
+  })
+})
+
+describe("saveResetPassword, the store's own", () => {
+  // ADR 0196: a link marked as done with never shows the form again, so nothing marks one that can
+  // still save.
+  it("marks no link as done with while it can still save", async () => {
+    await redirectOf(saveResetPassword(form({ password: "password1" })))
+    vi.mocked(saveNewPassword).mockRejectedValueOnce(new Error("backend down"))
+    await redirectOf(saveResetPassword(form({ password: "brass kettle monsoon" })))
+
+    expect(markLinkDone).not.toHaveBeenCalled()
   })
 })
 

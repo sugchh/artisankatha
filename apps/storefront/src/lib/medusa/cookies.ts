@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto"
+
 import { cookies } from "next/headers"
 import { z } from "zod"
 
@@ -6,7 +8,7 @@ import { cartCookie, isCartId } from "@/lib/bag"
 import { env } from "@/lib/env"
 import { StartedSignIn, googleSignInCookie } from "@/lib/google-sign-in"
 import { isOrderLinkToken, orderCookie } from "@/lib/order"
-import { resetTokenCookie, typedEmailCookie } from "@/lib/password-form"
+import { doneLinksCookie, resetTokenCookie, typedEmailCookie } from "@/lib/password-form"
 import { registrationCookie } from "@/lib/register-form"
 
 /** The open cart's id from the shopper's cookie, or null when the cookie holds no cart id. */
@@ -86,7 +88,9 @@ export async function clearOrderToken(): Promise<void> {
 
 /**
  * Sign out: drops the session cookie, the cart cookie, the order cookie and what Register and Sign
- * in kept, so the next person on a shared phone finds none of them. Only a Server Function can.
+ * in kept, so the next person on a shared phone finds none of them. The marks of the password links
+ * Save is done with stay: they name nobody, and keep the form from coming back (ADR 0196). Only a
+ * Server Function can.
  */
 export async function clearSession(): Promise<void> {
   const site = env().public.siteUrl
@@ -202,7 +206,36 @@ export async function readResetToken(): Promise<string | undefined> {
   return token && isToken(token) ? token : undefined
 }
 
-/** Drops the password link's token, once it is spent or refused. Only a Server Function can. */
+/** Drops the password link's token, once a link that can't work was opened. Only a route handler can. */
 export async function clearResetToken(): Promise<void> {
   await drop(resetTokenCookie(env().public.siteUrl))
+}
+
+/** How many of them are kept, the newest: more than a shopper opens in a link's 15 minutes. */
+const DONE_LINKS = 10
+
+/** A link Save is done with as its cookie holds it, which gives neither the token nor its email away. */
+const doneMark = (token: string) => createHash("sha256").update(token).digest("base64url")
+
+async function readDoneLinks(): Promise<string[]> {
+  const jar = await cookies()
+  const value = jar.get(doneLinksCookie(env().public.siteUrl).name)?.value ?? ""
+  return value.split(".").filter(Boolean)
+}
+
+/**
+ * Remembers that Save is done with a password link: it saved a password through it, or refused it. So
+ * the form never comes back for that link, even while the backend can't say what became of it, and
+ * also once the email's link has written its token again (ADR 0196). Only a Server Function can.
+ */
+export async function markLinkDone(token: string): Promise<void> {
+  const { name, options } = doneLinksCookie(env().public.siteUrl)
+  const done = new Set([...(await readDoneLinks()), doneMark(token)])
+  const jar = await cookies()
+  jar.set(name, [...done].slice(-DONE_LINKS).join("."), options)
+}
+
+/** Whether Save is done with a password link in this browser. */
+export async function isLinkDone(token: string): Promise<boolean> {
+  return (await readDoneLinks()).includes(doneMark(token))
 }

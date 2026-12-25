@@ -116,3 +116,12 @@ export function resetTokenCookie(siteUrl: string) {
     options: { httpOnly: true, sameSite: "lax", secure: https, path: "/", maxAge: 15 * 60 },
   } as const
 }
+
+/**
+ * The cookie of the password links that Save is done with (ADR 0196), under the same flags and for as
+ * long: each link's own 15 minutes end before its mark's do.
+ */
+export function doneLinksCookie(siteUrl: string) {
+  const { name, options } = resetTokenCookie(siteUrl)
+  return { name: `${name}_done`, options } as const
+}

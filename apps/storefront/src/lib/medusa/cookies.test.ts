@@ -2,7 +2,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { orderCookie } from "@/lib/order"
 
-import { clearOrderToken, clearSession, readOrderToken, writeOrderToken } from "./cookies"
+import {
+  clearOrderToken,
+  clearSession,
+  markLinkDone,
+  isLinkDone,
+  readOrderToken,
+  writeOrderToken,
+} from "./cookies"
 
 // The order cookie's reads and drops (ADR 0145): the link's exchange keeps the token of the order
 // email's link the shopper opened, or drops it for a token the backend refused; the order link's
@@ -51,6 +58,48 @@ describe("the order cookie's token", () => {
     expect(jar.set).toHaveBeenCalledWith(name, "body.sig", options)
     await clearOrderToken()
     expect(jar.set).toHaveBeenLastCalledWith(name, "", { ...options, maxAge: 0 })
+  })
+})
+
+// The password links that Save is done with (ADR 0196): one it saved a password through, or refused.
+describe("the password links Save is done with", () => {
+  /** Marks a link as a browser would hold it, whose cookie the next read finds. */
+  const mark = async (token: string) => {
+    await markLinkDone(token)
+    const [name, value, options] = jar.set.mock.calls.at(-1)!
+    jar.values.set(name, value)
+    return { name, value, options }
+  }
+
+  it("holds a link Save is done with, for the 15 minutes any link has, and never its token", async () => {
+    expect(await isLinkDone("head.asha.sig")).toBe(false)
+
+    const { name, value, options } = await mark("head.asha.sig")
+
+    expect(name).toBe("__Host-ak_reset_done")
+    expect(value).not.toContain("asha")
+    expect(options).toEqual({
+      httpOnly: true,
+      sameSite: "lax",
+      secure: true,
+      path: "/",
+      maxAge: 15 * 60,
+    })
+    expect(await isLinkDone("head.asha.sig")).toBe(true)
+    expect(await isLinkDone("head.other.sig")).toBe(false)
+  })
+
+  it("holds an older link beside a newer one, the newest ten", async () => {
+    const links = Array.from({ length: 11 }, (_, index) => `head.link${index}.sig`)
+    for (const link of links) await mark(link)
+
+    const done = await Promise.all(links.map(isLinkDone))
+    expect(done).toEqual([false, ...Array<boolean>(10).fill(true)])
+  })
+
+  it("reads a cookie the store didn't write as no link's", async () => {
+    jar.values.set("__Host-ak_reset_done", "..x")
+    expect(await isLinkDone("head.asha.sig")).toBe(false)
   })
 })
 

@@ -11,10 +11,10 @@ const { saveAbout } = require("../e2e/stack/about.ts")
 // draw their whole page only for a browser holding a registration waiting for its code or a live
 // password link, so a row with `state` loads with that cookie, as Register and the password
 // email's link would leave it: a registration whose code went just now, for an email of the store's
-// own test domain, and a link's token signed by no one, since the page reads its claims for the
-// email and the minutes left and sends it to the backend only on Save (ADR 0130, ADR 0131). Every
-// other row loads as a visitor holding none of them. Lighthouse clears no cookie between loads, so
-// the script sets or removes each for every load.
+// own test domain, and the token of a link that Forgot emailed the shopper, since the page asks the
+// backend what became of its link and a made-up one would draw the expired link's page (ADR 0130, ADR
+// 0131, ADR 0196). Every other row loads as a visitor holding none of them. Lighthouse clears no
+// cookie between loads, so the script sets or removes each for every load.
 //
 // The /about row loads with six photographs, and the stack starts with no saved version. So the
 // script saves one before that row's first load, as the operator does (ADR 0175), and not the seed,
@@ -53,11 +53,15 @@ const post = (route, body, headers = {}) =>
     body: JSON.stringify(body),
   })
 
-/** The code in the newest code email to the shopper, from the fake SES. */
-async function emailedCode() {
+/** The text of every email to the shopper, from the fake SES, the newest last. */
+async function emails() {
   const response = await fetch(`${FAKES}/ses/sent?to=${encodeURIComponent(SHOPPER.email)}`)
-  const { messages } = await response.json()
-  const code = messages.at(-1)?.text?.match(/\b\d{6}\b/)?.[0]
+  return (await response.json()).messages.map(({ text }) => text ?? "")
+}
+
+/** The code in the newest code email to the shopper. */
+async function emailedCode() {
+  const code = (await emails()).at(-1)?.match(/\b\d{6}\b/)?.[0]
   if (!code) throw new Error("no code email reached the fake SES: is stack.sh's fake running?")
   return code
 }
@@ -94,8 +98,6 @@ async function sessionToken() {
   return token
 }
 
-const base64url = (value) => Buffer.from(JSON.stringify(value)).toString("base64url")
-
 /** The registration Register keeps once its code was sent (apps/storefront/src/lib/medusa/cookies.ts). */
 function registration(nowSeconds) {
   return encodeURIComponent(
@@ -110,10 +112,42 @@ function registration(nowSeconds) {
   )
 }
 
-/** A password link's token with the claims Reset reads, live for the next few minutes. */
-function resetToken(nowSeconds) {
-  const claims = { purpose: "reset", entity_id: STATE_EMAIL, exp: nowSeconds + 5 * 60 }
-  return `${base64url({ alg: "none", typ: "JWT" })}.${base64url(claims)}.lhci`
+/** The tokens of the password links emailed to the shopper, the newest last. */
+const emailedLinks = async () =>
+  (await emails()).flatMap((text) => text.match(/(?<=\/reset-password\/)[\w.-]+/) ?? [])
+
+/**
+ * The token of a password link that works for five minutes more, asked of Forgot as the storefront
+ * asks. Forgot takes 10 requests an hour for one email, so every load shares one link while it lasts.
+ */
+let link
+async function resetToken(nowSeconds) {
+  if (link && link.exp > nowSeconds + 5 * 60) return link.token
+  // Forgot emails an account alone, so the shopper registers first.
+  await sessionToken()
+  const before = (await emailedLinks()).length
+  // Not `post`: Forgot's 201 has no JSON to read.
+  const answer = await fetch(`${BACKEND_URL}/auth/customer/emailpass/reset-password`, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...CHECKED },
+    body: JSON.stringify({ identifier: SHOPPER.email }),
+  })
+  if (!answer.ok) throw new Error(`Forgot answered ${answer.status}: no link to load Reset with`)
+  // The email goes after the answer.
+  for (let tries = 0; (await emailedLinks()).length === before; tries += 1) {
+    if (tries === 100) throw new Error("no password link reached the fake SES in 10 seconds")
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+  const token = (await emailedLinks()).at(-1)
+  // Without the form the row would pass on a lighter page than the shopper's.
+  const cookie = `${NAMES.reset}=${token}`
+  const page = await (
+    await fetch(`${STOREFRONT_URL}/reset-password`, { headers: { cookie } })
+  ).text()
+  if (!page.includes("Save password")) throw new Error("/reset-password shows no form for its link")
+  const { exp } = JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString("utf8"))
+  link = { token, exp }
+  return token
 }
 
 /**
@@ -142,7 +176,7 @@ async function cookiesFor(row) {
   const nowSeconds = Math.floor(Date.now() / 1000)
   if (row?.session) return { session: await sessionToken() }
   if (row?.state === "register") return { register: registration(nowSeconds) }
-  if (row?.state === "reset") return { reset: resetToken(nowSeconds) }
+  if (row?.state === "reset") return { reset: await resetToken(nowSeconds) }
   return {}
 }
 

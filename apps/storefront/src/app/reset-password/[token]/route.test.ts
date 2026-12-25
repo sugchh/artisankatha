@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-import { writeResetToken } from "@/lib/medusa/cookies"
+import { clearResetToken, writeResetToken } from "@/lib/medusa/cookies"
 
 import { GET } from "./route"
 
@@ -12,7 +12,7 @@ import { GET } from "./route"
 
 // The route reads the link's claims through lib/password, whose calls are server-only.
 vi.mock("server-only", () => ({}))
-vi.mock("@/lib/medusa/cookies", () => ({ writeResetToken: vi.fn() }))
+vi.mock("@/lib/medusa/cookies", () => ({ clearResetToken: vi.fn(), writeResetToken: vi.fn() }))
 
 const get = (token: string) =>
   GET(new Request(`http://storefront.localhost:8080/reset-password/${token}`), {
@@ -51,5 +51,14 @@ describe("GET /reset-password/[token]", () => {
       expect(response.headers.get("location")).toBe("/reset-password")
     }
     expect(writeResetToken).not.toHaveBeenCalled()
+  })
+
+  // ADR 0196: with the earlier link's cookie left, an expired link would open the earlier one's form.
+  it("lets go of the link opened before when this one can't work, so the page is about this one", async () => {
+    await get(linkFor("asha@example.com", Date.now() / 1000 - 1))
+    expect(clearResetToken).toHaveBeenCalledTimes(1)
+
+    await get(linkFor("asha@example.com"))
+    expect(clearResetToken).toHaveBeenCalledTimes(1)
   })
 })

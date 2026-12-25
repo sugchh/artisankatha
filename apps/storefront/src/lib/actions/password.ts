@@ -15,8 +15,8 @@ import { safeReturnPath, signInRefusedPath } from "@/lib/auth-return-path"
 import { readAccount, readForAccount } from "@/lib/data/account"
 import { DETAILS_PATH, passwordStepPath } from "@/lib/details-form"
 import {
-  clearResetToken,
   clearTypedEmail,
+  markLinkDone,
   readResetToken,
   writeSessionToken,
   writeTypedEmail,
@@ -48,7 +48,9 @@ import { moveBagToCustomer } from "@/lib/sign-in"
 // Forgot gives one answer whatever the email. Your details' Change password makes the same request
 // for the account's own email, and comes back to Your details (ADR 0136). Reset checks the shared
 // rule for the link's email before the backend spends the link, saves the password, which signs
-// the account out everywhere, and signs the shopper in on this device with it.
+// the account out everywhere, and signs the shopper in on this device with it. A link it saved
+// through, or that the backend refused, is marked as done with and stays in its cookie, so the page
+// says what became of it (ADR 0196).
 
 /** Sign in's form as read: the email as every call to Medusa has it, the password as typed. */
 type SignInForm = Readonly<{ email: string; password: string; next: string }>
@@ -170,15 +172,15 @@ async function pathAfterReset(token: string, email: string, password: string): P
   try {
     await saveNewPassword(token, password)
   } catch (error) {
-    // Spent or refused: the page shows the expired link once its cookie is gone.
     if (!isUnauthorized(error)) {
       reportFailure("password_save_failed", error)
       return resetRefusedPath("failed")
     }
-    await clearResetToken()
+    // Refused for good: the page keeps the link, and says what became of it (ADR 0196).
+    await markLinkDone(token)
     return RESET_PATH
   }
-  await clearResetToken()
+  await markLinkDone(token)
   let session: string | null
   try {
     session = await signInWithPassword(email, password)

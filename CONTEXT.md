@@ -114,6 +114,10 @@ _Avoid_: Notification (that is the emails alone), side effect, event (what Medus
 The link in every order email to the shopper, `<storefront>/order/<token>`, that opens the order, its steps and its invoice in any browser, with no sign-in, for 7 days from that email. Its token names the order and when it ends, signed with the backend's `ORDER_LINK_SECRET`; the storefront moves it into the 24-hour order cookie and shows the order at `/order/view` (ADR 0145).
 _Avoid_: Magic link (that signs a person in; this opens one order), guest link, tracking link (the courier's)
 
+**Password link**:
+The link in the email that Forgot sends, `<storefront>/reset-password/<token>`, that lets a shopper choose a new password, once, within 15 minutes. It is live until then unless it was used, when a password was saved since it was sent, or replaced, when a newer link took its place. After its 15 minutes it is expired, whatever became of it (ADR 0196).
+_Avoid_: Reset link, magic link (this signs nobody in until a password is saved), spent link (say used)
+
 **Tax invoice**:
 The GST record of what an order charged, one issued per order, numbered in its financial year (`AK/26-27/000123`) when the operator issues it, and drawn as a PDF on each download: SPECTRA as the seller, the buyer, the place of supply, each line's HSN, taxable value and tax, and the parcel's Legal Metrology declaration on a page of its own (ADR 0140).
 _Avoid_: Receipt, bill, order invoice
