@@ -357,7 +357,10 @@ export function recordsAfter(
 ): Readonly<{ records: readonly RecordedRefund[]; failed: readonly RecordedRefund[] }> {
   const known = recorded.map((entry) => {
     const refund = held.find(({ id }) => id === entry.refund_id)
-    return refund ? { ...entry, status: refund.status, utr_or_arn: refund.utr_or_arn } : entry
+    // The amount stays as it was recorded: one from the dashboard can be for a part of its own alone.
+    return refund
+      ? { ...entry, ...recordOf(entry.receipt, { ...refund, amount: entry.amount }) }
+      : entry
   })
   // One whose answer was lost as it was sent again is on the order already, and in no record.
   const unheard = rows.filter(succeeded).flatMap((row) =>
@@ -380,8 +383,54 @@ export function recordsAfter(
 /** What a payment's data records of a refund at Razorpay, under the receipt that its row goes by. */
 export const recordOf = (
   receipt: string,
-  { id, amount, status, utr_or_arn }: RazorpayRefund
-): RecordedRefund => ({ refund_id: id, receipt, amount, status, utr_or_arn })
+  { id, amount, status, utr_or_arn, created_at }: RazorpayRefund
+): RecordedRefund => ({
+  ...{ refund_id: id, receipt, amount, status, utr_or_arn },
+  ...(created_at !== undefined && { created_at }),
+})
+
+/** What the answer to a press of Refund says of the payment's refunds, each by Razorpay's id of it. */
+export type Telling = Readonly<{
+  /** Those that it speaks of, which have gone. */
+  told: string[]
+  /** What else the press may have been for than what they come to, in paise. */
+  amounts: number[]
+  /** Those that the operator was asked about, and meant to send another beside. */
+  meant: string[]
+}>
+
+/**
+ * What a payment's data records of its refunds once a press was answered about them. After an answer in
+ * words, the amounts that the press may have been for are held (ADR 0198).
+ */
+export function recordsTold(
+  recorded: readonly RecordedRefund[],
+  { told, amounts, meant }: Telling,
+  inWords: boolean,
+  told_at: string
+): readonly RecordedRefund[] {
+  const spokenOf = recorded.filter(({ refund_id }) => told.includes(refund_id))
+  const inAll = spokenOf.reduce((sum, { amount }) => sum + amount, 0)
+  return recorded.map((entry) => {
+    if (spokenOf.includes(entry)) {
+      const held_for = [...new Set([entry.amount, inAll, ...amounts])]
+      return { ...entry, told_at, ...(inWords && { held_for }) }
+    }
+    if (!meant.includes(entry.refund_id)) return entry
+    const { held_for: _, ...letGo } = entry
+    return letGo
+  })
+}
+
+/** The refunds that went, and that a press for one of these amounts, in paise, is asked about first. */
+export const heldFor = (
+  recorded: readonly RecordedRefund[],
+  asks: readonly number[]
+): readonly RecordedRefund[] =>
+  recorded.filter(
+    ({ status, held_for }) =>
+      status !== "failed" && (held_for ?? []).some((amount) => asks.includes(amount))
+  )
 
 /** What an order's own sums say of its refunds, as Query reads them, in rupees. */
 export type RefundSums = Readonly<{

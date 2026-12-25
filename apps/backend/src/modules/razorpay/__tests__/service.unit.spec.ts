@@ -597,6 +597,15 @@ describe("the razorpay payment provider", () => {
       })
     })
 
+    it("records when Razorpay made it, by Razorpay's own clock", async () => {
+      const { razorpay } = provider({
+        paymentRefunds: async () => [],
+        refund: async () => refund({ created_at: 1_790_000_060 }),
+      })
+      const { data } = await refundOf(razorpay, "500")
+      expect(data!.refunds).toEqual([expect.objectContaining({ created_at: 1_790_000_060 })])
+    })
+
     it("does not refund twice under one receipt: a retry records the refund Razorpay already made", async () => {
       const earlier = {
         refund_id: "rfnd_Earlier01",

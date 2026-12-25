@@ -2,6 +2,7 @@ import type { RazorpayRefund } from "../../modules/razorpay/client"
 import type { RecordedRefund } from "../../modules/razorpay/payments"
 import {
   creditedTwice,
+  heldFor,
   largerByHand,
   madeByHandSince,
   neverSeen,
@@ -9,6 +10,7 @@ import {
   offerOf,
   owedNow,
   recordsAfter,
+  recordsTold,
   refundWork,
   refundsNotRecorded,
   refundsToFinish,
@@ -235,6 +237,23 @@ describe("recordsAfter", () => {
     })
   })
 
+  it("keeps Razorpay's own time of a refund, also of one that was recorded without it", () => {
+    const before = [entry("rfnd_1", "ref_A", 500)]
+    const list = [
+      held("rfnd_1", 500, "ref_A", { created_at: 1_790_000_060 }),
+      held("rfnd_3", 300, "ref_B", { created_at: 1_790_000_120 }),
+    ]
+    const rows = [row("ref_A", 500), row("ref_B", 300)]
+    const { records } = recordsAfter(rows, before, list, [])
+    expect(records.map(({ created_at }) => created_at)).toEqual([1_790_000_060, 1_790_000_120])
+    // A list without the time takes nothing away, and changes nothing.
+    const untimed = list.map(({ created_at: _, ...one }) => one)
+    expect(recordsAfter(rows, records, untimed, []).records).toStrictEqual(records)
+    expect(recordsAfter([rows[0]!], before, [untimed[0]!], []).records).toStrictEqual([
+      { ...before[0], status: "processed" },
+    ])
+  })
+
   it("keeps the mark of one that a press was answered about", () => {
     const marked = {
       ...entry("rfnd_1", "ref_A", 500, "failed"),
@@ -266,6 +285,63 @@ describe("recordsAfter", () => {
     expect(recordsAfter([], [], [held("rfnd_9", 1598, null)], replaced).records).toEqual([
       entry("rfnd_9", "ref_A", 500, "processed"),
     ])
+  })
+})
+
+describe("recordsTold and heldFor", () => {
+  const AT = "2026-12-21T09:00:00.000Z"
+  const three = [
+    entry("rfnd_1", "ref_A", 200),
+    entry("rfnd_2", "ref_B", 300),
+    entry("rfnd_3", "ref_C", 700),
+  ]
+  const nothingElse = { amounts: [], meant: [] }
+  const both = { ...nothingElse, told: ["rfnd_1", "rfnd_2"] }
+  const askedAbout = (records: readonly RecordedRefund[], ...asks: number[]) =>
+    heldFor(records, asks).map(({ refund_id }) => refund_id)
+
+  it("marks the refunds that an answer spoke of, and holds none of them when it said that the press was done", () => {
+    const [first, second, third] = three
+    expect(recordsTold(three, both, false, AT)).toEqual([
+      { ...first, told_at: AT },
+      { ...second, told_at: AT },
+      third,
+    ])
+  })
+
+  it("holds each that it told of in words for its own amount, and all of them for what they come to", () => {
+    const records = recordsTold(three, both, true, AT)
+    expect(records.map(({ told_at }) => told_at)).toEqual([AT, AT, undefined])
+    expect(askedAbout(records, 20_000)).toEqual(["rfnd_1"])
+    expect(askedAbout(records, 30_000)).toEqual(["rfnd_2"])
+    expect(askedAbout(records, 50_000)).toEqual(["rfnd_1", "rfnd_2"])
+    // The last part of a payment is a paisa less than what was typed: either is what is asked for.
+    expect(askedAbout(records, 29_999, 30_000)).toEqual(["rfnd_2"])
+    expect(askedAbout(records, 70_000)).toEqual([])
+    expect(askedAbout(records, 5_000)).toEqual([])
+  })
+
+  it("holds the rest of a refund that the bank failed for the whole of it too", () => {
+    const rest = { ...nothingElse, told: ["rfnd_1"], amounts: [50_000] }
+    const records = recordsTold(three, rest, true, AT)
+    expect([askedAbout(records, 20_000), askedAbout(records, 50_000)]).toEqual([
+      ["rfnd_1"],
+      ["rfnd_1"],
+    ])
+  })
+
+  it("lets go of those that the operator sent another beside, and of no other", () => {
+    const records = recordsTold(three, both, true, AT)
+    const another = { ...nothingElse, told: ["rfnd_3"], meant: ["rfnd_1"] }
+    const after = recordsTold(records, another, false, "2026-12-21T10:00:00.000Z")
+    expect(askedAbout(after, 20_000)).toEqual([])
+    expect(askedAbout(after, 30_000)).toEqual(["rfnd_2"])
+    expect(after[0]).toEqual({ ...three[0], told_at: AT })
+  })
+
+  it("holds nothing for one that Razorpay failed since", () => {
+    const [first, ...others] = recordsTold(three, both, true, AT)
+    expect(askedAbout([{ ...first!, status: "failed" }, ...others], 20_000)).toEqual([])
   })
 })
 

@@ -118,7 +118,7 @@ medusaIntegrationTestRunner({
           bankFails(orderId)
           expect(await refund(orderId, 874.13)).toEqual({
             status: 400,
-            said: "Razorpay had failed the ₹874.13 refund that the order shows already, so this press sent that one again, and no other. If you meant another ₹874.13, press Refund again.",
+            said: "Razorpay had failed the ₹874.13 refund that the order shows already, so this press sent that one again, and no other. The store asks for a refund reason before it sends another ₹874.13.",
           })
           expect(givenBack(orderId)).toEqual([874.13])
           expect((await operator.moneyOf(orderId)).recorded).toEqual([
@@ -315,7 +315,7 @@ medusaIntegrationTestRunner({
           ])
           expect(await refund(orderId, 300)).toEqual({
             status: 400,
-            said: "Nothing was sent now. Razorpay already held a refund of ₹300 and one of ₹500 that the store didn't know of, and the order shows it now. Press Refund again only if you want to send another ₹300. The ₹500 is what Razorpay had failed before, and no new refund.",
+            said: "Nothing was sent now. Razorpay already held a refund of ₹300 and one of ₹500 that the store didn't know of, and the order shows it now. The store asks for a refund reason before it sends another ₹300. The ₹500 is what Razorpay had failed before, and no new refund.",
           })
 
           const { reference } = await desk.shipped(orderId)
