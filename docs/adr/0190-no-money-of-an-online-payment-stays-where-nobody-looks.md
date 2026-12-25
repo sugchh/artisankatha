@@ -34,7 +34,7 @@ Whether Razorpay captures a payment by itself is a setting of its account. One t
 
 ## When an attempt's time is over
 
-- Its 72 hours count from the deadline it was made with. A late payment takes its pieces again and moves the deadline ten minutes ahead at each visit, and the 72 hours moved with it. So a payment that couldn't make its order was tried every hour without end, and held the piece for ten minutes of each.
+- Its 72 hours count from the deadline it was made with, whatever its status (ADR 0210 has where a try leaves the deadline). A late payment takes its pieces again and moves the deadline ten minutes ahead at each visit, and the 72 hours moved with it. So a payment that couldn't make its order was tried every hour without end, and held the piece for ten minutes of each.
 - Once they are over, the attempt gets one last look at Razorpay, whatever its status. Until now one that was `active` or `settling` by then was never visited again.
   - Money that made no order goes back.
   - An attempt that nobody paid ends as `abandoned`.
