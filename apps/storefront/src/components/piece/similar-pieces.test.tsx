@@ -29,35 +29,37 @@ const piece = (n: number): Piece => ({
   left: null,
 })
 
-/** The row as the server draws it for the first `count` of four pieces. */
+/** The row as the server draws it for the first `count` of five pieces. */
 const row = (count: number) =>
-  renderToStaticMarkup(<SimilarPieces pieces={[1, 2, 3, 4].slice(0, count).map(piece)} />)
+  renderToStaticMarkup(<SimilarPieces pieces={[1, 2, 3, 4, 5].slice(0, count).map(piece)} />)
 
 describe("SimilarPieces", () => {
-  it("draws nothing for fewer than three pieces", () => {
+  it("draws nothing with no similar piece", () => {
     expect(row(0)).toBe("")
-    expect(row(2)).toBe("")
   })
 
-  it("is a section named by its h2, each card's name an h3 under it, from three pieces", () => {
-    const three = row(3)
-    expect(three).toMatch(/^<section aria-labelledby="similar-heading"/)
-    expect(three).toContain(
-      '<h2 id="similar-heading" class="text-h2 text-kajal">Similar pieces</h2>'
-    )
-    expect(three.match(/<h3/g)).toHaveLength(3)
+  it("is a section named by its h2, each card's name an h3 under it, from one piece (ADR 0181)", () => {
+    for (const count of [1, 2, 3]) {
+      const markup = row(count)
+      expect(markup).toMatch(/^<section aria-labelledby="similar-heading"/)
+      expect(markup).toContain(
+        '<h2 id="similar-heading" class="text-h2 text-kajal">Similar pieces</h2>'
+      )
+      expect(markup.match(/<h3/g)).toHaveLength(count)
+    }
   })
 
-  it("shows every card at every width: two across, three from 640 px and four from 768 px (ADR 0073)", () => {
-    const four = row(4)
-    const cells = four.match(/<li class="[^"]*"/g) ?? []
-    expect(cells).toHaveLength(4)
-    expect(cells.join(" ")).not.toContain("hidden")
-    expect(four).toMatch(
-      /<ul role="list" class="grid grid-cols-2 [^"]*sm:grid-cols-3 [^"]*md:grid-cols-4/
+  it("is two across, three from 640 px, four from 768 px and five from 1,024 px, and hides only a fifth card with no place (ADR 0181)", () => {
+    const five = row(5)
+    const cells = five.match(/<li class="[^"]*"/g) ?? []
+    expect(cells).toHaveLength(5)
+    expect(cells.slice(0, 4).join(" ")).not.toContain("hidden")
+    expect(cells[4]).toMatch(/max-sm:hidden md:max-lg:hidden"$/)
+    expect(five).toMatch(
+      /<ul role="list" class="grid grid-cols-2 [^"]*sm:grid-cols-3 [^"]*md:grid-cols-4 lg:grid-cols-5/
     )
-    expect(four).toContain(
-      'sizes="(min-width: 90rem) 310px, (min-width: 48rem) 22vw, (min-width: 40rem) 30vw, 44vw"'
+    expect(five).toContain(
+      'sizes="(min-width: 90rem) 243px, (min-width: 64rem) calc(20vw - 35px), (min-width: 48rem) 22vw, (min-width: 40rem) 30vw, 44vw"'
     )
   })
 
@@ -66,8 +68,8 @@ describe("SimilarPieces", () => {
   })
 
   it("lets every photograph wait until it nears the screen, with no priority of its own", () => {
-    const four = row(4)
-    expect(four.match(/<img[^>]*loading="lazy"/g)).toHaveLength(4)
-    expect(four).not.toMatch(/fetchpriority/i)
+    const five = row(5)
+    expect(five.match(/<img[^>]*loading="lazy"/g)).toHaveLength(5)
+    expect(five).not.toMatch(/fetchpriority/i)
   })
 })

@@ -14,11 +14,12 @@ import { CashCard } from "@/components/commerce/cash-card"
 import { CheckoutLink } from "@/components/commerce/checkout-link"
 import { OrderSummary } from "@/components/commerce/order-summary"
 import { ChalkAside } from "@/components/editorial/chalk-aside"
-import { JUST_IN_ROW, JustInRow } from "@/components/editorial/just-in"
+import { JustInRow } from "@/components/editorial/just-in"
 import { EmptyState } from "@/components/feedback/empty-state"
 import { PAUSE_NOTICE_ID, PauseNotice } from "@/components/feedback/pause-notice"
 import { CRAFTS_OF_INDIA, NEW_IN } from "@/components/layout/navigation"
 import { Photograph, type PhotoFetch } from "@/components/piece/photograph"
+import { ROW_PIECES } from "@/components/piece/piece-card"
 import { StockMarkIcon } from "@/components/piece/stock-line"
 import { FLUSH, buttonVariants, flushLink, rowButton } from "@/components/ui/button-variants"
 import { FactTag } from "@/components/ui/fact-tag"
@@ -99,7 +100,7 @@ const NAME = "-my-1 inline-block py-1 text-kajal no-underline hover:underline"
 const lineFetch = (index: number) => (index === 0 ? "high" : index < 3 ? "eager" : "lazy")
 
 // The empty bag's row of the newest pieces sits on a phone's first screen, under the panel, so its
-// first two photographs, the ones a phone shows there, are fetched first. The other two wait.
+// first two photographs, the ones a phone shows there, are fetched first. The others wait.
 const newestFetch = (index: number) => (index < 2 ? "high" : "lazy")
 
 /**
@@ -318,7 +319,7 @@ export default async function BagPage() {
   if (!bag || bag.count === 0) {
     return (
       <BagForms lineIds={[]}>
-        <EmptyBag newest={await readNewest(JUST_IN_ROW)} />
+        <EmptyBag newest={await readNewest(ROW_PIECES)} />
       </BagForms>
     )
   }

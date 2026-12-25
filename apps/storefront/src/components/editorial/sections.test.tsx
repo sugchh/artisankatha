@@ -209,29 +209,32 @@ describe("Just in at the stall", () => {
 describe("Just in as one row, under a page that already leads to the newest pieces", () => {
   const row = (pieces: Piece[]) => renderToStaticMarkup(<JustInRow pieces={pieces} />)
 
-  it("draws the four newest named by its h2, every one at every width, with no link of its own", () => {
-    const html = row(SIX.slice(0, 4))
+  it("draws the five newest named by its h2, five across from 1,024 px, with no link of its own", () => {
+    const html = row(SIX.slice(0, 5))
 
     expect(html).toMatch(/^<section aria-labelledby="just-in-heading"/)
     expect(html).toMatch(/<h2 id="just-in-heading"[^>]*>Just in at the stall<\/h2>/)
-    expect(tags(html, "h3")).toHaveLength(4)
+    expect(tags(html, "h3")).toHaveLength(5)
     expect(html).not.toContain("See everything new")
     expect(html).not.toContain("Kantha, Birbhum")
-    // Two across on a phone, three from 640 px, four from 768 px: no card hides (ADR 0073).
-    expect(tags(html, "li").join(" ")).not.toContain("hidden")
+    // Laid out as the home's: four show at every width, and the fifth where its row has a place for
+    // it (ADR 0181).
+    const items = tags(html, "li")
+    expect(items.slice(0, 4).join(" ")).not.toContain("hidden")
+    expect(items[4]).toMatch(/max-sm:hidden md:max-lg:hidden/)
     expect(html).toMatch(
-      /<ul role="list" class="grid grid-cols-2 [^"]*sm:grid-cols-3 [^"]*md:grid-cols-4/
+      /<ul role="list" class="grid grid-cols-2 [^"]*sm:grid-cols-3 [^"]*md:grid-cols-4 lg:grid-cols-5/
     )
     expect(html).toContain(
-      'sizes="(min-width: 90rem) 310px, (min-width: 48rem) 22vw, (min-width: 40rem) 30vw, 44vw"'
+      'sizes="(min-width: 90rem) 243px, (min-width: 64rem) calc(20vw - 35px), (min-width: 48rem) 22vw, (min-width: 40rem) 30vw, 44vw"'
     )
   })
 
-  it("loads the first two cards' photographs at once at low priority, and lets the other two wait", () => {
-    const html = row(SIX.slice(0, 4))
+  it("loads the first two cards' photographs at once at low priority, and lets the others wait", () => {
+    const html = row(SIX.slice(0, 5))
     const images = tags(html, "img")
 
-    expect(images).toHaveLength(4)
+    expect(images).toHaveLength(5)
     for (const image of images.slice(0, 2))
       expect(image).toMatch(/loading="eager" fetchPriority="low"/)
     for (const image of images.slice(2)) expect(image).toMatch(/loading="lazy"(?!.*fetchPriority)/)

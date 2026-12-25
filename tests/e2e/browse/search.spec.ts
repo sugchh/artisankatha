@@ -428,6 +428,7 @@ test("a search finds a piece by its kind, its material and its state, and a craf
 
 test("the filters keep the term, and an emptied search shows its newest pieces", async ({
   page,
+  isMobile,
 }) => {
   await page.goto("/search?q=kantha")
   const main = page.getByRole("main")
@@ -447,7 +448,7 @@ test("the filters keep the term, and an emptied search shows its newest pieces",
   await page.goto("/search?q=kantha&type=basket")
   await expectPageHeading(main, "0 pieces for kantha")
   await expect(main.getByRole("heading", { name: "Newest pieces" })).toBeVisible()
-  await expect(main.getByRole("article")).toHaveCount(4)
+  await expect(main.getByRole("article")).toHaveCount(isMobile ? 4 : 5)
   await expectNoOverflow(page)
 })
 

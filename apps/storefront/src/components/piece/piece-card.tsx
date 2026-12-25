@@ -16,12 +16,15 @@ export const firstRowFetch = (index: number): PhotoFetch =>
   index < 2 ? "high" : index < 4 ? "eager" : "lazy"
 
 /**
- * How a grid lays its cards out. Each is two across on a phone and three from 640 px. `grid`, a
- * listing's, turns five across at 1,024 px. `four`, a row of pieces, turns four across at 768 px
- * (ADR 0073), and `five`, the home's Just in, turns five across at 1,024 px after that (ADR 0176).
- * Beside the facet panel, from 1,440 px, each is four across.
+ * How a grid lays its cards out. Each is two across on a phone, three from 640 px and five from
+ * 1,024 px (ADR 0176), and four beside the facet panel, from 1,440 px. `grid` is a listing's.
+ * `row`, one row of the newest or similar pieces, is also four across from 768 px (ADR 0073), and
+ * hides a card its rows have no place for (ADR 0181).
  */
-type GridLayout = "grid" | "four" | "five"
+type GridLayout = "grid" | "row"
+
+/** How many pieces a row holds where it is widest. */
+export const ROW_PIECES = 5
 
 // How wide a card is, for the browser to pick a photograph of that width before it lays the page out.
 // Five across, a card is a fifth of the screen less 35 px, its share of the margins and gaps. It is
@@ -31,18 +34,26 @@ const FIVE_ACROSS = "(min-width: 64rem) calc(20vw - 35px)"
 const FOUR_ACROSS = "(min-width: 48rem) 22vw"
 
 /** What each layout adds to the grid's two and three across, and how wide its cards are. */
-const LAYOUTS: Record<GridLayout, Readonly<{ columns: string; widest: string; sizes: string }>> = {
-  grid: { columns: "lg:grid-cols-5", widest: "243px", sizes: FIVE_ACROSS },
-  four: { columns: "md:grid-cols-4", widest: "310px", sizes: FOUR_ACROSS },
-  five: {
-    columns: "md:grid-cols-4 lg:grid-cols-5",
-    widest: "243px",
-    sizes: `${FIVE_ACROSS}, ${FOUR_ACROSS}`,
-  },
+const LAYOUTS: Record<GridLayout, Readonly<{ columns: string; sizes: string }>> = {
+  grid: { columns: "lg:grid-cols-5", sizes: FIVE_ACROSS },
+  row: { columns: "md:grid-cols-4 lg:grid-cols-5", sizes: `${FIVE_ACROSS}, ${FOUR_ACROSS}` },
 }
+const WIDEST = "243px"
 const GRID = "grid grid-cols-2 gap-x-3 sm:grid-cols-3 sm:gap-x-5 lg:gap-x-6"
 /** The facet panel takes three of the twelve columns, and leaves a card 227 px. */
 const BESIDE_PANEL = { columns: "xl:grid-cols-4", widest: "227px" } as const
+
+/**
+ * Where a row hides a card, by its place, so that none stands alone on a second line. The fifth
+ * shows where the rows are three across, from 640 to 767 px, and where the row is five, from
+ * 1,024 px. A sixth, which only the home has, shows from 640 to 767 px alone.
+ */
+const hiddenInRow = (index: number, besidePanel: boolean) =>
+  index < 4
+    ? undefined
+    : index === 4
+      ? cn("max-sm:hidden md:max-lg:hidden", besidePanel && "xl:hidden")
+      : "max-sm:hidden md:hidden"
 
 // The space between two rows of cards stands under each card, inside its cell, and the grid takes the
 // last row's back. A row gap of the grid's own would be the least height of every row a card spans:
@@ -59,17 +70,15 @@ const SUBGRID = "row-span-4 grid grid-rows-subgrid gap-y-0"
 
 /**
  * The pieces as a list of cards. Their names are h2 straight under the page's h1, and one level
- * under a section's heading. `cellClassName` gives a card's cell classes by its place, for a card
- * that a narrow row leaves out. `photoFetch` says how each card fetches its photograph by its
- * place: by default as the first row of a grid in the first screen. `besidePanel` says the facet
- * panel stands beside the grid from 1,440 px. `layout` is a listing's grid by default, `four` for a
- * row of pieces, or `five` for the home's Just in.
+ * under a section's heading. `photoFetch` says how each card fetches its photograph by its place: by
+ * default as the first row of a grid in the first screen. `besidePanel` says the facet panel stands
+ * beside the grid from 1,440 px. `layout` is a listing's grid by default, or `row` for one row of
+ * pieces.
  */
 export function PieceGrid({
   pieces,
   as,
   className,
-  cellClassName,
   photoFetch = firstRowFetch,
   besidePanel = false,
   layout = "grid",
@@ -77,20 +86,22 @@ export function PieceGrid({
   pieces: readonly Piece[]
   as: "h2" | "h3" | "h4"
   className?: string
-  cellClassName?: (index: number) => string | undefined
   photoFetch?: (index: number) => PhotoFetch
   besidePanel?: boolean
   layout?: GridLayout
 }) {
-  const { columns, widest, sizes } = LAYOUTS[layout]
-  const cardSizes = `(min-width: 90rem) ${besidePanel ? BESIDE_PANEL.widest : widest}, ${sizes}, (min-width: 40rem) 30vw, 44vw`
+  const { columns, sizes } = LAYOUTS[layout]
+  const cardSizes = `(min-width: 90rem) ${besidePanel ? BESIDE_PANEL.widest : WIDEST}, ${sizes}, (min-width: 40rem) 30vw, 44vw`
   return (
     <ul
       role="list"
       className={cn(GRID, columns, besidePanel && BESIDE_PANEL.columns, ROWS, className)}
     >
       {pieces.map((piece, index) => (
-        <li key={piece.handle} className={cn(SUBGRID, CELL, cellClassName?.(index))}>
+        <li
+          key={piece.handle}
+          className={cn(SUBGRID, CELL, layout === "row" && hiddenInRow(index, besidePanel))}
+        >
           <PieceCard piece={piece} as={as} fetch={photoFetch(index)} sizes={cardSizes} />
         </li>
       ))}
