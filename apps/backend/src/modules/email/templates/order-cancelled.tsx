@@ -76,7 +76,7 @@ export const orderCancelled: EmailTemplate<Data> = {
           ) : started > 0 ? (
             <Text style={paragraph}>
               We&apos;ve started a refund of everything you paid, {refund}, back to the account you
-              paid from. It should reach you within {REFUND_WORKING_DAYS}, often sooner.
+              paid from. It should reach you within {REFUND_WORKING_DAYS}.
             </Text>
           ) : null}
           <Panel>
