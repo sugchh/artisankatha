@@ -128,6 +128,7 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 - Sentry tells you once a day of an order paid online whose parcel is back in the warehouse and whose money isn't back with the shopper, `returned_not_refunded`, with the amount that is still to go. It goes on until all of it has gone, the delivery included. When another parcel of the order isn't back, it tells you of the price of the pieces that you received. `deploy/README.md` says what to do.
 - Create shipment goes on with an order whose phone number you corrected after a first press had stopped. It replaces the invoice and the courier's order once, and the next press books the parcel. The new invoice names whom the parcel goes to, with the corrected number, beside the buyer. Until now each press cancelled the last invoice and started again, so the parcel never left.
 - An online payment that the store can't make an order of goes back within an hour once three days have passed since its 10 minutes, and its pieces are on sale again. What Razorpay itself says of a payment decides whether it makes an order.
+- A shopper who was signed out while paying online, as by Sign out in another tab, reads on Sign in: "We're checking your payment. Sign in to see your order, and don't pay again." Signing in opens the payment's page, and then the order. Until now Sign in said nothing of the payment.
 
 ### Removed
 

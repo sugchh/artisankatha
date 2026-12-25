@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { readOrderedBagId } from "@/lib/data/bag"
 import { readCheckout, readPayments } from "@/lib/data/checkout"
 import { readDelivery } from "@/lib/data/delivery"
-import { clearCartId } from "@/lib/medusa/cookies"
+import { clearCartId, writePayingAttempt } from "@/lib/medusa/cookies"
 import { reportFailure } from "@/lib/report"
 import { transferBag } from "@/lib/sign-in"
 
@@ -39,6 +39,7 @@ vi.mock("@/lib/report", () => ({ reportFailure: vi.fn() }))
 vi.mock("@/lib/medusa/cookies", () => ({
   clearCartId: vi.fn(),
   readSessionToken: vi.fn(async () => "a-token"),
+  writePayingAttempt: vi.fn(),
 }))
 vi.mock("@/lib/medusa/request", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/medusa/request")>()),
@@ -156,6 +157,19 @@ describe("startPayment and the payment hold", () => {
       { fields: "id,total" },
       { authorization: "Bearer a-token" }
     )
+  })
+
+  // The store's own (ADR 0204): what Sign in reads, should the shopper have to sign in after paying.
+  it("keeps the attempt's id in this browser once Pay is accepted, and after no other press", async () => {
+    client.fetch.mockResolvedValueOnce({ ...attempt, razorpay: null })
+    await startPayment(null, press(PAY))
+    client.fetch.mockRejectedValueOnce(refusal("temporarily_reserved"))
+    await startPayment(null, press(PAY))
+    await startPayment(null, press({ ...PAY, payment_mode: "cod" }))
+    expect(writePayingAttempt).not.toHaveBeenCalled()
+
+    expect(await startPayment(null, press(PAY))).toMatchObject({ ok: true })
+    expect(vi.mocked(writePayingAttempt).mock.calls).toEqual([[ATTEMPT_ID]])
   })
 
   it("answers Pay with the backend's refusal of a PIN code nobody serves, every field kept", async () => {

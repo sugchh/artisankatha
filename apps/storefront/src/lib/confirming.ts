@@ -49,6 +49,19 @@ export function confirmingPagePath(attemptId: string): string {
   return `${PENDING_PAGE_PATH}?${new URLSearchParams({ [ATTEMPT_PARAM]: attemptId })}`
 }
 
+/**
+ * The cookie of a payment that Pay started (ADR 0204): its name, and the flags a browser keeps it under
+ * for an hour. It holds the attempt's id and nothing about the shopper, so it outlives Sign out, and Sign
+ * in reads it to say that the payment is being checked.
+ */
+export function payingCookie(siteUrl: string) {
+  const https = new URL(siteUrl).protocol === "https:"
+  return {
+    name: https ? "__Host-ak_paying" : "ak_paying",
+    options: { httpOnly: true, sameSite: "lax", secure: https, path: "/", maxAge: 60 * 60 },
+  } as const
+}
+
 /** An order's page, which the checkout opens too (lib/actions/checkout.ts). */
 export function orderPagePath(orderId: string): string {
   return `/order/confirmed/${orderId}`
