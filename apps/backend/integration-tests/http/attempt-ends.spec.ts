@@ -251,6 +251,30 @@ medusaIntegrationTestRunner({
           expect((await pressedPay(piece)).started).toMatchObject({ status: "active" })
         })
 
+        it("has a last look of its own, and is refunded by it, when its 72 hours end during another visit", async () => {
+          const paid = await paidInVain()
+          await paid.endsIn(MINUTE)
+          const making = jest
+            .spyOn(container.resolve(Modules.ORDER), "createOrders")
+            .mockImplementation(() => {
+              advance(2 * MINUTE)
+              return Promise.reject(new Error("Connection terminated unexpectedly"))
+            })
+          try {
+            expect(await visit(paid)).toEqual(["settle"])
+          } finally {
+            making.mockRestore()
+          }
+          expect(await read(paid)).toMatchObject({ status: "settling", order: null })
+
+          advance(HOUR)
+          expect(await visit(paid)).toEqual(["close"])
+          expect(await read(paid)).toMatchObject({
+            ...{ status: "refund_pending", refund_reason: "order_not_made", order: null },
+          })
+          expect(razorpay.refundsOf(paid.order_id)).toHaveLength(1)
+        })
+
         it("becomes the order once it can be made, in the last hour too, while nobody else has the piece", async () => {
           const paid = await paidInVain()
           advance(MINUTE)

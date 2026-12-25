@@ -104,7 +104,7 @@ export async function reconcilePaymentAttempts(
     // An attempt that had ended is looked at once, and its time says that it was.
     if (action === "look" && !done) continue
     await markAttemptReconciledWorkflow(container)
-      .run({ input: { ...input, may_end: done } })
+      .run({ input: { ...input, at, may_end: done } })
       .catch(failed)
   }
   return visits
