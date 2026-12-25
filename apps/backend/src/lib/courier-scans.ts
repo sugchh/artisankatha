@@ -18,7 +18,7 @@ import { goOnWithParcel } from "./courier-booking"
 import { causeOf } from "./errors"
 import type { FollowUpTry } from "./finish-follow-ups"
 import { isUnderWay, runUnderLock } from "./locks"
-import { openChangeOf } from "./open-changes"
+import { isEmptyReceive, openChanges } from "./open-changes"
 import { underParcelLock } from "./parcel-marks"
 import { reportFailure } from "./report"
 
@@ -90,7 +90,7 @@ export async function takeWaitingScans(
   const waiting = { scans_waiting: { $ne: null } } as object
   for (const row of await logistics(container).listShipments(waiting)) {
     const due = waitingScans(row.scans_waiting).filter((scan) => isDue(scan, at))
-    if (due.length === 0 || (await openChangeOf(container, row.order_id))) continue
+    if (due.length === 0 || (await waitsForChange(container, row.order_id))) continue
     for (const scan of due) {
       if (now().getTime() - at.getTime() > until) return tries
       const outcome = await tryScan(container, row, scan)
@@ -99,6 +99,10 @@ export async function takeWaitingScans(
   }
   return tries
 }
+
+/** Whether an order has a change open that its scans wait for: any but a receive with no piece in it. */
+const waitsForChange = async (container: MedusaContainer, orderId: string): Promise<boolean> =>
+  (await openChanges(container, orderId)).some((change) => !isEmptyReceive(change))
 
 /** Takes a scan, and lets go of it, or keeps it for the job. */
 async function tryScan(
