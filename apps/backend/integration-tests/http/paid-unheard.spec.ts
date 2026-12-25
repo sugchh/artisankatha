@@ -98,8 +98,9 @@ medusaIntegrationTestRunner({
        * The storefront's ask as /checkout opens: the bag's total, and the attempt whose payment is there,
        * which says whether its shopper has to pay at all.
        */
-      async function opened({ cartId, as }: Pick<Pressed, "cartId" | "as">) {
-        const { data } = await api.post(`/store/carts/${cartId}/today?fields=total`, {}, as)
+      async function opened({ cartId, as }: Pick<Pressed, "cartId" | "as">, page = "checkout") {
+        const query = page === "checkout" ? "fields=total&payment=true" : "fields=total"
+        const { data } = await api.post(`/store/carts/${cartId}/today?${query}`, {}, as)
         const { cart, paid_attempt } = data
         return {
           total: cart.total as number,
@@ -354,6 +355,15 @@ medusaIntegrationTestRunner({
           await expectOpened(pressed, await pressAgain(pressed))
           // The bag is an order by now, and nothing is said of a payment.
           expect(await opened(pressed)).toEqual({ total: pressed.total, paid: undefined })
+        })
+
+        it("isn't looked for as the bag's own page opens, which leaves it a bag", async () => {
+          const pressed = await paidUnheard()
+          const asked = razorpay.asked.length
+          expect(await opened(pressed, "bag")).toEqual({ total: pressed.total, paid: undefined })
+          expect(razorpay.asked).toHaveLength(asked)
+          await eventsHaveRun()
+          expect(await ordersOf(pressed.cartId)).toEqual([])
         })
 
         it("is said to be there once the hold is over and while ordering is paused, and its bag keeps its price", async () => {

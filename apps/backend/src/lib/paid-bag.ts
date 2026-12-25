@@ -52,16 +52,16 @@ export async function readBagPayment(
 }
 
 /**
- * How long a page that opens waits for Razorpay to say whether its bag is paid for. Razorpay may take
- * longer, and the storefront's own wait for the page is half a second more.
+ * How long the checkout waits, as it opens, for Razorpay to say whether its bag is paid for. Razorpay may
+ * take longer, and the storefront's own wait is half a second more.
  */
 const OPENING_PATIENCE_MS = 1_000
 
 /**
- * The attempt whose payment is there as /bag or /checkout opens, so that the checkout doesn't ask for
- * another, or null. It settles nothing itself: it tells the store's own payment event, whose follow-up
- * makes the order a moment later. Null too while Razorpay can't be asked, or takes longer than the page
- * may wait. The look then goes on without the page, and tells the event what it finds.
+ * The attempt whose payment is there as /checkout opens, so that nobody is asked for another, or null. It
+ * settles nothing itself: it tells the store's own payment event, whose follow-up makes the order a moment
+ * later. Null too while Razorpay can't be asked, or takes longer than the page may wait. The look then
+ * goes on without the page, and tells the event what it finds.
  */
 export async function findPaidBag(
   container: MedusaContainer,
