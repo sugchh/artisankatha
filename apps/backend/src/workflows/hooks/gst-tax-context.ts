@@ -1,10 +1,16 @@
 import type { GstRateClass } from "@artisankatha/shared"
-import type { MedusaContainer } from "@medusajs/framework/types"
+import type { BigNumberInput, MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, MedusaError } from "@medusajs/framework/utils"
 import { StepResponse } from "@medusajs/framework/workflows-sdk"
-import { updateTaxLinesWorkflow, upsertTaxLinesWorkflow } from "@medusajs/medusa/core-flows"
+import {
+  updateOrderTaxLinesWorkflow,
+  updateTaxLinesWorkflow,
+  upsertTaxLinesWorkflow,
+} from "@medusajs/medusa/core-flows"
 
-import { findWarehouse } from "../../lib/warehouse"
+import { factsOfPieces } from "../../lib/added-piece"
+import { paiseOf } from "../../lib/money"
+import { findWarehouse, type Query } from "../../lib/warehouse"
 import {
   GST_CONTEXT_KEY,
   piecePricePaise,
@@ -26,6 +32,16 @@ type TaxCart = {
   items: (CartLine & {
     product: { product_details: { gst_rate_class: GstRateClass | null } | null } | null
   })[]
+}
+
+/** The warehouse's state, which every rate needs: where the supply starts. */
+async function stockProvinceOf(query: Query): Promise<string> {
+  const province = (await findWarehouse(query))?.address.province
+  if (province) return province
+  throw new MedusaError(
+    MedusaError.Types.UNEXPECTED_STATE,
+    "The warehouse has no state, so the place of supply can't be compared with it"
+  )
 }
 
 async function setGstTaxContext(
@@ -50,16 +66,9 @@ async function setGstTaxContext(
   const found = data[0] as TaxCart | undefined
   if (!found?.shipping_address?.province) return new StepResponse(undefined)
 
-  const stockProvince = (await findWarehouse(query))?.address.province
-  if (!stockProvince) {
-    throw new MedusaError(
-      MedusaError.Types.UNEXPECTED_STATE,
-      "The warehouse has no state, so the place of supply can't be compared with it"
-    )
-  }
   return new StepResponse({
     [GST_CONTEXT_KEY]: {
-      stock_province: stockProvince,
+      stock_province: await stockProvinceOf(query),
       lines: found.items.map((item) => ({
         line_item_id: item.id,
         gst_rate_class: item.product?.product_details?.gst_rate_class ?? null,
@@ -69,5 +78,42 @@ async function setGstTaxContext(
   })
 }
 
+/** What the order hook is handed: the order as Medusa read it, and its lines that are to be taxed. */
+type TaxedOrder = Readonly<{
+  order: Readonly<{ id: string; shipping_address?: Readonly<{ province?: string | null }> | null }>
+  /** A line here has no number of pieces and no discount: a piece that joins an order gets none. */
+  items?: readonly Readonly<{ id: string; product_id: string | null; unit_price: BigNumberInput }>[]
+}>
+
+/**
+ * The same for a piece that joins an order (ADR 0208): its class from its piece, at the rates of the day
+ * the order was placed. Medusa's order lines name their piece by its id alone.
+ */
+async function setOrderGstTaxContext(
+  { order, items }: TaxedOrder,
+  { container }: Readonly<{ container: MedusaContainer }>
+): Promise<StepResponse<{ [GST_CONTEXT_KEY]: GstTaxContext } | undefined>> {
+  if (!order.shipping_address?.province || !items?.length) return new StepResponse(undefined)
+  const query = container.resolve(ContainerRegistrationKeys.QUERY)
+  const [stock_province, factsOf] = await Promise.all([
+    stockProvinceOf(query),
+    factsOfPieces(
+      query,
+      items.map(({ product_id }) => product_id)
+    ),
+  ])
+  return new StepResponse({
+    [GST_CONTEXT_KEY]: {
+      stock_province,
+      lines: items.map((item) => ({
+        line_item_id: item.id,
+        gst_rate_class: factsOf(item.product_id).gst_rate_class,
+        price_paise: paiseOf(item.unit_price),
+      })),
+    },
+  })
+}
+
 updateTaxLinesWorkflow.hooks.setTaxLineContext(setGstTaxContext)
 upsertTaxLinesWorkflow.hooks.setTaxLineContext(setGstTaxContext)
+updateOrderTaxLinesWorkflow.hooks.setTaxLineContext(setOrderGstTaxContext)
