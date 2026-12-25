@@ -17,6 +17,7 @@ import {
   refundOwedSentence,
   refundPartsSentence,
   summaryRows,
+  wontArrive,
 } from "./order"
 
 const paise = (value: number) => value as Paise
@@ -30,12 +31,22 @@ const paise = (value: number) => value as Paise
 // (ADR 0101).
 
 describe("the order's shared constants", () => {
-  it("walks the five stages and the five steps in order and keeps the two token lifetimes", () => {
-    expect(ORDER_STAGES).toEqual(["placed", "packed", "shipped", "delivered", "cancelled"])
+  it("walks the seven stages and the five steps in order and keeps the two token lifetimes", () => {
+    expect(ORDER_STAGES).toEqual([
+      ...["placed", "packed", "shipped", "delivered"],
+      ...["returning", "returned", "cancelled"],
+    ])
     // The phone confirmation of cash on delivery comes before anything is packed (ADR-140).
     expect(ORDER_STEPS).toEqual(["placed", "confirmed", "packed", "shipped", "delivered"])
     expect(ORDER_VIEW_TOKEN_HOURS).toBe(24)
     expect(ORDER_EMAIL_LINK_DAYS).toBe(7)
+  })
+})
+
+// The store's own (ADR 0206): the stages of an order that its buyer waits for no more.
+describe("wontArrive", () => {
+  it("is so of a cancelled order and of one whose parcel comes back or is back, and of no other", () => {
+    expect(ORDER_STAGES.filter(wontArrive)).toEqual(["returning", "returned", "cancelled"])
   })
 })
 

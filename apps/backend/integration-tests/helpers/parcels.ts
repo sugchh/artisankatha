@@ -5,7 +5,7 @@ import { INVOICING_MODULE } from "../../src/modules/invoicing"
 import type InvoicingModuleService from "../../src/modules/invoicing/service"
 import { LOGISTICS_MODULE } from "../../src/modules/logistics"
 import type LogisticsModuleService from "../../src/modules/logistics/service"
-import { createPiece, type CatalogFixture, type CreatedPiece } from "./catalog"
+import { createPiece, type CatalogFixture, type CreatedPiece, type PieceOptions } from "./catalog"
 import { eventsHaveRun } from "./events"
 import { shipOrder, type DeliveryPin, type OrderPlacer } from "./orders"
 import { courierScan, readCourierOrder } from "./shiprocket"
@@ -59,7 +59,9 @@ export function packingDesk({
   let pieces = 0
 
   /** A piece of its own, ten in stock, at ₹1,499 unless a case says otherwise. */
-  const piece = async (more: Readonly<{ price?: number; gst?: GstRateClass }> = {}) => {
+  const piece = async (
+    more: Readonly<{ price?: number; gst?: GstRateClass; details?: PieceOptions["details"] }> = {}
+  ) => {
     pieces += 1
     return createPiece(container, fixture, {
       handle: `desk-piece-${pieces}`,
@@ -68,6 +70,7 @@ export function packingDesk({
       price: more.price ?? 1499,
       stocked: 10,
       ...(more.gst && { details: { gst_rate_class: more.gst } }),
+      ...(more.details !== undefined && { details: more.details }),
     })
   }
 

@@ -27,7 +27,8 @@ import type { EmailRow } from "./send-email"
 // notifications off, no account, or a parcel with no tracking page. The emails' functions check the
 // same things for themselves (order-notifications.ts, payment-notifications.ts), so a check that
 // changes in one place changes in both. Two are the job's own, both of the shipped email: none for a
-// parcel that the operator marked as shipped, and none for one that has been delivered.
+// parcel that the operator marked as shipped, and none for one that has been delivered. None goes for one
+// that comes back either, which its function checks too (ADR 0206).
 //
 // A credit note or a cancelled invoice that is missing, and a delivered order's cash that nothing
 // records as paid, keep no row that tells "never announced" from "being tried again", so both wait
@@ -79,6 +80,20 @@ type FollowUpRefund = Readonly<{
 /** A payment as the rule reads it. */
 type FollowUpPayment = Omit<CashPayment, "refunds"> & Readonly<{ refunds?: Rows<FollowUpRefund> }>
 
+/** A parcel of an order as the rule reads it. */
+export type FollowUpParcel = Readonly<{
+  id: string
+  /** What its provider keeps of it, with its AWB. */
+  data?: unknown
+  shipped_at?: Instant | null
+  delivered_at?: Instant | null
+  /** The operator who marked it as shipped in Admin. A courier's scan leaves it empty. */
+  marked_shipped_by?: string | null
+  /** Whether the courier is bringing it back, or has (`wayBackOf`, modules/logistics/tracking.ts). */
+  comes_back?: boolean
+  labels?: Rows<Readonly<{ tracking_number?: string | null; tracking_url?: string | null }>>
+}>
+
 /** An order as the rule reads it. */
 export type FollowUpOrder = CashOrder<FollowUpPayment> &
   Readonly<{
@@ -91,16 +106,7 @@ export type FollowUpOrder = CashOrder<FollowUpPayment> &
     metadata?: Record<string, unknown> | null
     no_notification?: boolean | null
     customer?: Customer
-    fulfillments?: Rows<
-      Readonly<{
-        id: string
-        shipped_at?: Instant | null
-        delivered_at?: Instant | null
-        /** The operator who marked it as shipped in Admin. A courier's scan leaves it empty. */
-        marked_shipped_by?: string | null
-        labels?: Rows<Readonly<{ tracking_number?: string | null; tracking_url?: string | null }>>
-      }>
-    >
+    fulfillments?: Rows<FollowUpParcel>
   }>
 
 /** A payment attempt as the rule reads it. */
@@ -380,8 +386,8 @@ function emailsOfOrder(order: FollowUpOrder, alerts: boolean): Expected[] {
     if (!fulfilment?.shipped_at || !label?.tracking_number || !label.tracking_url) return []
     // The operator may have chosen not to notify, which Medusa keeps nowhere.
     if (fulfilment.marked_shipped_by) return []
-    // "On its way" would only confuse a shopper who has the parcel.
-    if (fulfilment.delivered_at) return []
+    // "On its way" would only confuse a shopper who has the parcel, or whom it never reached.
+    if (fulfilment.delivered_at || fulfilment.comes_back) return []
     return [expected("order-shipped", fulfilment.id, fulfilment.shipped_at)]
   })
   const refunds = refundsOf(({ created_at }) => created_at)

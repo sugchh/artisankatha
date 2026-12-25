@@ -419,9 +419,11 @@ export {
   refundOwedSentence,
   refundPartsSentence,
   summaryRows,
+  wontArrive,
   type OrderStage,
   type OrderStep,
   type OrderStepState,
+  type StageOfNoArrival,
   type OrderTotals,
 } from "./order"
 export {

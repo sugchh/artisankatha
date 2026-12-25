@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { readOrderedBagId } from "@/lib/data/bag"
 import { readCheckout, readPayments } from "@/lib/data/checkout"
 import { readDelivery } from "@/lib/data/delivery"
+import { clearCartId } from "@/lib/medusa/cookies"
+import { reportFailure } from "@/lib/report"
 import { transferBag } from "@/lib/sign-in"
 
 import { startPayment } from "./checkout"
@@ -292,6 +294,20 @@ describe("startPayment and the payment hold", () => {
     await expect(startPayment(null, press(PAY))).rejects.toThrow(
       "NEXT_REDIRECT;/order/confirmed/order_9"
     )
+  })
+
+  // The store's own (ADR 0196): the payment is there, and no order is made of it yet.
+  it("goes to the payment-confirming page for a bag that is paid for already, at Pay and at Place order", async () => {
+    client.fetch.mockResolvedValue({ ...attempt, razorpay: null, paid: true })
+
+    for (const payment_mode of ["razorpay", "cod"]) {
+      await expect(startPayment(null, press({ ...PAY, payment_mode }))).rejects.toThrow(
+        `NEXT_REDIRECT;/order/confirmed/pending?attempt=${ATTEMPT_ID}`
+      )
+    }
+    // The bag stays this browser's until that page has the order.
+    expect(clearCartId).not.toHaveBeenCalled()
+    expect(reportFailure).not.toHaveBeenCalled()
   })
 
   it("answers a payment start that fails, as a wrong courier password makes it, as a payment to try again, every field kept", async () => {

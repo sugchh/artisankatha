@@ -14,6 +14,7 @@ import {
 import {
   courierEventTime,
   planTrackingEvent,
+  returningAtAfter,
   type AppliedTrackingPlan,
   type CourierEvent,
 } from "../../../modules/logistics/tracking"
@@ -29,6 +30,8 @@ export type TrackingEventRead = Pick<
   outcome: "unknown_awb" | "repeat" | "apply"
   /** The parcel came back to origin, and the order reads as delivered. */
   undelivered: boolean
+  /** What the shipment keeps as the start of its parcel's way back, as an ISO instant, when it changes. */
+  returning_at: string | null
   awb: string
   label: string
   /** When the courier reported the status, as an ISO instant. */
@@ -87,6 +90,7 @@ export const readTrackingEventStep = createStep(
       stage: null,
       record: false,
       undelivered: false,
+      returning_at: null,
       fulfilment: null,
     }
 
@@ -109,13 +113,10 @@ export const readTrackingEventStep = createStep(
     const live = fulfilmentsOf(row, fulfilments).find((fulfilment) => !fulfilment.canceled_at)
     const read = { ...none, shipment_id: row.id, order_id: row.order_id }
 
-    const plan = planTrackingEvent(
-      row,
-      live
-        ? { shipped_at: live.shipped_at ?? null, delivered_at: live.delivered_at ?? null }
-        : null,
-      { label, at }
-    )
+    const dates = live
+      ? { shipped_at: live.shipped_at ?? null, delivered_at: live.delivered_at ?? null }
+      : null
+    const plan = planTrackingEvent(row, dates, { label, at })
     if (plan.kind === "repeat") return new StepResponse({ ...read, outcome: "repeat" as const })
     if (plan.kind === "unfulfilled") {
       throw new MedusaError(
@@ -139,6 +140,7 @@ export const readTrackingEventStep = createStep(
       stage: plan.stage,
       record: plan.record,
       undelivered: plan.undelivered === true,
+      returning_at: returningAtAfter(row, dates, { label, at })?.toISOString() ?? null,
       fulfilment: live
         ? {
             id: live.id,

@@ -157,6 +157,12 @@ export const ERROR_CODES = {
     status: 503,
     message: "Online payment isn't working right now. Please try again in a while.",
   },
+  // Cash was chosen for a bag that a payment online may be there for, and Razorpay can't be asked just now
+  // (ADR 0196). Paying online goes on.
+  payment_unchecked: {
+    status: 503,
+    message: "We can't check your last payment just now. Try again in a minute.",
+  },
   // The attempt's hold ran out before its order was made, and its pieces couldn't be held again.
   attempt_expired: {
     status: 409,

@@ -12,6 +12,7 @@ import {
   paise,
   readOrderMeta,
   toPaise,
+  wontArrive,
   type AddressLike,
   type OrderStage,
   type OrderViewDTO,
@@ -37,13 +38,13 @@ import {
   PARCEL_FULFILMENT_FIELDS,
   PARCEL_SHIPMENT_FIELDS,
   awbOf,
-  currentParcel,
+  shipmentOf,
   type FulfilmentRow,
   type ParcelShipmentRow,
 } from "../modules/logistics/shipping"
-import { lastStatusOf } from "../modules/logistics/tracking"
+import { lastStatusOf, wayBackOf, type WayBack } from "../modules/logistics/tracking"
 import { iso, isoOrNull } from "./dates"
-import { leftOf, refundOwed } from "./refunds-owed"
+import { leftOf, leftToRefund } from "./refunds-owed"
 import { reportFailure } from "./report"
 
 // The order view (ADR 0101): one read of the order through Query, shaped into the shared view that
@@ -57,10 +58,10 @@ import { reportFailure } from "./report"
 // and emails say beside its title (ADR 0145): the option the bag named it by, what is included, made
 // to order, and whether it may come back, from the piece's facts as they stand now. A piece whose
 // facts are gone says none of them, and may come back. The phone confirmation is the instant
-// Create shipment's "Confirmed by phone" wrote on the order. The parcel is the one the order's
-// current shipment booked, as the Order operations widget finds it, read from its fulfilment: the
-// AWB and the courier's tracking page from the moment it is booked, and the packed, shipped and
-// delivered days; and from the shipment row, the courier's last scan (ADR 0143). The delivery
+// Create shipment's "Confirmed by phone" wrote on the order. The parcel is the one that says where
+// the order stands (`parcelOf`), read from its fulfilment: the AWB and the courier's tracking page
+// from the moment it is booked until it comes back, and the packed, shipped and delivered days; and
+// from the shipment row, the courier's last scan (ADR 0143) and its way back (ADR 0206). The delivery
 // promise is the one the payment attempt froze on the cart, which Medusa copied onto the order
 // with the attempt's id (ADR 0137). The backend's own work, such as the order's emails, reads an
 // order by its id alone, with the account that placed it (ADR 0139).
@@ -232,7 +233,7 @@ async function findOrders(
 }
 
 /** Every shipment of these orders, in one read. */
-async function readOrderShipments(
+export async function readOrderShipments(
   scope: MedusaContainer,
   orderIds: readonly string[]
 ): Promise<ParcelShipmentRow[]> {
@@ -355,18 +356,20 @@ function viewOf(
   })
   const paying = payingPayments(order)
   const online = paying.some(({ provider_id }) => provider_id === RAZORPAY)
-  const owed = refundOwed(
-    order.status,
-    paying.filter((payment) => !online || !isMarkedAsPaid(payment))
-  )
   const payment_method = paymentMethodOf(order)
   const meta = readOrderMeta(order.metadata)
-  const { shipment, fulfilment } = parcelOf(shipments, order.fulfillments ?? [])
+  const { shipment, fulfilment, way_back } = parcelOf(shipments, order.fulfillments ?? [])
+  // All of it goes back once the operator cancels the order, or once the courier brings back what was
+  // paid for online (ADR 0206). Nobody has paid for a cash order's parcel that comes back.
+  const goesBack = order.status === "canceled" || (online && way_back !== null)
+  const owed = goesBack
+    ? leftToRefund(paying.filter((payment) => !online || !isMarkedAsPaid(payment)))
+    : paise(0)
   const awb = fulfilment ? awbOf(fulfilment) : null
   const trackingUrl = fulfilment?.labels?.[0]?.tracking_url ?? null
   const facts: StepFacts = {
     placed_at: iso(order.created_at),
-    stage: orderStage(order, fulfilment),
+    stage: orderStage(order, fulfilment, way_back),
     payment_method,
     cod_confirmed_at: payment_method === "cod" ? (meta?.cod_confirmed_at ?? null) : null,
     promise: meta?.promise ?? null,
@@ -400,8 +403,9 @@ function viewOf(
       shipped_at: isoOrNull(fulfilment?.shipped_at),
       delivered_at: isoOrNull(fulfilment?.delivered_at),
     }),
+    // The courier's page and its last word are about the way to the buyer, which is over (ADR 0206).
     parcel:
-      awb && trackingUrl
+      awb && trackingUrl && !way_back
         ? {
             awb,
             tracking_url: trackingUrl,
@@ -725,42 +729,52 @@ type ParcelDates = Readonly<{
 /** A fulfilment's instants as Query reads them. */
 type FulfilmentDates = Pick<FulfilmentRow, "created_at" | "shipped_at" | "delivered_at">
 
+/** The parcel that the buyer follows, with its shipment when the store booked it, and its way back. */
+type FollowedParcel = Readonly<{
+  shipment: ParcelShipmentRow | null
+  fulfilment: FulfilmentRow | null
+  way_back: WayBack | null
+}>
+
 /**
- * The parcel the buyer follows: the order's current shipment, as the Order operations widget finds
- * it, and its fulfilment while it stands. An order fulfilled on Medusa's manual provider has no
- * shipment, and its parcel is its newest fulfilment the operator hasn't cancelled.
+ * Of an order's parcels, the one that says where the order stands (ADR 0206): one that was delivered,
+ * or else one that is still on its way out, or else one that is coming back, or else one that is back.
+ * Of two that say the same, the newer. A parcel is a fulfilment that the operator hasn't cancelled, with
+ * its shipment, or without one when it was made on Medusa's manual provider.
  */
 function parcelOf(
   shipments: readonly ParcelShipmentRow[],
   rows: readonly (FulfilmentRow | null)[]
-): Readonly<{ shipment: ParcelShipmentRow | null; fulfilment: FulfilmentRow | null }> {
-  const fulfilments = rows.flatMap((one) => (one ? [one] : []))
-  if (shipments.length > 0) {
-    const { shipment, parcelFulfilment } = currentParcel(shipments, fulfilments)
-    return { shipment, fulfilment: parcelFulfilment }
-  }
-  const latest = fulfilments
-    .filter((one) => !one.canceled_at)
-    .reduce<FulfilmentRow | null>(
-      (newest, one) =>
-        !newest || new Date(one.created_at) > new Date(newest.created_at) ? one : newest,
-      null
-    )
-  return { shipment: null, fulfilment: latest }
+): FollowedParcel {
+  const madeAt = ({ fulfilment }: { fulfilment: FulfilmentRow }) =>
+    new Date(fulfilment.created_at).getTime()
+  const turnOf = ({ fulfilment, way_back }: { fulfilment: FulfilmentRow } & FollowedParcel) =>
+    way_back ? (way_back === "returned" ? 3 : 2) : fulfilment.delivered_at ? 0 : 1
+  const [first] = rows
+    .flatMap((fulfilment) => {
+      if (!fulfilment || fulfilment.canceled_at) return []
+      const shipment = shipmentOf(shipments, fulfilment)
+      return [{ shipment, fulfilment, way_back: shipment && wayBackOf(shipment, fulfilment) }]
+    })
+    .sort((a, b) => turnOf(a) - turnOf(b) || madeAt(b) - madeAt(a))
+  return first ?? { shipment: null, fulfilment: null, way_back: null }
 }
 
 /**
  * Where the order stands: cancelled once the operator cancels it; placed until Create shipment;
  * packed once Medusa holds the parcel's fulfilment, the label ready by then; on its way from its
  * shipped instant; delivered from its delivered instant, which the operator's own Mark as
- * delivered sets.
+ * delivered sets. A parcel that the courier couldn't deliver is coming back, and then back,
+ * whatever its dates say.
  */
 export function orderStage(
   order: Readonly<{ status: string }>,
-  fulfilment: FulfilmentDates | null
+  fulfilment: FulfilmentDates | null,
+  wayBack: WayBack | null = null
 ): OrderStage {
   if (order.status === "canceled") return "cancelled"
   if (!fulfilment) return "placed"
+  if (wayBack) return wayBack
   if (fulfilment.delivered_at) return "delivered"
   if (fulfilment.shipped_at) return "shipped"
   return "packed"
@@ -772,7 +786,7 @@ export function orderStage(
  * your door, each done on the IST day of its fulfilment instant and until then expected by the
  * promise's dispatch day and window. The last step with a day is done and so is every step before
  * it, so a parcel marked delivered before it was marked shipped reads as delivered, its way
- * undated; the step after is the current one, and a cancelled order has none.
+ * undated; the step after is the current one, and an order that won't arrive has none.
  */
 export function orderSteps(facts: StepFacts, dates: ParcelDates): OrderViewStepDTO[] {
   const { promise } = facts
@@ -792,7 +806,7 @@ export function orderSteps(facts: StepFacts, dates: ParcelDates): OrderViewStepD
     },
   ]
   const lastDone = steps.reduce((last, step, index) => (step.done_on ? index : last), -1)
-  const current = facts.stage === "cancelled" ? -1 : lastDone + 1
+  const current = wontArrive(facts.stage) ? -1 : lastDone + 1
   return steps.map((step, index) =>
     index <= lastDone
       ? { ...step, state: "done", expected: null }
