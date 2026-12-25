@@ -117,6 +117,7 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 - A cash or online payment whose capture lost its answer halfway is written on its order by the next try. Until now the order showed its whole amount as outstanding for good, and nobody was told.
 - Typing in the header's search no longer moves the page behind it. From 1,024 px wide, each letter had moved a scrolled page up a little.
 - Back returns to the place a shopper left after another search, a listing's next page or a phone's search screen. It had stopped short, or gone too far, whenever the page they left was shorter or held some of the same pieces.
+- A claim or an exchange in Admin says in words that it takes no new piece, and that no other delivery can be added to an order, where it answered an error. The store ships neither: take the return, and have the shopper order again. `deploy/README.md` says what to press.
 
 ### Removed
 

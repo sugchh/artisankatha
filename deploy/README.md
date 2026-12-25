@@ -431,7 +431,10 @@ Admin is Medusa's own, and offers a few things that would put an order's money w
 - **"This piece isn't sold with cash on delivery"**, on a cash order: have the shopper order it on its own and pay online.
 - **"This piece has no GST rate class"**: open the piece under Products, pick its class in Listing details, and add it again.
 - **"This order was charged …, so a new piece would be taxed another way"**: you corrected the address into another state. Have the shopper order the piece on its own. This order isn't shipped either: see "… and its address is in … now" under "An order that Create shipment refuses" below.
+- **"The store can't send a new piece on a claim or an exchange"**, as you save a piece under Outbound: press Cancel Claim or Cancel Exchange. Then press Create return in its place, receive the piece and refund it, and have the shopper order the other one in the shop.
+- **"The store charges delivery once, as the shopper orders"**, as you pick a Return shipping in a claim or an exchange: go on without it. Create return says nothing as you pick one: it isn't saved either, and the return goes through without it. The field is empty unless somebody made a return option under Settings > Locations & Shipping, and the store needs none.
 - **"The store makes no draft orders"**: have the shopper order in the shop. To write an order down for somebody on the phone, there is no way in Admin.
+- **"The store makes no order of a draft"**, on a draft from before: delete it. Nothing in it can be changed.
 - **"The store has no store credit"**, **"The store runs its workflows by itself"**, **"A payment is opened for exactly what the order still owes"**, **"… is captured whole"** and **"A parcel is cancelled, shipped or delivered on its order's page"** come only to a program that uses Admin's API. Use Admin's own buttons.
 
 ### An order that won't cancel
