@@ -65,6 +65,10 @@ export function operatorOf({ api, container, admin }: OperatorDeps) {
   }
   const paymentsOf = async (orderId: string) =>
     (await orderOf(orderId)).payment_collections.flatMap(({ payments }) => payments ?? [])
+  const firstRefundReason = async () => {
+    const { data } = await api.get("/admin/refund-reasons", { headers: admin })
+    return String(data.refund_reasons[0].id)
+  }
 
   return {
     press,
@@ -104,17 +108,26 @@ export function operatorOf({ api, container, admin }: OperatorDeps) {
       return () => press(path, { order_id: orderId })
     },
 
-    /** Refund on the order's first captured payment, or on the one of the provider named. */
+    /**
+     * Refund on the order's first captured payment, or on the one of the provider named, with a refund
+     * reason chosen in Admin's form when `reason` says so.
+     */
     async refund(
       orderId: string,
       amount: number,
-      { note, provider }: Readonly<{ note?: string; provider?: string }> = {}
+      {
+        note,
+        provider,
+        reason = false,
+      }: Readonly<{ note?: string; provider?: string; reason?: boolean }> = {}
     ): Promise<Answer> {
       const paid = (await paymentsOf(orderId)).find(
         (one) => one.captured_at && (!provider || one.provider_id === provider)
       )
       if (!paid) throw new Error(`order ${orderId} has no captured payment to refund`)
-      return press(`/admin/payments/${paid.id}/refund`, { amount, ...(note ? { note } : {}) })
+      const chosen = reason ? { refund_reason_id: await firstRefundReason() } : {}
+      const body = { amount, ...(note ? { note } : {}), ...chosen }
+      return press(`/admin/payments/${paid.id}/refund`, body)
     },
 
     /**

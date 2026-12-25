@@ -390,7 +390,28 @@ export type RefundSums = Readonly<{
 }>
 
 /** A line of an order. The price, as it was paid, of its pieces that are asked back and aren't here. */
-export type ReturnLine = Readonly<{ return_requested_total?: unknown }>
+export type ReturnLine = Readonly<{
+  return_requested_total?: unknown
+  detail?: Readonly<{
+    return_received_quantity?: unknown
+    return_dismissed_quantity?: unknown
+  }> | null
+}>
+
+/** What Admin offers to give back of an order, in rupees. */
+const offeredOf = ({ summary }: RefundSums): number =>
+  Math.max(-Number(summary?.pending_difference ?? 0), 0)
+
+/** Whether pieces of an order came back, whole or damaged, and it owes its shopper nothing more. */
+export function isSettledReturn(sums: RefundSums, lines: readonly (ReturnLine | null)[]): boolean {
+  const cameBack = present(lines).some(
+    ({ detail }) =>
+      Number(detail?.return_received_quantity ?? 0) +
+        Number(detail?.return_dismissed_quantity ?? 0) >
+      0
+  )
+  return cameBack && toPaise(offeredOf(sums)) === 0
+}
 
 /** Why Admin offers to give back more than the shopper is owed now, in paise. */
 export type Offer = Readonly<{
@@ -410,14 +431,11 @@ export type Offer = Readonly<{
  * money again. It also takes the price off as soon as a piece is asked back, before it is here, but
  * only for whoever reads the order's sums with its totals, as Admin does.
  */
-export function offerOf(
-  { summary, credit_lines }: RefundSums,
-  lines: readonly (ReturnLine | null)[]
-): Offer | null {
-  const offered = Math.max(-Number(summary?.pending_difference ?? 0), 0)
+export function offerOf(sums: RefundSums, lines: readonly (ReturnLine | null)[]): Offer | null {
+  const offered = offeredOf(sums)
   // Less than a paisa is what a refund's own rounding left (ADR 0194): nobody was sent it twice. A line
   // below nought takes back what a later refund turned out to be for (ADR 0191).
-  const credited = present(credit_lines)
+  const credited = present(sums.credit_lines)
     .map(({ amount }) => Number(amount))
     .filter((amount) => Math.abs(amount) >= 0.01)
     .reduce((sum, amount) => sum + amount, 0)
