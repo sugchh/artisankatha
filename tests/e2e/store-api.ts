@@ -5,6 +5,7 @@ import { freshMobile, registerCiShopper, signInShopper } from "./ci-shopper"
 import {
   BACKEND,
   CLIENT_IP_HEADER,
+  FAKES,
   TURNSTILE_TEST_TOKEN,
   TURNSTILE_TOKEN_HEADER,
   freshAddress,
@@ -17,7 +18,9 @@ import {
 // an account (ADR 0092). The old store's store-api.ts, which signed in its one CI customer: here
 // each order is a shopper's own. The bag, its address at a PIN code the fake Shiprocket serves,
 // its Standard delivery, then cash on delivery in one request to the store's own route (ADR 0100),
-// with the security check's token, which the stack's fake Cloudflare vouches for (ADR 0135).
+// with the security check's token, which the stack's fake Cloudflare vouches for (ADR 0135). Or paid
+// online: the press starts the payment, the stack's fake Razorpay plays the shopper who pays it, and the
+// confirm that the checkout sends then makes the order (ADR 0137).
 
 const KOLKATA = "700029"
 
@@ -27,11 +30,38 @@ const KOLKATA = "700029"
  */
 export type PlacedOrder = Readonly<{ id: string; display_id: number; email: string; token: string }>
 
+type Handles = readonly [string, ...string[]]
+
 /** A cash order for one of each piece, placed through the Store API by a new shopper. */
-export async function placeCodOrder(
+export function placeCodOrder(
   api: AdminApi,
   request: APIRequestContext,
-  ...handles: readonly [string, ...string[]]
+  ...handles: Handles
+): Promise<PlacedOrder> {
+  return placeOrder(api, request, "cod", handles)
+}
+
+/** The same order, paid online. */
+export function placePaidOrder(
+  api: AdminApi,
+  request: APIRequestContext,
+  ...handles: Handles
+): Promise<PlacedOrder> {
+  return placeOrder(api, request, "razorpay", handles)
+}
+
+/** A payment attempt's answer, as far as this reads it. */
+type Attempt = Readonly<{
+  attempt_id: string
+  razorpay: { order_id: string } | null
+  order: { id: string } | null
+}>
+
+async function placeOrder(
+  api: AdminApi,
+  request: APIRequestContext,
+  provider: "cod" | "razorpay",
+  handles: Handles
 ): Promise<PlacedOrder> {
   const credentials = await registerCiShopper(request)
   const token = await signInShopper(request, credentials)
@@ -84,12 +114,17 @@ export async function placeCodOrder(
   })) as { cart: { total: number } }
 
   // The total the checkout shows, in paise, as Place order sends it, from an address of its own.
-  const placed = (await store(
+  let placed = (await store(
     `/store/carts/${cart.id}/payment-attempts`,
-    { provider: "cod", total_paise: Math.round(Number(delivered.total) * 100) },
+    { provider, total_paise: Math.round(Number(delivered.total) * 100) },
     { ...owner, [CLIENT_IP_HEADER]: freshAddress(), [TURNSTILE_TOKEN_HEADER]: TURNSTILE_TEST_TOKEN }
-  )) as { order: { id: string } | null }
-  expect(placed.order, "the cash order was placed").not.toBeNull()
+  )) as Attempt
+  if (placed.razorpay) {
+    const paying = `${FAKES}/razorpay/_fake/orders/${placed.razorpay.order_id}/pay`
+    expect((await request.post(paying, { data: { scenario: "paid" } })).ok()).toBe(true)
+    placed = (await store(`/store/payment-attempts/${placed.attempt_id}/confirm`, {})) as Attempt
+  }
+  expect(placed.order, "the order was placed").not.toBeNull()
   const { order } = (await api.get(`/admin/orders/${placed.order!.id}?fields=id,display_id`)) as {
     order: { id: string; display_id: number }
   }

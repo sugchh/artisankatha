@@ -20,7 +20,7 @@ import {
 import { addSessionCookie } from "../ci-shopper"
 import { orderLinkFor } from "../inbox"
 import { BACKEND, COURIER_WEBHOOK_TOKEN, FAKES, STOREFRONT } from "../stack/addresses"
-import { placeCodOrder, type PlacedOrder } from "../store-api"
+import { placeCodOrder, placePaidOrder, type PlacedOrder } from "../store-api"
 
 // The order link's journey (04 T8.5, E.3, E.4.9; 05 §8.12; ADR-176): the CI
 // test customer places a cash-on-delivery order through the store's own
@@ -51,6 +51,9 @@ import { placeCodOrder, type PlacedOrder } from "../store-api"
 // from 1024 px (ADR-200). A forged link and the page without its cookie
 // grant nothing. The journey buys pieces no other journey buys and puts
 // their stock back.
+//
+// Two orders whose parcel the courier couldn't deliver, in cash and paid online, are the store's own
+// cases (ADR 0206): each page of theirs says that it comes back, and then that it is back.
 //
 // The old store's tests/e2e/order/order.spec.ts (ADR 0145), in the checkout project's run. Its
 // changes, each where it pinned the old store:
@@ -402,6 +405,83 @@ test("opens the order from the emailed link, the token gone from the address bar
     }
   })
 })
+
+// The store's own case (ADR 0206), in the owner's words: the courier couldn't deliver the parcel.
+for (const { way, place, piece, before, after } of [
+  {
+    ...{ way: "a cash order", place: placeCodOrder, piece: PIECES[0] },
+    before: /^The courier couldn't deliver your parcel\. You have nothing to pay\.$/,
+    after: null,
+  },
+  {
+    ...{ way: "an order paid online", place: placePaidOrder, piece: PIECES[1] },
+    before:
+      /^The courier couldn't deliver your parcel\. We'll refund ₹[\d,.]+ to the account you paid from\.$/,
+    after:
+      /^The courier couldn't deliver your parcel\. We've started a refund of ₹[\d,.]+ back to the account you paid from\. It should reach you within 5 to 7 working days\.$/,
+  },
+]) {
+  test(`says of ${way} that its parcel comes back, and then that it is back, on each of its pages`, async ({
+    page,
+    browser,
+  }) => {
+    const order = await place(api, backend, piece)
+    const path = `/admin/orders/${order.id}/shipments`
+    const { parcel } = (await api.get(path)) as { parcel: Record<string, number> }
+    const { fulfilment } = (await api.post(path, { parcel, cod_confirmed: true })) as {
+      fulfilment: { awb: string }
+    }
+    await page.goto(await orderLinkFor(order.email, order.display_id))
+    await expect(nextStep(page, "Packed")).toBeVisible()
+    const account = await accountPage(browser, order)
+
+    /** What each of the order's pages says of the parcel, and what none of them says. */
+    const says = async (words: string, body: RegExp) => {
+      await page.reload()
+      await expect(nextStep(page, words).getByText(body)).toBeVisible()
+      await expect(nextStep(page, words).getByRole("link")).toHaveCount(0)
+      await expect(recordCard(page, "Payment")).toContainText(/Total, cancelled\s*₹[\d,.]+/)
+      await account.page.goto("/account")
+      const listed = account.page.getByRole("main")
+      await expect(listed.getByText(`${words}.`, { exact: true })).toBeVisible()
+      await account.page.goto(`/order/confirmed/${order.id}`)
+      const confirmed = account.page.getByRole("main")
+      await expect(
+        confirmed.getByText(`${words}. The courier couldn't deliver your parcel.`, { exact: true })
+      ).toBeVisible()
+      for (const main of [page.getByRole("main"), confirmed]) {
+        await expect(main).not.toContainText(
+          /AWB|RTO|Track the parcel|Every step|reaching you|at the door|ready for the courier|Order placed/i
+        )
+      }
+    }
+
+    try {
+      await courierScan(fulfilment.awb, "PICKED UP")
+      await courierScan(fulfilment.awb, "RTO INITIATED")
+      await says("Coming back to us", before)
+      await expectAccessible(page)
+      await courierScan(fulfilment.awb, "RTO DELIVERED")
+      await says("Came back to us", before)
+
+      if (after) {
+        const fields = "payment_collections.payments.id,payment_collections.payments.amount"
+        const { order: paid } = (await api.get(`/admin/orders/${order.id}?fields=${fields}`)) as {
+          order: { payment_collections: { payments: { id: string; amount: number }[] }[] }
+        }
+        const { id, amount } = paid.payment_collections[0]!.payments[0]!
+        await api.post(`/admin/payments/${id}/refund`, { amount })
+        await says("Came back to us", after)
+        await expect(recordCard(page, "Payment")).toContainText(/Refund started \d{1,2}\s\w+/)
+      }
+      await page.setViewportSize({ width: 360, height: 800 })
+      await expectNoOverflow(page)
+      await expectAccessible(page)
+    } finally {
+      await account.close()
+    }
+  })
+}
 
 test("keeps a three-piece order's pages inside their boxes at enlarged text", async ({
   page,
