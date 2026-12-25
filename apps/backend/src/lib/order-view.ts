@@ -44,7 +44,7 @@ import {
 } from "../modules/logistics/shipping"
 import { lastStatusOf, wayBackOf, type WayBack } from "../modules/logistics/tracking"
 import { iso, isoOrNull } from "./dates"
-import { leftOf, leftToRefund } from "./refunds-owed"
+import { leftOf, leftToRefund, type PaymentMoney } from "./refunds-owed"
 import { reportFailure } from "./report"
 
 // The order view (ADR 0101): one read of the order through Query, shaped into the shared view that
