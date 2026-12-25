@@ -126,26 +126,27 @@ export const stepperFrame = "flex min-h-12 items-center rounded-pill border bord
 export const stepButton =
   "flex size-11 items-center justify-center rounded-pill text-h3 not-aria-disabled:hover:bg-khadi aria-disabled:text-dust [&_svg]:size-5"
 
-// The lightbox's controls, on its kajal backdrop at 92 percent (DESIGN.md, Colors). Their words
-// and icons are cotton there, and so is the focus line.
+// The lightbox's controls, on its kajal ground (DESIGN.md, Colors). Their words and icons are
+// cotton there, and so is the focus line. Each one's own ground is kajal too: it shows once a
+// zoomed photograph fills the screen under them (ADR 0182).
 const ON_KAJAL = "focus-visible:outline-cotton"
 
 /**
  * The lightbox's Close: a 44 px ring round a cotton cross on a phone, then the word beside it from
- * 768 px. Its jute edge is the one light edge on the dark backdrop, the one control drawn in jute.
+ * 768 px. Its jute edge is the one light edge on the dark ground, the one control drawn in jute.
  */
-export const lightboxClose = `${BASE} ${ON_KAJAL} border-jute text-cotton hover:bg-khadi hover:text-kajal size-11 p-0 md:w-auto md:px-5`
+export const lightboxClose = `${BASE} ${ON_KAJAL} border-jute bg-kajal text-cotton hover:bg-khadi hover:text-kajal size-11 p-0 md:w-auto md:px-5`
 
 /**
- * Previous and Next beside the lightbox's photograph from 768 px: 56 px cotton circles with 24 px
+ * Previous and Next beside the lightbox's photograph on a wide screen: 56 px cotton circles with 24 px
  * kajal chevrons, khadi under the pointer. At either end, an empty sutli ring round a sutli
  * chevron, so it never reads as a live arrow. The lightbox places them and shows them.
  */
-export const lightboxStep = `${ON_KAJAL} size-14 items-center justify-center rounded-pill border border-transparent bg-cotton text-kajal transition-[color,background-color,border-color] not-aria-disabled:hover:bg-khadi aria-disabled:border-sutli aria-disabled:bg-transparent aria-disabled:text-sutli [&_svg]:size-6`
+export const lightboxStep = `${ON_KAJAL} size-14 items-center justify-center rounded-pill border border-transparent bg-cotton text-kajal transition-[color,background-color,border-color] not-aria-disabled:hover:bg-khadi aria-disabled:border-sutli aria-disabled:bg-kajal aria-disabled:text-sutli [&_svg]:size-6`
 
 /**
- * Zoom out and Zoom in, in the lightbox's top row from 768 px: 44 px circles with no edge round a
- * cotton icon, khadi under the pointer with a kajal icon. At either end the icon turns sutli, which
- * still reads on the backdrop. The lightbox shows them.
+ * Zoom out and Zoom in, in the lightbox: 44 px circles with no edge round a cotton icon, khadi
+ * under the pointer with a kajal icon. At either end the icon turns sutli, which still reads on the
+ * dark ground. The lightbox places them and shows them.
  */
-export const lightboxZoom = `${ON_KAJAL} size-11 items-center justify-center rounded-pill border border-transparent text-cotton transition-[color,background-color,border-color] not-aria-disabled:hover:bg-khadi not-aria-disabled:hover:text-kajal aria-disabled:text-sutli [&_svg]:size-5`
+export const lightboxZoom = `${ON_KAJAL} size-11 items-center justify-center rounded-pill border border-transparent bg-kajal text-cotton transition-[color,background-color,border-color] not-aria-disabled:hover:bg-khadi not-aria-disabled:hover:text-kajal aria-disabled:text-sutli [&_svg]:size-5`

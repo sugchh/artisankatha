@@ -89,7 +89,7 @@ describe("a piece's photograph", () => {
 
     expect(asked).toHaveBeenCalledWith(expect.objectContaining({ alt: "Diary" }))
     expect(html).toContain('alt="Diary"')
-    // The lightbox shows it whole (ADR 0071).
+    // The lightbox shows it whole (ADR 0182).
     expect(html).toContain('class="size-full rounded-md bg-khadi object-cover"')
   })
 
@@ -104,30 +104,33 @@ describe("a piece's photograph", () => {
     expect(html).toContain('class="block h-20 w-16 rounded-thumb bg-khadi object-cover"')
   })
 
-  it("keeps its own shape in the lightbox, rounded, as wide as its slide's square", () => {
+  it("fills the lightbox's room whole and in its own shape, with no khadi and no corner", () => {
     const html = renderToStaticMarkup(
-      <Photograph src={SRC} width={620} sizes="620px" fetch="eager" alt="Diary" look="lightbox" />
+      <Photograph src={SRC} width={960} sizes="100vw" fetch="eager" alt="Diary" look="lightbox" />
     )
 
-    // No khadi round it: the lightbox's dark ground shows around the photograph. A photograph
-    // taller than wide is drawn as tall as the square instead: product.spec.ts checks it (ADR 0071).
-    expect(html).toContain('class="h-auto w-full max-h-full rounded-tile object-contain"')
+    // Its box is all the room there is, and the browser draws the photograph at the box's middle in
+    // its own shape: how large that comes out is product.spec.ts's (ADR 0182).
+    expect(html).toContain('class="size-full object-contain"')
+    expect(html).toContain('style="color:transparent"')
   })
 
-  it("is drawn that many times its size when the lightbox zooms it, by its height if taller than wide, keeping Next.js's style", () => {
-    const draw = (look: "lightbox" | "lightboxTall", zoom: number) =>
-      renderToStaticMarkup(
-        <Photograph src={SRC} width={620} sizes="620px" fetch="eager" look={look} zoom={zoom} />
-      )
+  it("is drawn at the size the lightbox zooms it to, past its slide's edges, keeping Next.js's style", () => {
+    const html = renderToStaticMarkup(
+      <Photograph
+        src={SRC}
+        width={960}
+        sizes="1200px"
+        fetch="eager"
+        look="lightbox"
+        zoomed={{ width: 1200, height: 1600 }}
+      />
+    )
 
     // Larger than its slide, which scrolls to pan it: it neither shrinks nor stops at the slide's
-    // edge (ADR 0072). Next.js's own style stays, zoomed or not.
-    expect(draw("lightbox", 2)).toContain(
-      'style="color:transparent;width:200%;max-width:none;max-height:none;flex-shrink:0"'
+    // edge (ADR 0072).
+    expect(html).toContain(
+      'style="color:transparent;width:1200px;height:1600px;max-width:none;flex-shrink:0"'
     )
-    expect(draw("lightboxTall", 2.5)).toContain(
-      'style="color:transparent;height:250%;max-width:none;max-height:none;flex-shrink:0"'
-    )
-    expect(draw("lightbox", 1)).toContain('style="color:transparent"')
   })
 })

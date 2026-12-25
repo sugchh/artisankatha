@@ -10,6 +10,7 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 - The rows of pieces show five from 1,024 px too, at the same size: Similar pieces, "Just in at the stall" on the empty bag and the "Page not found" page, and the newest pieces under filters that match nothing. A phone still shows four.
 - A piece's page shows Similar pieces when it has even one. It had needed three.
 - Every photograph of a piece has one shape, 4:5, a little taller than wide. A piece's own page and Shop by type showed squares. On a computer a piece's photograph fills its half of the page. View larger still shows it whole. The photographs of the crafts keep their shapes.
+- A piece's photographs open over the whole screen, each as large as the screen holds it, where they stopped at 620 px. A click zooms one until it fills the screen, and a mouse drags it. A phone held on its side shows it as tall as the screen.
 
 ### Fixed
 

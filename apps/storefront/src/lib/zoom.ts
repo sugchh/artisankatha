@@ -1,7 +1,7 @@
 // The lightbox's zoom (05 §7.12): from the photograph whole to four times
 // its size, by Zoom in and Zoom out on a wide screen, a pinch, or a double
-// tap. The viewer draws the photograph at the level times its scroller's
-// size, so panning stays the scroller's own scrolling.
+// tap. The viewer draws the photograph at the level times its whole size,
+// inside a scroller, so panning stays the scroller's own scrolling.
 const ZOOM_MIN = 1
 const ZOOM_MAX = 4
 
@@ -31,4 +31,22 @@ export function doubleTapZoom(level: number): number {
  */
 export function anchoredScroll(scroll: number, anchor: number, from: number, to: number): number {
   return ((scroll + anchor) * to) / from - anchor
+}
+
+/** A box on the screen, in CSS pixels. */
+type Box = Readonly<{ left: number; top: number; width: number; height: number }>
+
+/**
+ * Where a photograph is drawn when it is whole inside a box, as `object-fit: contain` draws it: as
+ * large as the box holds its shape, its width over its height, at the box's middle.
+ */
+export function wholeInside(box: Box, shape: number): Box {
+  const width = Math.min(box.width, box.height * shape)
+  const height = width / shape
+  return {
+    left: box.left + (box.width - width) / 2,
+    top: box.top + (box.height - height) / 2,
+    width,
+    height,
+  }
 }
