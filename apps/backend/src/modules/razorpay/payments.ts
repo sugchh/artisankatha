@@ -6,6 +6,7 @@ import {
   type RazorpayApi,
   type RazorpayPayment,
   type RazorpayRefund,
+  type RefundSpeed,
 } from "./client"
 import type { RazorpayAccount } from "./service"
 
@@ -167,12 +168,23 @@ const ANOTHER_IS_THERE = /duplicate receipt|invalid request sent/i
  * number of the try. Razorpay takes a receipt once, and nobody could learn whether one that failed
  * frees its receipt: test mode never fails a refund.
  *
+ * It goes at normal speed, unless the payment made no order: that one's caller asks for `optimum` (ADR
+ * 0199). One that is found under its receipt keeps the speed that it was made with.
+ *
  * `beforeMaking` is told what Razorpay holds just before a refund is made, and stops it by throwing.
  */
 export async function refundOnce(
   api: RazorpayApi,
   paymentId: string,
-  refund: Readonly<{ amount: number; receipt: string; notes: Readonly<Record<string, string>> }>,
+  {
+    speed = "normal",
+    ...refund
+  }: Readonly<{
+    amount: number
+    receipt: string
+    notes: Readonly<Record<string, string>>
+    speed?: RefundSpeed
+  }>,
   beforeMaking: (held: readonly RazorpayRefund[]) => Promise<void> = async () => {}
 ): Promise<RazorpayRefund> {
   const under = (one: RazorpayRefund) => isUnder(refund.receipt, one)
@@ -187,7 +199,7 @@ export async function refundOnce(
   const failed = held.filter(under).length
   const receipt = failed > 0 ? `${refund.receipt}_${failed + 1}` : refund.receipt
   try {
-    return await api.refund(paymentId, { ...refund, receipt, speed: "optimum" })
+    return await api.refund(paymentId, { ...refund, receipt, speed })
   } catch (error) {
     if (!(error instanceof RazorpayError)) throw error
     const now = await api.paymentRefunds(paymentId).catch(() => null)
