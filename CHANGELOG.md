@@ -21,6 +21,7 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 - A piece's page shows Similar pieces when it has even one. It had needed three.
 - Every photograph of a piece has one shape, 4:5, a little taller than wide. A piece's own page and Shop by type showed squares. On a computer a piece's photograph fills its half of the page. View larger still shows it whole. The photographs of the crafts keep their shapes.
 - A piece's photographs open over the whole screen, each as large as the screen holds it, where they stopped at 620 px. A click zooms one until it fills the screen, and a mouse drags it. A phone held on its side shows it as tall as the screen.
+- Edit order in Admin keeps a cash on delivery order to ₹5,000, as the checkout does. A piece, a number or a price that would take it past that is refused in words, as you make the edit and as you confirm it, and the shopper can order the rest online. An order that comes to more already can still be made smaller. An order paid online has no such limit.
 
 ### Fixed
 
