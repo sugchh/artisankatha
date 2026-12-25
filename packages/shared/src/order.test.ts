@@ -17,6 +17,7 @@ import {
   refundOwedSentence,
   refundPartsSentence,
   summaryRows,
+  wontArrive,
 } from "./order"
 
 const paise = (value: number) => value as Paise
@@ -36,6 +37,13 @@ describe("the order's shared constants", () => {
     expect(ORDER_STEPS).toEqual(["placed", "confirmed", "packed", "shipped", "delivered"])
     expect(ORDER_VIEW_TOKEN_HOURS).toBe(24)
     expect(ORDER_EMAIL_LINK_DAYS).toBe(7)
+  })
+})
+
+// The store's own (ADR 0206): the stages of an order that its buyer waits for no more.
+describe("wontArrive", () => {
+  it("is so of a cancelled order and of one whose parcel comes back or is back, and of no other", () => {
+    expect(ORDER_STAGES.filter(wontArrive)).toEqual(["returning", "returned", "cancelled"])
   })
 })
 
