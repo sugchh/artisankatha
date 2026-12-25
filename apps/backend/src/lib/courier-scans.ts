@@ -36,7 +36,8 @@ import { reportFailure } from "./report"
 // can't be taken stays: the operator has a change of the order open, beside which Medusa writes neither
 // a parcel's leaving nor its arrival, or the database, or Shiprocket's tracking, doesn't answer, or the
 // backend died. The follow-up job takes it once it can. The operator is told of each once, as
-// `courier_event_failed`, and once more when the store gives it up.
+// `courier_event_failed`, and once more when the store gives it up. What a scan is whose AWB no shipment
+// has, lib/new-awb.ts says.
 
 const logistics = (container: MedusaContainer) =>
   container.resolve<LogisticsModuleService>(LOGISTICS_MODULE)
