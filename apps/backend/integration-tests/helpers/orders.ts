@@ -254,6 +254,7 @@ export async function draftOrder(
     region_id: string
     email: string
     items?: readonly Readonly<{ variant_id: string; quantity: number }>[]
+    shipping_address?: Readonly<Record<string, string>>
   }>
 ): Promise<string> {
   // As Medusa's route sends it. The workflow's type asks for a title and a price, and has no draft.
