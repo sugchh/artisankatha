@@ -58,10 +58,11 @@ export async function shipmentByOrder(
 }
 
 /**
- * What the AWB of a scan is to its shipment, which takes a new one over from Shiprocket's word. `scanned`
- * is left out for a scan that named the shipment's own as it came. It is asked under the parcel's lock.
+ * Takes the AWB of a scan over when Shiprocket says that the shipment's parcel has it now, and answers what
+ * it is to the shipment. `scanned` is left out for a scan that named the shipment's own as it came. It runs
+ * under the parcel's lock.
  */
-export async function awbOfScan(
+export async function takeAwb(
   container: MedusaContainer,
   shipmentId: string,
   scanned?: string
@@ -77,6 +78,12 @@ export async function awbOfScan(
   await takeOver(container, row, scanned)
   return { is: "own", awb: scanned }
 }
+
+/** A fulfilment as Query reads it with the ids of its labels, which Medusa changes them by. */
+type LabelledFulfilment = Omit<FulfilmentRow, "labels"> &
+  Readonly<{
+    labels?: readonly (Readonly<{ id: string; tracking_number?: string }> | null)[] | null
+  }>
 
 /**
  * Puts the new AWB and its page wherever the old one was: on the fulfilment, which the shopper's page and
@@ -117,10 +124,8 @@ async function takeOver(container: MedusaContainer, row: ShipmentRow, awb: strin
   })
 }
 
-type LabelledFulfilment = Omit<FulfilmentRow, "labels"> &
-  Readonly<{
-    labels?: readonly (Readonly<{ id: string; tracking_number?: string }> | null)[] | null
-  }>
+/** Longer than a parcel is on its way, there and back: its AWB has no scan after that. */
+const LONGEST_WAY_DAYS = 90
 
 /**
  * The report of a scan that no shipment takes though its parcel is the store's, once for each AWB. `why`
@@ -139,9 +144,6 @@ async function tellUnmatched(
   reportFailure(logger, "scan_unmatched", ids, `${scan}. ${why}`)
 }
 
-/** Longer than a parcel is on its way, there and back: its AWB has no scan after that. */
-const LONGEST_WAY_DAYS = 90
-
 /** Tells of a scan that named a shipment's order, and an AWB that isn't its parcel's. */
 export function tellOfAnotherAwb(
   container: MedusaContainer,
@@ -156,9 +158,9 @@ export function tellOfAnotherAwb(
 
 /**
  * Tells of a scan of a parcel that no shipment has, when the store booked it. Shiprocket keeps the store's
- * own id of the order in the comment that the booking had (ADR 0192). Any other parcel of the
- * account, such as one of the old store's, is only in the log. While Shiprocket can't be asked
- * nobody knows whose it is, and the parcel's next scan asks again.
+ * own id of the order in the comment that the booking had (ADR 0192). Any other parcel of the account, such
+ * as one of the old store's, is only in the log. While Shiprocket can't be asked nobody knows whose it is,
+ * and the parcel's next scan asks again.
  */
 export async function tellOfOwnParcel(
   container: MedusaContainer,

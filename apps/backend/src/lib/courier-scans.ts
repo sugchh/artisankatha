@@ -20,8 +20,8 @@ import { causeOf } from "./errors"
 import type { FollowUpTry } from "./finish-follow-ups"
 import { isUnderWay, runUnderLock } from "./locks"
 import {
-  awbOfScan,
   shipmentByOrder,
+  takeAwb,
   tellOfAnotherAwb,
   tellOfOwnParcel,
   type NoShipment,
@@ -137,7 +137,7 @@ async function tryScan(
       undefined,
       async () => {
         // Read again: another scan can have changed the parcel's AWB since this one was kept.
-        const parcel = await awbOfScan(container, row.id, scan.awb)
+        const parcel = await takeAwb(container, row.id, scan.awb)
         if (parcel.is !== "own") return { parcel, result: null }
         // The courier has the parcel, so whatever a run left halfway goes on forwards.
         const went = family !== null && family !== "cancelled"
