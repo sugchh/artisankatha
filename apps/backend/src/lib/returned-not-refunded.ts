@@ -79,6 +79,32 @@ export function owedForReturned(
   return owed < LEAST_REFUND_PAISE ? paise(0) : owed
 }
 
+/** The same of some orders, by their ids, as they stand now. */
+export async function readOwedForReturned(
+  container: MedusaContainer,
+  orderIds: readonly string[]
+): Promise<ReadonlyMap<string, Paise>> {
+  const [{ data }, shipments] = await Promise.all([
+    container.resolve(ContainerRegistrationKeys.QUERY).graph({
+      entity: "order",
+      fields: [...ORDER_FIELDS],
+      filters: { id: [...orderIds] },
+    }),
+    readOrderShipments(container, orderIds),
+  ])
+  // Typed by hand, so the code reads the same with or without Medusa's generated types.
+  const orders = data as unknown as (ReturnedOrder & Readonly<{ id: string }>)[]
+  return new Map(
+    orders.map((order) => [
+      order.id,
+      owedForReturned(
+        order,
+        shipments.filter(({ order_id }) => order_id === order.id)
+      ),
+    ])
+  )
+}
+
 /** Tells of each order whose turn it is and whose shopper waits. */
 export async function tellOfReturned(container: MedusaContainer, at: Date): Promise<FollowUpTry[]> {
   const query = container.resolve(ContainerRegistrationKeys.QUERY)
@@ -89,25 +115,15 @@ export async function tellOfReturned(container: MedusaContainer, at: Date): Prom
   })
   const ids = await notLookedAt([...new Set(back.map(({ order_id }) => order_id))], at)
   if (ids.length === 0) return []
-  const [{ data }, shipments] = await Promise.all([
-    query.graph({ entity: "order", fields: [...ORDER_FIELDS], filters: { id: ids } }),
-    readOrderShipments(container, ids),
-  ])
-  // Typed by hand, so the code reads the same with or without Medusa's generated types.
-  const orders = data as unknown as (ReturnedOrder & Readonly<{ id: string }>)[]
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
   const tries: FollowUpTry[] = []
-  for (const order of orders) {
-    const owed = owedForReturned(
-      order,
-      shipments.filter(({ order_id }) => order_id === order.id)
-    )
+  for (const [id, owed] of await readOwedForReturned(container, ids)) {
     if (owed > 0) {
       const why = `A parcel of this order is back in the warehouse, and ${formatINR(owed)} is still to go back to the shopper`
-      reportFailure(logger, "returned_not_refunded", { order_id: order.id }, why)
-      tries.push({ key: `returned:${order.id}`, outcome: "reported" })
+      reportFailure(logger, "returned_not_refunded", { order_id: id }, why)
+      tries.push({ key: `returned:${id}`, outcome: "reported" })
     }
-    await redisClient().set(lookedKey(order.id), at.getTime(), "PX", DAY_MS)
+    await redisClient().set(lookedKey(id), at.getTime(), "PX", DAY_MS)
   }
   return tries
 }

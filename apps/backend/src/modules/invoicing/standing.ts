@@ -2,7 +2,7 @@ import { formatINR, istMonth, type Paise, type PaymentProvider } from "@artisank
 
 import { sameMoney } from "../../lib/parcel-money"
 import { printableInvoice, stillInvoiced, type OrderInvoice, type TaxDocumentRow } from "./document"
-import type { PartySnapshot } from "./snapshot"
+import { sameParty, type PartySnapshot } from "./snapshot"
 
 // Whether an order's invoice still says what the order comes to, as a press of Create shipment or
 // Resume shipment finds it (ADR 0192). The operator can edit the order after its invoice, or correct
@@ -67,10 +67,4 @@ export function invoiceStanding(
     kind: "refused",
     why: `Order #${order.display_id} comes to ${formatINR(order.order_paise)}, and its invoice ${row.number} says ${formatINR(invoiced)}. The invoice can't be replaced, since ${reason}. Cancel the order, and have the shopper order again.`,
   }
-}
-
-function sameParty(a: PartySnapshot, b: PartySnapshot): boolean {
-  const said = ({ name, address_lines, phone, state_code }: PartySnapshot) =>
-    [name, ...address_lines, phone, state_code].join("\n")
-  return said(a) === said(b)
 }

@@ -2172,7 +2172,11 @@ medusaIntegrationTestRunner({
           expect(await refund(order, 1000)).toEqual({ status: 200, said: "" })
           expect(await refund(order, 499)).toEqual({ status: 200, said: "" })
           expect(await books(order)).toMatchObject({ outstanding: 0 })
-          expect(await refund(order, 200)).toEqual({ status: 200, said: "" })
+          expect(await refund(order, 200)).toMatchObject({ status: 400 })
+          expect(givenBack(order)).toEqual([1000, 499])
+          const { data } = await api.get("/admin/refund-reasons", admin)
+          const refund_reason_id = data.refund_reasons[0].id
+          expect(await refund(order, 200, { refund_reason_id })).toEqual({ status: 200, said: "" })
           expect(givenBack(order)).toEqual([1000, 499, 200])
         })
       })
