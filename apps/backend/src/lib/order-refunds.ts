@@ -83,6 +83,7 @@ import {
 } from "./refund-work"
 import { amountOf, leftOf, refundInPaise, refundOwed } from "./refunds-owed"
 import { reportFailure } from "./report"
+import { readOwedForReturned } from "./returned-not-refunded"
 
 // An order's refunds, from Admin's Refund and Cancel order and from the follow-up job (ADR 0191). The
 // money is Razorpay's to send and Medusa's to write down, and the two are asked one after the other,
@@ -615,7 +616,11 @@ async function weighOwed(
   const [read] = data as unknown as (RefundSums & { items?: (ReturnLine | null)[] | null })[]
   const [sums, lines] = [read ?? order, read?.items ?? []]
   if (isSettledReturn(sums, lines)) {
-    return { doubts: [{ rule: "owed", ...WORDS.settledReturn }], counted: paise(0) }
+    // Medusa counts the pieces alone. Of a parcel that came back undelivered the whole payment is owed, the
+    // delivery too, as its shopper reads (ADR 0206).
+    const owed = (await readOwedForReturned(container, [order.id])).get(order.id) ?? 0
+    const doubts = amount > owed ? [{ rule: "owed", ...WORDS.settledReturn }] : []
+    return { doubts, counted: paise(0) }
   }
   const offer = offerOf(sums, lines)
   if (!offer || amount < offer.left) return { doubts: [], counted: paise(0) }
