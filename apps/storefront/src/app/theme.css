@@ -195,6 +195,12 @@
 /* While a sheet or a dialog is open: the phone's buy bar fades out under it (buy-bar.tsx). */
 @custom-variant overlay-open (html:has([data-slot=sheet-content][data-open], [data-slot=dialog-content][data-open]) &);
 
+/* The lightbox on a screen wider than tall, a phone held sideways included: its controls stand in the
+   sides that a photograph as tall as the screen leaves empty. On any other, or where the browser's
+   text is too large for the sides, they stand over and under the photograph (gallery-viewer.tsx; ADR
+   0182). */
+@custom-variant beside (@media (min-width: 35rem) and (min-height: 20rem) and (min-aspect-ratio: 6/5));
+
 /* The header's top row out of view: the page last scrolled down, the header's end has left the
    screen, and no control in the row has the keyboard's focus (shell-islands.tsx; ADR 0158). Chrome and
    Edge answer the first two themselves, the root the page's way and the row's pin whether it sticks.

@@ -826,9 +826,11 @@ test("a chip removes its filter, and a filter that matches nothing says so and c
   await expect(main.getByRole("status")).toHaveText(/^0 diaries/)
   await expect(chips.getByRole("link")).toHaveText(["Diary", "₹10,000 and over"])
   await expect(main.getByRole("link", { name: "Clear all filters" })).toHaveCount(1)
-  // No card matches, so the four newest of the shop stand under the empty state (ADR 0123).
+  // No card matches, so the newest of the shop stand under the empty state (ADR 0123): one row of
+  // five from 1,024 px, and two by two on a phone (ADR 0181).
   await expect(main.getByRole("heading", { name: "Newest pieces" })).toBeVisible()
-  await expect(cards(page)).toHaveCount(4)
+  await expect(cards(page)).toHaveCount(isMobile ? 4 : 5)
+  await expectCardsPerRow(cards(page), isMobile ? 2 : 5)
   await expectNoOverflow(page)
   await expectAccessible(page)
   if (!isMobile) {
@@ -839,6 +841,9 @@ test("a chip removes its filter, and a filter that matches nothing says so and c
       .getByRole("heading", { name: "No pieces match these filters" })
       .boundingBox())!
     expect(empty.y - (count.y + count.height)).toBeLessThan(120)
+    // Beside the panel the row is four, as the listing's.
+    await expect(cards(page)).toHaveCount(4)
+    await expectCardsPerRow(cards(page), 4)
     await page.setViewportSize({ width: 1280, height: 720 })
   } else {
     // With the text at twice its size, each chip still ends inside the screen and holds its words.

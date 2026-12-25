@@ -786,8 +786,8 @@ test("the bag page lists the line, changes its quantity with plain buttons, remo
   )
   await expect(main.getByRole("region", { name: "Good to know" })).toHaveCount(0)
   const justIn = main.getByRole("region", { name: "Just in at the stall" })
-  await expect(justIn.getByRole("heading", { level: 3 })).toHaveCount(4)
-  await expectCardsPerRow(justIn.getByRole("article"), 4)
+  await expect(justIn.getByRole("heading", { level: 3 })).toHaveCount(5)
+  await expectCardsPerRow(justIn.getByRole("article"), 5)
   await expect(justIn.getByText(CRAFT_LINE)).toHaveCount(0)
   await expectAccessible(page)
   await expectPageEndClearOf(page, toast)
@@ -1681,7 +1681,7 @@ test.describe("on a phone", () => {
     await expect(main.getByRole("heading", { level: 1 })).toHaveText("Your bag is empty")
     await expect(main.getByText("Thaila khaali hai")).toBeVisible()
     await expect(main.getByRole("region", { name: "Good to know" })).toHaveCount(0)
-    // The four newest pieces, every one shown on a phone, two across (ADR 0073).
+    // The four newest pieces, two across. The fifth shows from 1,024 px (ADR 0181).
     const justIn = main.getByRole("region", { name: "Just in at the stall" })
     await expect(justIn.getByRole("heading", { level: 3 })).toHaveCount(4)
     await expectCardsPerRow(justIn.getByRole("article"), 2)

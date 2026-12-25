@@ -451,17 +451,24 @@ describe("the shop's end", () => {
     expect(markup).toMatch(/<a href="\/shop\?sort=price_asc"[^>]*>See all 73 pieces<\/a>/)
   })
 
-  // Four at every width (ADR 0073), where the old row left two out on a phone.
-  it("shows the four newest pieces under a result its filters empty, one heading level down", async () => {
-    read.mockImplementation(async (query) => (query ? answer([], 0) : answer(twelve, 73)))
+  it("shows the five newest pieces under a result its filters empty, one heading level down", async () => {
+    const facets = { craft: [], type: [typeValue("Diary", 0)], price: [] }
+    read.mockImplementation(async (query) =>
+      query ? answer([], 0, 1, facets) : answer(twelve, 73)
+    )
     const markup = await shop({ type: "diary" })
     const newest = markup.slice(markup.indexOf("Newest pieces"))
     expect(markup).toMatch(/<h2 id="newest-heading"[^>]*>Newest pieces<\/h2>/)
-    expect(newest.match(/<article\b/g)).toHaveLength(4)
-    expect(newest.match(/<h3\b/g)).toHaveLength(4)
-    // One row of four that fills it: a fifth column would stand empty (ADR 0176).
-    expect(gridOf(newest)).toContain("md:grid-cols-4")
-    expect(gridOf(newest)).not.toContain("lg:grid-cols-5")
+    expect(newest.match(/<article\b/g)).toHaveLength(5)
+    expect(newest.match(/<h3\b/g)).toHaveLength(5)
+    // One row of five from 1,024 px, and one of four beside the panel, where the fifth has no place
+    // (ADR 0181).
+    expect(gridOf(newest)).toEqual(
+      expect.arrayContaining(["md:grid-cols-4", "lg:grid-cols-5", "xl:grid-cols-4"])
+    )
+    const cells = newest.match(/<li class="[^"]*"/g) ?? []
+    expect(cells.slice(0, 4).join(" ")).not.toContain("hidden")
+    expect(cells[4]).toMatch(/max-sm:hidden md:max-lg:hidden xl:hidden/)
     expect(markup).not.toContain("That&#x27;s every")
   })
 })

@@ -3,10 +3,11 @@ import type { Metadata } from "next"
 import Link from "next/link"
 import { Suspense } from "react"
 
-import { JUST_IN_ROW, JustInRow } from "@/components/editorial/just-in"
+import { JustInRow } from "@/components/editorial/just-in"
 import { CRAFTS_OF_INDIA, HELP_AND_CONTACT, KINDS, NEW_IN } from "@/components/layout/navigation"
 import { SearchField } from "@/components/layout/search-field"
 import { SearchForm } from "@/components/layout/shell-islands"
+import { ROW_PIECES } from "@/components/piece/piece-card"
 import { FLUSH, buttonVariants, pillLink } from "@/components/ui/button-variants"
 import { SEARCH_HINT, SEARCH_THE_STALL } from "@/lib/copy"
 import { readNewest } from "@/lib/data/pieces"
@@ -21,7 +22,7 @@ const WAYS_ON = [NEW_IN, CRAFTS_OF_INDIA, HELP_AND_CONTACT]
 /**
  * What a shopper sees at an address the store doesn't have, and for a piece it doesn't hold: what
  * happened, a search field, then ways on. On a phone, whose header folds the kinds into its menu,
- * the four kinds as pills. "Just in at the stall" ends the page with the four newest pieces.
+ * the four kinds as pills. "Just in at the stall" ends the page with the newest pieces.
  * Everything above it is drawn without a read, so it never waits for Medusa, and a failed read
  * leaves the row out.
  */
@@ -93,7 +94,7 @@ export default function NotFound() {
 async function NewestPieces() {
   return (
     <JustInRow
-      pieces={await readNewest(JUST_IN_ROW)}
+      pieces={await readNewest(ROW_PIECES)}
       className={`${pageContainer} mt-12 lg:mt-16 xl:mt-24`}
     />
   )

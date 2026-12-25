@@ -617,12 +617,12 @@ describe("the bag page", () => {
   })
 
   // The old empty bag's two cases, whose h1 takes the focus after the removal that empties the bag.
-  // Just in counts every piece at every width (ADR 0073). Its pieces are small batches that arrived
+  // Just in counts its five newest (ADR 0181). Its pieces are small batches that arrived
   // today, so each card's badge would be the arrival's, which Just in leaves out, and each states
   // its count.
   it("shows the empty bag with its one heading and Just in from one read of the newest, and reads no piece", async () => {
     newest.mockResolvedValue(
-      ["One", "Two", "Three", "Four"].map((name) => ({
+      ["One", "Two", "Three", "Four", "Five"].map((name) => ({
         handle: `piece-${name.toLowerCase()}`,
         title: `${name} piece`,
         craftLine: "Kantha, Birbhum",
@@ -653,22 +653,23 @@ describe("the bag page", () => {
       // No "Good to know": the announcement bar says the promises.
       expect(markup).not.toContain("Good to know")
       expect(markup).not.toContain("Cash on delivery")
-      // Just in: the four newest pieces, with no link of their own.
+      // Just in: the five newest pieces, with no link of their own.
       expect(markup).toMatch(/<h2 id="just-in-heading" class="[^"]*">Just in at the stall<\/h2>/)
-      for (const name of ["One", "Two", "Three", "Four"]) expect(markup).toContain(`${name} piece`)
+      for (const name of ["One", "Two", "Three", "Four", "Five"])
+        expect(markup).toContain(`${name} piece`)
       expect(markup).not.toContain("Arrived")
-      expect(markup.match(/>3 left</g)).toHaveLength(4)
+      expect(markup.match(/>3 left</g)).toHaveLength(5)
       // The row sits in the first screen under the one panel, at every width, so the photographs
       // a phone shows are fetched first.
       expect(
         markup.match(/<img[^>]*>/g)?.map((img) => img.includes('fetchPriority="high"'))
-      ).toEqual([true, true, false, false])
+      ).toEqual([true, true, false, false, false])
       expect(markup).not.toContain("See everything new")
       expect(markup).not.toContain("Order summary")
       expect(markup).not.toContain("data-buy-bar")
     }
     expect(newest).toHaveBeenCalledTimes(2)
-    expect(newest).toHaveBeenCalledWith(4)
+    expect(newest).toHaveBeenCalledWith(5)
     expect(piece).not.toHaveBeenCalled()
     expect(stock).not.toHaveBeenCalled()
   })

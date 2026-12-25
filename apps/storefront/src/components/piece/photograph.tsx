@@ -1,5 +1,5 @@
 import { getImageProps } from "next/image"
-import type { CSSProperties, SyntheticEvent } from "react"
+import type { CSSProperties } from "react"
 
 /**
  * When the browser fetches a photograph: first, at once, when it nears the screen, or, for a
@@ -11,49 +11,47 @@ export type PhotoFetch = "high" | "eager" | "lazy" | "hidden" | "low"
 
 /**
  * Where a photograph is drawn: on a card, in a slide, as a thumbnail, on a bag line, on a tile of
- * Shop by type, in a craft's row of the menu, in the lightbox, where a photograph taller than wide
- * is drawn by its height, or filling a box that its parent draws.
+ * Shop by type, in a craft's row of the menu, whole in the lightbox, or filling a box that its
+ * parent draws.
  */
 export type PhotoLook =
-  "card" | "slide" | "thumbnail" | "line" | "tile" | "row" | "lightbox" | "lightboxTall" | "fill"
+  "card" | "slide" | "thumbnail" | "line" | "tile" | "row" | "lightbox" | "fill"
 
 // The 4:5 khadi well a piece's photograph sits in. A piece without one shows the well alone.
 const WELL = "aspect-piece rounded-md bg-khadi"
 const LOOKS: Record<PhotoLook, string> = {
   // A card crops its photograph to the well.
   card: `${WELL} w-full object-cover`,
-  // A gallery's photograph fills its slide's square, cropped round its middle (ADR 0070).
+  // A gallery's photograph fills its slide's 4:5 box, cropped round its middle (ADR 0183).
   slide: "size-full rounded-md bg-khadi object-cover",
   // A thumbnail is cropped to 64 by 80 px, at the 12 px corner that sits inside its ring.
   thumbnail: "block h-20 w-16 rounded-thumb bg-khadi object-cover",
   // A bag line's is a thumbnail below 1,024 px, and 144 by 180 px at the 16 px corner from there.
   line: "block h-20 w-16 rounded-thumb bg-khadi object-cover lg:h-45 lg:w-36 lg:rounded-md",
-  // A tile of Shop by type fills its square. Marked, it sits in the tile's ring, whose 16 px corner
+  // A tile of Shop by type fills its 4:5 box. Marked, it sits in the tile's ring, whose 16 px corner
   // less the gap takes the 12 px one.
   tile: "block size-full rounded-md bg-khadi object-cover group-aria-[current=page]/tile:rounded-thumb",
   // A craft's row in the menu: a 40 px square at the 8 px corner, whatever the text's size, so the
   // name beside it keeps the width it needs.
   row: "block size-[40px] shrink-0 rounded-sm bg-khadi object-cover",
-  // The lightbox's photograph keeps its own shape on the lightbox's dark ground, as wide as its
-  // slide's square, or as tall for one taller than wide (ADR 0071).
-  lightbox: "h-auto w-full max-h-full rounded-tile object-contain",
-  lightboxTall: "h-full w-auto max-w-full rounded-tile object-contain",
+  // The lightbox's photograph is whole and in its own shape on the lightbox's dark ground, as large
+  // as the room its slide gives it. Its edges meet the screen's, so it has no corner (ADR 0182).
+  lightbox: "size-full object-contain",
   // A box its parent draws, which gives the shape and the corner: a photograph's well
   // (photo-well.tsx), or a tile of the order's head.
   fill: "size-full object-cover",
 }
 
+/** A photograph's size on the screen, in CSS pixels. */
+export type PhotoSize = Readonly<{ width: number; height: number }>
+
 /**
- * The lightbox's photograph, zoomed: that many times as wide as it fits, or as tall for one taller
- * than wide. It overflows its slide, which scrolls to pan it, so it neither shrinks to the slide
- * nor stops at its edge: Tailwind's base styles hold every img to its box's width (ADR 0072).
+ * The lightbox's photograph, zoomed, at the size it is given. It overflows its slide, which scrolls
+ * to pan it, so it neither shrinks to the slide nor stops at its edge: Tailwind's base styles hold
+ * every img to its box's width (ADR 0072).
  */
-function zoomed(look: PhotoLook, zoom: number): CSSProperties | undefined {
-  if (zoom <= 1) return undefined
-  const size = `${zoom * 100}%`
-  const side = look === "lightboxTall" ? { height: size } : { width: size }
-  return { ...side, maxWidth: "none", maxHeight: "none", flexShrink: 0 }
-}
+const past = (size: PhotoSize | undefined): CSSProperties | undefined =>
+  size && { width: size.width, height: size.height, maxWidth: "none", flexShrink: 0 }
 
 /**
  * A piece's photograph, written on the server as a plain img. `getImageProps` works out what
@@ -68,8 +66,7 @@ export function Photograph({
   fetch,
   alt = "",
   look = "card",
-  zoom = 1,
-  onLoad,
+  zoomed,
 }: {
   /** The photograph's address, or null for a piece without one. */
   src: string | null
@@ -86,10 +83,8 @@ export function Photograph({
   alt?: string
   /** Where it is drawn: on a card, unless said otherwise. */
   look?: PhotoLook
-  /** How many times its size the lightbox draws it: 1, its whole size, unless zoomed. */
-  zoom?: number
-  /** Called once the file has loaded: the lightbox reads the photograph's shape there. */
-  onLoad?: (event: SyntheticEvent<HTMLImageElement>) => void
+  /** The size the lightbox zooms it to. Whole, it takes its look's. */
+  zoomed?: PhotoSize
 }) {
   // A piece without a photograph shows the well alone, in the shape and corner of its look.
   if (!src) return <div className={look === "card" ? WELL : LOOKS[look]} />
@@ -107,12 +102,6 @@ export function Photograph({
   // can't see inside `props`.
   return (
     // eslint-disable-next-line @next/next/no-img-element -- getImageProps wrote this img's attributes
-    <img
-      {...props}
-      alt={alt}
-      className={LOOKS[look]}
-      style={{ ...props.style, ...zoomed(look, zoom) }}
-      onLoad={onLoad}
-    />
+    <img {...props} alt={alt} className={LOOKS[look]} style={{ ...props.style, ...past(zoomed) }} />
   )
 }
