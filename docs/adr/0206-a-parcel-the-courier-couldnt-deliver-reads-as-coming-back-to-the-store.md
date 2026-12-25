@@ -44,8 +44,8 @@ An exact list (`RETURN_LABELS`, `modules/logistics/tracking.ts`), and no word in
 
 - From `returning` on, the order's page, its confirmation and Your orders give no day, ask for no cash, and show neither the courier's label nor Track the parcel, whose page has the courier's words. The order view answers no `parcel` then, so no page can show it.
 - The rest is a cancelled order's page: no steps, no "Order placed", no way to ask for a cancellation or a return, and the total reads "Total, cancelled".
-- **Cash on delivery** adds "You have nothing to pay."
-- **An order paid online** says where the refund stands. The operator starts it, so until then it is "We'll refund ₹1,650 to the account you paid from.", with what is left of the payment, the delivery included. When a part went back before, the amount is what is still to come. Once all of it has gone it is "We've started a refund of ₹1,650 back to the account you paid from. It should reach you within 5 to 7 working days." Each refund keeps its own line under the total.
+- **In cash:** "You have nothing to pay." comes after the reason.
+- **Paid online:** the refund comes after the reason. The operator starts it, so until then the page says "We'll refund ₹1,650 to the account you paid from.", with what is left of the payment, the delivery included. When a part went back before, the amount is what is still to come. Once all of it has gone, it says "We've started a refund of ₹1,650 back to the account you paid from. It should reach you within 5 to 7 working days." Each refund keeps its own line under the total.
 - **"Your order is on its way" isn't sent late.** When the email couldn't go at first, neither the event's later tries nor the follow-up job sends it for a parcel that comes back.
 
 ## Considered options
