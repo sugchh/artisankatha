@@ -390,7 +390,28 @@ export type RefundSums = Readonly<{
 }>
 
 /** A line of an order. The price, as it was paid, of its pieces that are asked back and aren't here. */
-export type ReturnLine = Readonly<{ return_requested_total?: unknown }>
+export type ReturnLine = Readonly<{
+  return_requested_total?: unknown
+  detail?: Readonly<{
+    return_received_quantity?: unknown
+    return_dismissed_quantity?: unknown
+  }> | null
+}>
+
+/** What Admin offers to give back, in rupees. */
+const offeredBy = ({ summary }: Pick<RefundSums, "summary">) =>
+  Math.max(-Number(summary?.pending_difference ?? 0), 0)
+
+/** Whether pieces of an order came back, whole or damaged, and Medusa says that nothing more is owed. */
+export function isSettledReturn(sums: RefundSums, lines: readonly (ReturnLine | null)[]): boolean {
+  const cameBack = present(lines).some(
+    ({ detail }) =>
+      Number(detail?.return_received_quantity ?? 0) +
+        Number(detail?.return_dismissed_quantity ?? 0) >
+      0
+  )
+  return cameBack && toPaise(offeredBy(sums)) === 0
+}
 
 /** Why Admin offers to give back more than the shopper is owed now, in paise. */
 export type Offer = Readonly<{
@@ -402,10 +423,6 @@ export type Offer = Readonly<{
   /** What is owed now. */
   left: Paise
 }>
-
-/** What Admin offers to give back, in rupees. */
-const offeredBy = ({ summary }: Pick<RefundSums, "summary">) =>
-  Math.max(-Number(summary?.pending_difference ?? 0), 0)
 
 /**
  * What Admin offers to give back, and how much of that isn't owed, or null when all of it is. Medusa

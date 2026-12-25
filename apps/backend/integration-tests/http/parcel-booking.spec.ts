@@ -275,6 +275,74 @@ medusaIntegrationTestRunner({
           })
         })
 
+        it.each([
+          ["phone number", { phone: "+919812345678" }, { phone: "+91 98123 45678" }],
+          ["name", { first_name: "Ashalata" }, { name: "Ashalata Sen" }],
+          [
+            "street",
+            { address_1: "77 New Street" },
+            {
+              address_lines: ["77 New Street", "Southern Avenue", `Pune, Maharashtra ${PUNE}`],
+            },
+          ],
+        ])(
+          "starts again once for a %s that was corrected: the next presses go on with the new invoice and its courier",
+          async (_, change, named) => {
+            const orderId = await desk.placedCod({ pin: PUNE })
+            expect((await desk.ship(orderId)).message).toMatch(/^Assigning the AWB failed/)
+            const [first] = await desk.shipmentsOf(orderId)
+            await moved(orderId, change)
+
+            expect((await desk.ship(orderId)).message).toMatch(/^Assigning the AWB failed/)
+            const { reference } = await desk.shipped(orderId)
+            await desk.shipped(orderId)
+            expect(reference).toBe(`${first!.sr_order_ref}-2`)
+            expect(await desk.parcelsOf(orderId)).toEqual([
+              `${first!.sr_order_ref} COD 1598 CANCELED`,
+              `${reference} COD 1598 NEW`,
+            ])
+            expect(await desk.documentsOf(orderId)).toEqual([
+              "invoice cancelled 1598 cod",
+              "invoice issued 1598 cod",
+            ])
+            const [, invoice] = await desk.invoicesOf(orderId)
+            expect(invoice!.delivery_address).toMatchObject(named)
+          }
+        )
+
+        it("asks once for a new e-way bill when the phone number of a parcel from ₹50,000 was corrected, and ships with it", async () => {
+          const orderId = await desk.placedPrepaid({
+            lines: [{ piece: await desk.piece({ price: 29_700 }), quantity: 2 }],
+          })
+          expect((await desk.ship(orderId)).status).toBe(200)
+          const courier = shiprocketClient()
+          const full = jest
+            .spyOn(courier, "assignAwb")
+            .mockRejectedValueOnce(new ShiprocketError("refused", "No courier has capacity"))
+          const first = await desk.ship(orderId, { ewaybill_no: "181000000001" })
+          full.mockRestore()
+          expect(first.message).toMatch(/^Assigning the AWB failed/)
+          await moved(orderId, { phone: "+919812345678" })
+
+          expect((await desk.ship(orderId)).status).toBe(200)
+          const { data } = await api.get(`/admin/orders/${orderId}/shipments`, { headers: admin })
+          expect(data).toMatchObject({ action: "resume", ewaybill_required: true })
+          expect(await desk.ship(orderId, { ewaybill_no: "181000000002" })).toMatchObject({
+            status: 200,
+          })
+          const rows = await desk.shipmentsOf(orderId)
+          expect(rows).toMatchObject([
+            { stage: "cancelled", ewaybill_no: "181000000001" },
+            { stage: "label_ready", ewaybill_no: "181000000002", awb: expect.any(String) },
+          ])
+          const invoices = await desk.invoicesOf(orderId)
+          expect(invoices.map(({ status }) => status)).toEqual(["cancelled", "issued"])
+          expect(await readCourierOrder(rows[1]!.sr_order_id!)).toMatchObject({
+            ...{ ewaybill_no: "181000000002", invoice_number: invoices[1]!.number },
+            ...{ billing_phone: "9812345678", status: "NEW" },
+          })
+        })
+
         it("has an invoice that names the new address when its parcel was cancelled for it", async () => {
           const orderId = await desk.placedCod({ pin: "400001" })
           const { fulfilment } = await desk.shipped(orderId)

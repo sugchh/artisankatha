@@ -52,6 +52,7 @@ import { closeEmptyReceive, openChanges } from "./open-changes"
 import { hasTwoSummaries, removeTransactions } from "./order-transactions"
 import { PAID_FOR_ORDER_FIELDS, payingPayments } from "./order-view"
 import { redisClient } from "./redis"
+import { MEANT_FOR_MS, noteDoubts, refuseUnmeant, type Doubt } from "./refund-meant"
 import {
   ANSWER_WITHIN_MS,
   OWED_FIELDS,
@@ -62,6 +63,7 @@ import {
   madeByHandSince,
   shortOf,
   leftInRupees,
+  isSettledReturn,
   offerOf,
   receiptOf,
   recordOf,
@@ -81,6 +83,7 @@ import {
 } from "./refund-work"
 import { amountOf, leftOf, refundInPaise, refundOwed } from "./refunds-owed"
 import { reportFailure } from "./report"
+import { readOwedForReturned } from "./returned-not-refunded"
 
 // An order's refunds, from Admin's Refund and Cancel order and from the follow-up job (ADR 0191). The
 // money is Razorpay's to send and Medusa's to write down, and the two are asked one after the other,
@@ -139,6 +142,9 @@ const beside = (amounts: readonly number[], yours: number) =>
     ? `only if you want to send another ${rupees(yours)}`
     : "if you still want to send yours"
 
+const MORE_THAN_OWED =
+  "If you mean to give more than that, such as the delivery, choose a refund reason and press Refund again."
+
 const WORDS = {
   busy: "Another refund or cancellation of this order, or a shipment of it, was under way, so nothing was done now. Reload the order, and press again if it's still needed.",
   booking:
@@ -185,16 +191,24 @@ const WORDS = {
     `The ${rupees(amount)} you sent with the UTR ${utr} is on this order already, so nothing was written down now. Another transfer has a UTR of its own.`,
   partOfTransfer: (written: Paise, utr: string, missing: Paise) =>
     `${formatINR(written)} with the UTR ${utr} is on this order already, so nothing was written down now. Another transfer has a UTR of its own. If this one came to ${formatINR(paise(written + missing))} in all, choose a refund reason and press Refund for the missing ${formatINR(missing)} alone.`,
-  notOwed: ({ offered, before, away, left }: Offer, byHand: boolean) => {
-    // The operator sends a cash refund before the press, which only writes it down.
-    const nothing = byHand ? "Nothing was written down." : "Nothing was sent."
+  notOwed: ({ offered, before, away, left }: Offer) => {
     const back = `${formatINR(before)} of this order went back before anything was owed, and Admin leaves that out`
     if (away === 0) {
-      return `${nothing} ${back} when it offers ${formatINR(offered)}: ${left > 0 ? `refund ${formatINR(left)}` : "nothing more is owed"}. If you mean to give more than that, such as the delivery, choose a refund reason and press Refund again.`
+      return {
+        reason: `${back} when it offers ${formatINR(offered)}: ${left > 0 ? `refund ${formatINR(left)}` : "nothing more is owed"}.`,
+        goOn: MORE_THAN_OWED,
+      }
     }
     const now = left > 0 ? `refund ${formatINR(left)} now, and the rest` : "nothing is owed until"
     const then = left > 0 ? "once you have received them" : "you have received them"
-    return `${nothing} Admin offers ${formatINR(offered)}, and ${formatINR(away)} of that is for pieces that aren't back yet: ${now} ${then}.${before > 0 ? ` ${back}.` : ""} If you mean to give the money before that, choose a refund reason and press Refund again.`
+    return {
+      reason: `Admin offers ${formatINR(offered)}, and ${formatINR(away)} of that is for pieces that aren't back yet: ${now} ${then}.${before > 0 ? ` ${back}.` : ""}`,
+      goOn: "If you mean to give the money before that, choose a refund reason and press Refund again.",
+    }
+  },
+  settledReturn: {
+    reason: "This order owes nothing more for the pieces that came back.",
+    goOn: MORE_THAN_OWED,
   },
   openChange:
     "This order has an edit, a return or a claim that isn't finished. Confirm it or cancel it first. Nothing was sent.",
@@ -447,7 +461,7 @@ async function refundUnderLock(
     if (written.some(again)) return
     const before = rows.find((row) => isLive(row) && again(row))
     if (before) throw refusal(WORDS.sameUtr(Number(before.amount), utr!))
-    if (utr) await refuseSameTransfer(container, orderId, payment, amount, utr, press)
+    if (utr) await refuseSameTransfer(container, found, payment, amount, utr, press)
   }
 
   const order = (await readOrder(container, orderId)) ?? found
@@ -456,7 +470,10 @@ async function refundUnderLock(
     return
   }
   await refuseOpenChange(container, orderId)
-  const counted = await refuseNotOwed(container, order, payment, amount, press)
+  const { doubts, counted } = await weighOwed(container, order, toPaise(amount))
+  // The payment as it stands now: a refund of it may have been written down since the first read.
+  const current = allPayments(order).find(({ id }) => id === paymentId) ?? payment
+  await refuseUnmeant(current, toPaise(amount), press.refund_reason_id, doubts)
   await sent(container, order, payment, amount, told, async () => {
     await refundNow(container, order, payment, press)
     if (counted > 0) await credit(container, orderId, -toRupees(counted))
@@ -535,74 +552,82 @@ function utrOf({ note }: Readonly<{ note?: string | null }>): string | null {
   return UTR.test(utr) ? utr : null
 }
 
-/** How long the operator has to say that a refund beyond what is owed, or under a known UTR, is meant. */
-const MEANT_FOR_MS = 60 * 60_000
-
 /**
  * Stops a refund by UPI under a UTR that is on the payment already. A transfer has one UTR and one amount,
  * so a second amount under it is most often the whole of a transfer whose first amount was typed wrong,
  * and both would be written down. What is missing of it goes with a refund reason, once this has named it.
  * Pressed without one, that amount gets the same words again: it isn't another reading of the transfer.
+ *
+ * What is missing is another refund than the one pressed. Whatever else there is to doubt about it is said
+ * here too, so that the operator who then presses for it isn't asked a second time.
  */
 async function refuseSameTransfer(
   container: MedusaContainer,
-  orderId: string,
-  { id }: RefundPayment,
+  order: Order,
+  payment: RefundPayment,
   amount: number,
   utr: string,
   { refund_reason_id }: RefundPress
 ): Promise<void> {
-  const under = (await rowsOf(container, id)).filter((row) => isLive(row) && utrOf(row) === utr)
+  const refunds = await rowsOf(container, payment.id)
+  const under = refunds.filter((row) => isLive(row) && utrOf(row) === utr)
   if (under.length === 0) return
   const written = paise(under.reduce((sum, row) => sum + amountOf(row), 0))
   const asked = toPaise(amount)
   if (asked === written) throw refusal(WORDS.sameUtr(amount, utr))
-  const key = `rest-of-transfer:${orderId}:${utr}`
+  // With what is under the UTR already, so it ends with the amount that it names once that is written.
+  const key = `rest-of-transfer:${payment.id}:${utr}:${written}`
   const isNamed = (await redisClient().get(key)) === String(asked)
-  if (isNamed && refund_reason_id) {
-    await redisClient().del(key)
-    return
-  }
+  if (isNamed && refund_reason_id) return
   // Less than what is there can only be a part beside it.
   const missing = !isNamed && asked > written ? paise(asked - written) : asked
+  const { doubts } = isCancelled(order)
+    ? { doubts: [] }
+    : await weighOwed(container, order, missing)
+  await noteDoubts({ ...payment, refunds }, missing, doubts)
   await redisClient().set(key, missing, "PX", MEANT_FOR_MS)
-  throw refusal(WORDS.partOfTransfer(written, utr, missing))
+  const reasons = doubts.map(({ reason }) => reason)
+  throw refusal([WORDS.partOfTransfer(written, utr, missing), ...reasons].join(" "))
 }
 
 /**
- * Stops a refund of more than the shopper is owed now, which Admin offers all the same: one made before
+ * Holds a refund against what the shopper is owed now. Admin offers more than that: a refund made before
  * the piece came back is offered again once it has, and a piece is offered as soon as it is asked back.
- * The operator may mean to give more, so a press that carries a refund reason goes through once this has
- * been said of the same amount.
+ * The operator may mean to give more, so that is a doubt, and no refusal for good.
  *
- * Answers what had gone back before anything was owed, in paise, when this refund is for the last of what
- * is left: then that was for the same pieces after all, and is no longer off the order's total beside them.
+ * Answers too what had gone back before anything was owed, in paise, when this refund is for the last of
+ * what is left: then that was for the same pieces after all, and is no longer off the order's total beside
+ * them.
  */
-async function refuseNotOwed(
+async function weighOwed(
   container: MedusaContainer,
   order: Order,
-  { provider_id }: RefundPayment,
-  amount: number,
-  { refund_reason_id }: RefundPress
-): Promise<Paise> {
+  amount: Paise
+): Promise<Readonly<{ doubts: readonly Doubt[]; counted: Paise }>> {
   const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
     entity: "order",
-    fields: [...OWED_FIELDS],
+    fields: [
+      ...OWED_FIELDS,
+      ...["items.detail.return_received_quantity", "items.detail.return_dismissed_quantity"],
+    ],
     filters: { id: order.id },
   })
   // Typed by hand, so the code reads the same with or without Medusa's generated types.
   const [read] = data as unknown as (RefundSums & { items?: (ReturnLine | null)[] | null })[]
-  const offer = offerOf(read ?? order, read?.items ?? [])
-  if (!offer || toPaise(amount) < offer.left) return paise(0)
-  if (toPaise(amount) === offer.left) return offer.away === 0 ? offer.before : paise(0)
-  const key = `refund-beyond-owed:${order.id}`
-  const said = await redisClient().get(key)
-  if (refund_reason_id && said === String(toPaise(amount))) {
-    await redisClient().del(key)
-    return paise(0)
+  const [sums, lines] = [read ?? order, read?.items ?? []]
+  if (isSettledReturn(sums, lines)) {
+    // Medusa counts the pieces alone. Of a parcel that came back undelivered the whole payment is owed, the
+    // delivery too, as its shopper reads (ADR 0206).
+    const owed = (await readOwedForReturned(container, [order.id])).get(order.id) ?? 0
+    const doubts = amount > owed ? [{ rule: "owed", ...WORDS.settledReturn }] : []
+    return { doubts, counted: paise(0) }
   }
-  await redisClient().set(key, toPaise(amount), "PX", MEANT_FOR_MS)
-  throw refusal(WORDS.notOwed(offer, provider_id !== RAZORPAY))
+  const offer = offerOf(sums, lines)
+  if (!offer || amount < offer.left) return { doubts: [], counted: paise(0) }
+  if (amount === offer.left) {
+    return { doubts: [], counted: offer.away === 0 ? offer.before : paise(0) }
+  }
+  return { doubts: [{ rule: "owed", ...WORDS.notOwed(offer) }], counted: paise(0) }
 }
 
 /** Whether a cancelled order's payment has nothing left to give back, as Medusa's rows have it. */

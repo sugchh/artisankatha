@@ -1,6 +1,12 @@
-import type { Paise, PaymentProvider } from "@artisankatha/shared"
+import {
+  rateBpFromPercent,
+  type AddressLike,
+  type Paise,
+  type PaymentProvider,
+} from "@artisankatha/shared"
 
 import type { OrderInvoice, TaxDocumentRow } from "../document"
+import { deliveryParty, invoiceSnapshot, type InvoiceSourceItem } from "../snapshot"
 import { invoiceStanding, type InvoicedOrder } from "../standing"
 
 // Whether an order's invoice still says what the order comes to, once the operator has edited the
@@ -89,6 +95,37 @@ describe("invoiceStanding", () => {
       kind: "stands",
     })
     expect(standing(order(299_800, 2), { row })).toEqual(outgrown)
+  })
+
+  it("stands for the order it was written from, whichever part of the delivery address was corrected", () => {
+    const billed: AddressLike = {
+      ...{ first_name: "Asha", last_name: "Sen", phone: "+919876543210" },
+      ...{ address_1: "12 Lake Road", address_2: "Southern Avenue", landmark: null },
+      ...{ city: "Kolkata", province: "in-wb", postal_code: "700029" },
+    }
+    const corrections: Partial<AddressLike>[] = [
+      ...[{}, { phone: "+919812345678" }, { first_name: "Ashalata" }, { last_name: "Dey" }],
+      ...[{ address_1: "77 New Street" }, { address_2: "" }, { landmark: "Opposite the lake" }],
+      ...[{ city: "Howrah" }, { postal_code: "700030" }],
+    ]
+    for (const correction of corrections) {
+      const shipping_address = { ...billed, ...correction }
+      const item: InvoiceSourceItem = {
+        ...{ item_id: "ordli_1", description: "Kantha stole", included: [], sku: null },
+        ...{ hsn: "6214", generic_name: "Stole", net_quantity: "1 N", quantity: 2 },
+        ...{ unit_price: 1499, total: 2998 },
+        tax_lines: [
+          { code: "CGST", rate_bp: rateBpFromPercent(2.5) },
+          { code: "SGST", rate_bp: rateBpFromPercent(2.5) },
+        ],
+      }
+      const written = invoiceSnapshot({
+        ...{ order_id: "order_1", display_id: 1001, payment_method: "cod", total: 2998 },
+        ...{ items: [item], shipping: null, billing_address: billed, shipping_address },
+      })
+      const now = { ...order(299_800, 2), delivery: deliveryParty(shipping_address) }
+      expect(standing(now, { row: invoice(written) })).toEqual({ kind: "stands" })
+    }
   })
 
   it("stands with the address of then when it can't be replaced and the state is the same, whose tax it says", () => {
