@@ -4,7 +4,7 @@ import { Socket } from "node:net"
 import type { MedusaNextFunction, MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 
-import { waitingForRefunds } from "../wait-for-refunds"
+import { typedIntoReceives, waitingForRefunds } from "../wait-for-refunds"
 
 // How long an edit holds the lock of its order's refunds (ADR 0191). A lock is renewed for as long as
 // its work goes on, so one that waited for an answer nobody would give was held until the next restart.
@@ -86,6 +86,29 @@ it("is how every route of Medusa's that opens a change of an order begins, and t
     ["/admin/exchanges", "order-refunds:order_of_body"],
     ["/admin/orders/:id/transfer", "order-refunds:of_url"],
   ])
+})
+
+it("is how a piece is typed into a receive too, a whole one or a damaged one, under the lock of the return's order", async () => {
+  const asked: string[] = []
+  const parts: Record<string, unknown> = {
+    [Modules.LOCKING]: { execute: async (key: string) => void asked.push(key) },
+    [ContainerRegistrationKeys.QUERY]: {
+      graph: async ({ filters }: { filters: { id: string } }) => ({
+        data: filters.id === "return_1" ? [{ order_id: "order_1" }] : [],
+      }),
+    },
+  }
+  const scope = { resolve: (name: string) => parts[name] }
+  const req = { scope, params: { id: "return_1" } } as unknown as MedusaRequest
+  for (const { method, middlewares } of typedIntoReceives) {
+    expect(method).toEqual(["POST"])
+    await middlewares![0]!(req, {} as MedusaResponse, jest.fn())
+  }
+  expect(typedIntoReceives.map(({ matcher }) => matcher)).toEqual([
+    "/admin/returns/:id/receive-items",
+    "/admin/returns/:id/dismiss-items",
+  ])
+  expect(asked).toEqual(["order-refunds:order_1", "order-refunds:order_1"])
 })
 
 it("lets go after a minute of an answer that never comes", async () => {

@@ -10,7 +10,7 @@ import { ContainerRegistrationKeys, MedusaError } from "@medusajs/framework/util
 import { isGone, untilAnswered } from "./answered"
 import { isUnderWay } from "./locks"
 import { underRefundLock } from "./order-refunds"
-import { refuseReceived } from "./received-returns"
+import { refuseClosed, refuseReceived } from "./received-returns"
 
 // The routes of Medusa's own that open a change of an order: an edit, a return, a claim, an exchange, a
 // transfer (ADR 0191). Medusa takes no second change while one is open, and a refund writes itself on
@@ -22,7 +22,8 @@ import { refuseReceived } from "./received-returns"
 // cancellation or a parcel in between would miss.
 //
 // A receive of a return that is in already is refused (received-returns.ts). A receive's confirm waits
-// too, so that one begun beside it finds the return as the confirm leaves it.
+// too, so that one begun beside it finds the return as the confirm leaves it. A piece typed into a
+// receive waits as well (ADR 0197): a refund closes the receive that it finds with no piece in it.
 
 const words = (wasnt: string) =>
   `A refund, a cancellation or a shipment of this order is under way, so ${wasnt}. Reload the order, and try again if it still stands.`
@@ -100,3 +101,14 @@ export const waitingForRefunds: MiddlewareRoute[] = [
   waiting("/admin/exchanges", inBody),
   waiting("/admin/orders/:id/transfer", ({ params }) => ({ order: params["id"] })),
 ]
+
+/** Medusa's two routes that type pieces into a receive, whole ones and damaged ones. */
+export const typedIntoReceives: MiddlewareRoute[] = ["receive-items", "dismiss-items"].map(
+  (pieces) =>
+    waiting(
+      `/admin/returns/:id/${pieces}`,
+      ({ params }) => ({ returned: params["id"] }),
+      "nothing was typed into the receive",
+      ({ scope, params }) => refuseClosed(scope, params["id"]!)
+    )
+)
