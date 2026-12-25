@@ -64,8 +64,9 @@ export type RazorpayCheckoutOptions = z.output<typeof RazorpayCheckoutOptions>
 // `amount_paise` is the one amount charged; `late` marks an attempt whose payment came after its
 // deadline and took its pieces again; `order` is set once the attempt became an order. `cart_id` names
 // the bag the attempt was for, so the storefront clears its cart cookie only when that bag became the
-// order (ADR 0138). `refund_reason` says why a payment is given back, and is there only once it is
-// (ADR 0190).
+// order (ADR 0138). `paid` is there while Razorpay holds the attempt's payment and no order is made of it
+// yet, as a press of Pay or Place order found it: nobody is asked to pay again (ADR 0196). `refund_reason`
+// says why a payment is given back, and is there only once it is (ADR 0190).
 export const PaymentAttemptResponse = z.object({
   attempt_id: z.string().min(1),
   cart_id: z.string().min(1),
@@ -77,6 +78,7 @@ export const PaymentAttemptResponse = z.object({
   late: z.boolean(),
   razorpay: RazorpayCheckoutOptions.nullable(),
   order: z.object({ id: z.string().min(1) }).nullable(),
+  paid: z.literal(true).optional(),
   refund_reason: z.enum(REFUND_REASONS).optional(),
 })
 
