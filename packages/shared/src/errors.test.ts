@@ -55,6 +55,27 @@ describe("error codes", () => {
     expect(errorCodeOf(400, "This email signs in with Google.")).toBeUndefined()
   })
 
+  // The store's own case (ADR 0194), in the owner's words of 24 December 2026.
+  it("says that a piece is gone where none of it is left, and keeps the smaller number for where one can be typed", () => {
+    const gone =
+      "A piece in your bag is no longer available. Go back to your bag to take it out, then order the rest."
+    expect(customerMessage("insufficient_inventory", { reason: "gone" })).toBe(gone)
+    expect(errorCodeOf(400, gone)).toBe("insufficient_inventory")
+    expect(errorCodeOf(409, gone)).toBeUndefined()
+    expect(customerMessage("insufficient_inventory")).toBe(
+      "We don't have that many of this piece. Try a smaller number."
+    )
+  })
+
+  it("tells the pause after three holds an hour from a limit on tries, though nobody can say from when", () => {
+    const paused = "We can hold pieces for you 3 times an hour while you pay."
+    expect(customerMessage("rate_limited", { reason: "holds_an_hour" })).toBe(paused)
+    expect(errorCodeOf(429, paused)).toBe("rate_limited")
+    expect(customerMessage("rate_limited")).toBe(
+      "That's a lot of tries. Wait a moment, then try again."
+    )
+  })
+
   // The store's own case (ADR 0100). The old store answers every reason as cod_not_available, with
   // the reason in details that the SDK drops (the old store's Issue 368). Here each reason is a
   // code, so its sentence reaches the page.
@@ -107,6 +128,14 @@ describe("error codes", () => {
     expect(ERROR_CODES.unserviceable_pincode.status).toBe(422)
     expect(customerMessage("unserviceable_pincode")).toBe(
       "We can't deliver to this PIN code if you pay this way."
+    )
+  })
+
+  // The store's own case (ADR 0194): two promotions together can leave nothing to pay.
+  it("refuses a bag that nothing is left to pay of with 422, and says what to do", () => {
+    expect(ERROR_CODES.nothing_to_pay.status).toBe(422)
+    expect(customerMessage("nothing_to_pay")).toBe(
+      "Nothing is left to pay for this bag, so we can't take the order here. Message us, and we'll help."
     )
   })
 

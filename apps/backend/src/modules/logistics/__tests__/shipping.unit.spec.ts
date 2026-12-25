@@ -1,12 +1,18 @@
 import { BUSINESS, type AddressLike, type Paise, type RateBp } from "@artisankatha/shared"
 
 import type { InvoiceLine, TaxedLine } from "../../invoicing/snapshot"
+import type { PrintableInvoice } from "../../invoicing/document"
+import type { FoundOrder } from "../../shiprocket/client"
 import {
+  addressKey,
+  anothersOrder,
   courierBookingRefusal,
   courierOrderOf,
   currentShipment,
   fulfilledOutside,
   fulfilmentFacts,
+  isBookedFrom,
+  isThisBooking,
   parcelPreset,
   shipmentReference,
 } from "../shipping"
@@ -286,6 +292,129 @@ describe("courierOrderOf", () => {
       address: { ...address, city: "Thiruvananthapuram Corporation Area" },
     })
     expect(order.billing_city).toBe("Thiruvananthapuram Corporation")
+  })
+
+  // The store's own cases (ADR 0192).
+  describe("beside an order that Shiprocket holds under the same reference", () => {
+    const sent = courierOrderOf({
+      ...{ ...input, invoice: { ...input.invoice, shipping } },
+    })
+    const OURS = "order_01MAHH7VWVXSEEZB5QG4ZMARJJ"
+    const ANOTHERS = "order_01MAHMZR5C64BA1K5G9TX1S9SN"
+    const found: FoundOrder = {
+      ...{ orderId: "9", shipmentId: "8", awb: null, pickupBooked: false },
+      ...{ paymentMethod: "COD", total: 2598, pincode: "700029" },
+      ...{ name: "Asha Sen", phone: "9876543210", placedAt: "2026-10-06 11:30" },
+    }
+
+    it("is that order when its way to pay, its total with the delivery, its PIN code and its buyer are this one's", () => {
+      expect(isThisBooking(found, sent)).toBe(true)
+      expect(isThisBooking({ ...found, awb: "321055706540" }, sent)).toBe(true)
+      const written = { name: " ASHA  Sen", phone: "+91 98765 43210", placedAt: undefined }
+      expect(isThisBooking({ ...found, ...written }, sent)).toBe(true)
+    })
+
+    it("is told by the order's own id alone, when Shiprocket's order names one", () => {
+      const booked = { ...sent, comment: OURS }
+      const masked = { name: undefined, phone: "xxxxxxxxxx", pincode: undefined }
+      expect(isThisBooking({ ...found, ...masked, madeFor: OURS }, booked)).toBe(true)
+      expect(isThisBooking({ ...found, madeFor: ANOTHERS }, booked)).toBe(false)
+      // This order's, sent before the store was brought back from a dump, for something else.
+      for (const other of [{ total: 2499 }, { paymentMethod: "Prepaid" }, { pincode: "700028" }]) {
+        expect(isThisBooking({ ...found, madeFor: OURS, ...other } as FoundOrder, booked)).toBe(
+          false
+        )
+      }
+    })
+
+    it("is not when one of them is another's, by a paisa or by a digit, or isn't said", () => {
+      for (const other of [
+        { paymentMethod: "Prepaid" },
+        { paymentMethod: undefined },
+        { total: 2598.01 },
+        { total: 2499 },
+        { total: undefined },
+        { pincode: "700028" },
+        { pincode: undefined },
+        { name: "Asha Roy" },
+        { name: undefined },
+        { phone: "9876543211" },
+        { phone: undefined },
+        // The same shopper's order of another minute, which a restore lost.
+        { placedAt: "2026-10-06 11:31" },
+      ] as const) {
+        expect(isThisBooking({ ...found, ...other }, sent)).toBe(false)
+      }
+    })
+
+    it("is known by the invoice it was sent from, once the order itself has changed", () => {
+      const party = {
+        name: "Asha Sen",
+        address_lines: ["12 Lake Road", "Kolkata, West Bengal 700029"],
+        phone: "+91 98765 43210",
+      }
+      const invoice = {
+        ...{ payment_method: "cod", totals: { total_paise: 259_800 }, buyer: party },
+        delivery_address: null,
+      } as unknown as PrintableInvoice
+      const isFrom = (more: object = {}, other: object = {}) =>
+        isBookedFrom(
+          { ...found, ...other },
+          { ...invoice, ...more },
+          { id: OURS, placed_at: input.placed_at }
+        )
+      expect(isFrom()).toBe(true)
+      const elsewhere = {
+        ...party,
+        address_lines: ["4 Marine Drive", "Mumbai, Maharashtra 400001"],
+      }
+      expect(isFrom({ delivery_address: elsewhere }, { pincode: "400001" })).toBe(true)
+      expect(isFrom({ delivery_address: elsewhere })).toBe(false)
+      expect(isFrom({ payment_method: "razorpay" })).toBe(false)
+      expect(isFrom({ totals: { total_paise: 259_900 } })).toBe(false)
+      expect(isFrom({}, { phone: "9811111111" })).toBe(false)
+      expect(isFrom({}, { placedAt: "2026-10-05 11:30" })).toBe(false)
+      // Its own id names it whatever it was booked for, and another's never does.
+      expect(isFrom({ totals: { total_paise: 259_900 } }, { madeFor: OURS })).toBe(true)
+      expect(isFrom({}, { madeFor: ANOTHERS })).toBe(false)
+    })
+
+    it("says what is known of another's order, and the reference this one is booked under next", () => {
+      const rest =
+        "so this one wasn't booked. Look at that order in Shiprocket, then press Create shipment to book this one as AK-1042-2"
+      expect(anothersOrder(found, "AK-1042", "AK-1042-2")).toBe(
+        `Shiprocket already has another order AK-1042 (COD, ₹2,598, to PIN code 700029), ${rest}`
+      )
+      expect(anothersOrder({ ...found, cancelled: true }, "AK-1042", "AK-1042-2")).toBe(
+        `Shiprocket already has another order AK-1042 (cancelled, COD, ₹2,598, to PIN code 700029), ${rest}`
+      )
+      const { orderId, shipmentId, awb, pickupBooked } = found
+      const bare = { orderId, shipmentId, awb, pickupBooked }
+      expect(anothersOrder(bare, "AK-1042", "AK-1042-2")).toBe(
+        `Shiprocket already has another order AK-1042, ${rest}`
+      )
+    })
+  })
+})
+
+// The store's own case (ADR 0192): the operator can correct the address in Admin after the courier was
+// told of it.
+describe("addressKey", () => {
+  const address = {
+    ...{ first_name: "Asha", last_name: "Sen", phone: "+919876543210" },
+    ...{ address_1: "12 Lake Road", address_2: "Southern Avenue", landmark: null },
+    ...{ city: "Kolkata", province: "in-wb", postal_code: "700029" },
+  }
+
+  it("is the same for the same address, and another for any field that changed", () => {
+    expect(addressKey({ ...address })).toBe(addressKey(address))
+    const changes = [
+      ...[{ first_name: "Asha Rani" }, { last_name: "Roy" }, { phone: "+919876543211" }],
+      ...[{ address_1: "12 Lake Rd" }, { address_2: "" }, { landmark: "Opposite the lake" }],
+      ...[{ city: "Howrah" }, { province: "in-mh" }, { postal_code: "700028" }],
+    ]
+    const keys = changes.map((change) => addressKey({ ...address, ...change }))
+    expect(new Set([addressKey(address), ...keys]).size).toBe(changes.length + 1)
   })
 })
 

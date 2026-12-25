@@ -63,6 +63,8 @@ function scripted(api: Partial<RazorpayApi>) {
     capture: record("capture", api.capture),
     refund: record("refund", api.refund),
     paymentRefunds: record("paymentRefunds", api.paymentRefunds),
+    paymentsMade: record("paymentsMade", api.paymentsMade),
+    refundsMade: record("refundsMade", api.refundsMade),
   }
   return { client, calls }
 }
@@ -617,7 +619,158 @@ describe("the razorpay payment provider", () => {
     })
   })
 
+  // The store's own cases (ADR 0191): Razorpay holds a refund that the store may know nothing of.
+  describe("refunding beside a refund that Razorpay holds already", () => {
+    const data = sessionData({ razorpay_payment_id: PAYMENT_ID, status: "captured", method: "upi" })
+    const held = (over: Partial<RazorpayRefund> = {}): RazorpayRefund => ({
+      ...{ id: "rfnd_Lost01", payment_id: PAYMENT_ID, amount: 50000, receipt: "ref_01LOST" },
+      ...{ status: "processed", utr_or_arn: null },
+      ...over,
+    })
+    type Row = { id: string; idempotency_key: string | null; status: string }
+    /** The provider beside these rows of refunds, and a Razorpay that holds this one. */
+    function beside(
+      rows: Row[],
+      refund: RazorpayRefund,
+      answer = async () => made,
+      recorded: object[] = []
+    ) {
+      const { client, calls } = scripted({ paymentRefunds: async () => [refund], refund: answer })
+      const refundService = {
+        // As Medusa's own service reads them, one that was refused left out.
+        list: async ({
+          $or: [ids, keys],
+        }: {
+          $or: [{ id: string[] }, { idempotency_key: string[] }]
+        }) =>
+          rows.filter(
+            ({ id, idempotency_key }) =>
+              ids.id.includes(id) || keys.idempotency_key.includes(String(idempotency_key))
+          ),
+      }
+      const account = {
+        ...{ api: client, keyId: "rzp_test_unitKey", keySecret: KEY_SECRET },
+        webhookSecret: WEBHOOK_SECRET,
+      }
+      const razorpay = new RazorpayPaymentProviderService({ refundService }, {}, account)
+      const ask = (idempotency_key: string) =>
+        razorpay.refundPayment({
+          amount: 500,
+          data: { ...data, refunds: recorded },
+          context: { idempotency_key },
+        })
+      const sent = () => calls.filter(({ name }) => name === "refund").length
+      return { ask, sent }
+    }
+    const made = held({ id: "rfnd_New01", receipt: "ref_01NEW", status: "pending" })
+
+    it("sends nothing while the store has no row of it, whoever asks, and says which refund it is", async () => {
+      const { ask, sent } = beside([], held())
+      const why = await refusal(ask("ref_01NEW"))
+      expect([why.type, why.code]).toEqual([MedusaError.Types.NOT_ALLOWED, "refund_unrecorded"])
+      expect(why.message).toContain("rfnd_Lost01")
+      expect(sent()).toBe(0)
+    })
+
+    it("sends the next one once the store has a row of it, by its id, by its key, under a numbered receipt or taken from the dashboard", async () => {
+      const row = (id: string, idempotency_key: string | null = null) => [
+        { id, idempotency_key, status: "succeeded" },
+      ]
+      for (const [rows, refund] of [
+        [row("ref_01LOST"), held()],
+        [row("ref_01OTHER", "ref_01LOST"), held()],
+        [row("ref_01LOST"), held({ receipt: "ref_01LOST_2" })],
+        [row("ref_01OTHER", "rfnd_Lost01"), held({ receipt: null })],
+        [[], held({ status: "failed" })],
+      ] as const) {
+        const { ask, sent } = beside([...rows], refund)
+        expect((await ask("ref_01NEW")).data?.refunds).toEqual([
+          expect.objectContaining({ refund_id: "rfnd_New01", receipt: "ref_01NEW" }),
+        ])
+        expect(sent()).toBe(1)
+      }
+    })
+
+    it("sends the next one beside the dashboard's refund that the payment's data has in place of a failed one, while its row stands", async () => {
+      const inPlace = {
+        ...{ refund_id: "rfnd_Lost01", receipt: "ref_01FAILED", amount: 50000 },
+        ...{ status: "processed", utr_or_arn: null },
+      }
+      const byHand = held({ receipt: null })
+      const rows = [{ id: "ref_01FAILED", idempotency_key: null, status: "succeeded" }]
+      const { ask, sent } = beside(rows, byHand, async () => made, [inPlace])
+      expect((await ask("ref_01NEW")).data?.refunds).toEqual([
+        inPlace,
+        expect.objectContaining({ refund_id: "rfnd_New01", receipt: "ref_01NEW" }),
+      ])
+      expect(sent()).toBe(1)
+
+      const alone = beside([], byHand, async () => made, [inPlace])
+      expect((await refusal(alone.ask("ref_01NEW"))).code).toBe("refund_unrecorded")
+      expect(alone.sent()).toBe(0)
+    })
+
+    it("records a refund of Razorpay's dashboard by its id, and never makes one for an id that isn't there", async () => {
+      const { ask, sent } = beside([], held({ receipt: null }))
+      expect((await ask("rfnd_Lost01")).data?.refunds).toEqual([
+        expect.objectContaining({ refund_id: "rfnd_Lost01", receipt: "rfnd_Lost01" }),
+      ])
+      expect((await refusal(ask("rfnd_Gone01"))).code).toBe("refund_refused")
+      expect(sent()).toBe(0)
+    })
+
+    it("records what it was asked to write down of one, which can be a part of what the dashboard gave back", async () => {
+      // ₹1,598 went back, ₹1,098 of it in place of a refund that failed. This is the rest.
+      const { ask } = beside([], held({ receipt: null, amount: 159_800 }))
+      expect((await ask("rfnd_Lost01")).data?.refunds).toEqual([
+        expect.objectContaining({ refund_id: "rfnd_Lost01", amount: 50_000 }),
+      ])
+    })
+
+    it("tells by its code a refund that nobody answered for from one that Razorpay refused, or failed at once", async () => {
+      const known = [{ id: "ref_01LOST", idempotency_key: null, status: "succeeded" }]
+      const failing = (error: RazorpayError) => async (): Promise<RazorpayRefund> => {
+        throw error
+      }
+      const away = failing(new RazorpayError("unavailable", "Razorpay is unavailable (refund)"))
+      expect((await refusal(beside(known, held(), away).ask("ref_01NEW"))).code).toBe(
+        "refund_unanswered"
+      )
+      const no = failing(new RazorpayError("refused", "not enough balance"))
+      expect((await refusal(beside(known, held(), no).ask("ref_01NEW"))).code).toBe(
+        "refund_refused"
+      )
+      const bounced = async () => ({ ...made, status: "failed" as const })
+      expect((await refusal(beside(known, held(), bounced).ask("ref_01NEW"))).code).toBe(
+        "refund_refused"
+      )
+    })
+  })
+
   describe("what Medusa calls around a payment", () => {
+    // The store's own case (ADR 0168): an order counts only the payments of the attempt that made it.
+    it("keeps the attempt that took a payment in its data, through the authorisation, the capture and a refund", async () => {
+      const { razorpay } = provider({
+        order: async () => order({ notes: { medusa_session_id: SESSION_ID } }),
+        orderPayments: async () => [payment({ status: "authorized" })],
+        payment: async () => payment(),
+        paymentRefunds: async () => [
+          {
+            ...{ id: "rfnd_Test01", payment_id: PAYMENT_ID, amount: 50000 },
+            ...{ receipt: "ref_01REFUND", status: "processed", utr_or_arn: null },
+          },
+        ],
+      })
+      // The start's own fields, which Medusa keeps in the session beside what the provider answered.
+      const started = sessionData({ attempt_id: ATTEMPT_ID, cart_id: CART_ID, session_id: "x" })
+      const { data } = await razorpay.authorizePayment({ data: started, context: CONTEXT })
+      expect(data).toMatchObject({ attempt_id: ATTEMPT_ID })
+      const captured = await razorpay.capturePayment({ data })
+      const context = { idempotency_key: "ref_01REFUND" }
+      const refunded = await razorpay.refundPayment({ amount: 500, data: captured.data, context })
+      expect(refunded.data).toMatchObject({ attempt_id: ATTEMPT_ID, status: "captured" })
+    })
+
     it("cancels and deletes without calling Razorpay: an unpaid order expires, and Razorpay voids an uncaptured payment itself", async () => {
       const { razorpay, calls } = provider()
       expect(await razorpay.cancelPayment({ data: sessionData() })).toEqual({ data: sessionData() })

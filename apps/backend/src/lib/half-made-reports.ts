@@ -13,11 +13,13 @@ import { reportFailure } from "./report"
 /** Where Redis keeps when an order was last reported, in ms. */
 const reportKey = (orderId: string) => `half-made-order:${orderId}`
 
-/** What each of the two is, for the operator. deploy/README.md says what to do. */
+/** What each of the three is, for the operator. deploy/README.md says what to do. */
 const SENTENCES: Readonly<Record<HalfMade["kind"], string>> = {
   no_payment: "The backend died as it made this order: no payment is recorded on it",
   leftover_copy:
     "The backend died as it made this order: it is a leftover copy that its payment attempt doesn't name",
+  no_reservation:
+    "A piece of this order isn't reserved, so the shop can sell it to somebody else, and the order can't be shipped",
 }
 
 /** When each of these orders was last reported. One that never was has no row. */

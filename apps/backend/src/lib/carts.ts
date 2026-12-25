@@ -1,3 +1,4 @@
+import { attemptNotFound } from "@artisankatha/shared"
 import type {
   MedusaNextFunction,
   MedusaResponse,
@@ -6,8 +7,12 @@ import type {
 import { ContainerRegistrationKeys, MedusaError } from "@medusajs/framework/utils"
 
 import { CHECKOUT_MODULE } from "../modules/checkout"
+import { readAttemptCart } from "../modules/checkout/cart"
+import { HOLDING_STATUSES } from "../modules/checkout/holds"
 import type CheckoutModuleService from "../modules/checkout/service"
-import { Refusal } from "./errors"
+import { allForSale, readLinePrices } from "./bag-prices"
+import { now } from "./clock"
+import { Refusal, pieceGone } from "./errors"
 
 /** A store request after Medusa's own check of the customer's token, which may find none. */
 type CartRequest = MedusaStoreRequest<{ cart_id?: unknown }, { cart_id?: unknown }>
@@ -84,24 +89,106 @@ export async function refuseOthersAttempts(
     : { data: [] }
   const owner = data[0]?.customer_id
   if (!owner || owner !== req.auth_context?.actor_id) {
-    throw new MedusaError(MedusaError.Types.NOT_FOUND, `Payment attempt with id '${id}' not found`)
+    throw new MedusaError(MedusaError.Types.NOT_FOUND, attemptNotFound(String(id)))
   }
   next()
 }
 
 /**
- * Refuses a cart or line write on Medusa's own store routes that carries `metadata` (ADR 0137).
- * Medusa copies a cart's metadata, and each line's, onto the order, and the payment attempt's id and
- * its frozen delivery promise ride there: the store writes them, and a shopper never does. The
- * storefront sends none, so the refusal names no field for a shopper to fix.
+ * Keeps a payment collection, and the payment sessions under it, to the customer of its cart (ADR
+ * 0195), as refuseOthersCarts keeps the cart. Medusa asks nobody whose it is, and a new session takes
+ * the place of the one its shopper is paying with. A collection of a cart with no customer stays open to
+ * its id, as that cart does. One with no cart, such as the rest of an order that was edited, answers
+ * nobody here: the operator takes that.
  */
-export function refuseCartMetadata(
-  req: MedusaStoreRequest<{ metadata?: unknown }>,
+export async function refuseOthersCollections(
+  req: CartRequest,
   _res: MedusaResponse,
   next: MedusaNextFunction
 ) {
-  if (req.body?.metadata !== undefined) {
+  const { id } = req.params
+  const query = req.scope.resolve(ContainerRegistrationKeys.QUERY)
+  const { data } = await query.graph({
+    entity: "payment_collection",
+    fields: ["cart.id"],
+    filters: { id },
+  })
+  const cartId = data[0]?.cart?.id
+  if (!cartId || !(await isOpenTo(req, cartId))) {
+    throw new MedusaError(
+      MedusaError.Types.NOT_FOUND,
+      `Payment collection with id '${id}' not found`
+    )
+  }
+  next()
+}
+
+/** What a request says of a line. */
+type LineBody = Readonly<{ metadata?: unknown; quantity?: unknown }>
+type LinesRequest = MedusaStoreRequest<LineBody & Readonly<{ items?: unknown }>>
+
+/** Whatever a body says of lines: itself, on a line's own routes, and each piece of a new cart's. */
+function linesIn(body: LinesRequest["body"] | undefined): readonly (LineBody | null | undefined)[] {
+  return [body, ...(Array.isArray(body?.items) ? body.items : [])]
+}
+
+/**
+ * Refuses a cart or line write on Medusa's own store routes that carries `metadata`, on the cart or on
+ * one of its pieces (ADR 0137). Medusa copies a cart's metadata, and each line's, onto the order, and
+ * the payment attempt's id and its frozen delivery promise ride there: the store writes them, and a
+ * shopper never does. The storefront sends none, so the refusal names no field for a shopper to fix.
+ */
+export function refuseCartMetadata(
+  req: LinesRequest,
+  _res: MedusaResponse,
+  next: MedusaNextFunction
+) {
+  if (linesIn(req.body).some((line) => line?.metadata !== undefined)) {
     throw new MedusaError(MedusaError.Types.INVALID_DATA, "A cart's metadata is the store's own.")
   }
+  next()
+}
+
+/**
+ * Refuses a number of pieces that isn't a whole one, or is less than 1, wherever a request names one
+ * (ADR 0195). Medusa takes a part of a piece and rounds it, so less than half of one is a line of none,
+ * whose total the checkout can't count. The storefront sends whole numbers alone, and takes a line out
+ * by its own route.
+ */
+export function refusePartPieces(
+  req: LinesRequest,
+  _res: MedusaResponse,
+  next: MedusaNextFunction
+) {
+  const numbers = linesIn(req.body).map((line) => line?.quantity)
+  if (numbers.some((one) => one !== undefined && !(Number.isInteger(one) && Number(one) >= 1))) {
+    throw new MedusaError(MedusaError.Types.INVALID_DATA, "A bag holds whole pieces only.")
+  }
+  next()
+}
+
+/**
+ * Refuses a new address for a bag, or its move to the account that signs in, while it has a piece that
+ * the shop doesn't sell any more (ADR 0194), as the start of its payment does. Medusa prices every line
+ * again at both. For such a piece it has only an error of its own, which no shopper can read, and Pay
+ * writes the address before it asks for the start. The shopper who is paying for this very bag writes
+ * it as before, since the hold keeps its pieces, unless one was deleted: no order can be made of that.
+ */
+export async function refuseUnsoldPieces(
+  req: CartRequest,
+  _res: MedusaResponse,
+  next: MedusaNextFunction
+) {
+  const id = req.params.id!
+  const checkout = req.scope.resolve<CheckoutModuleService>(CHECKOUT_MODULE)
+  const [held] = await checkout.listPaymentAttempts(
+    { cart_id: id, status: [...HOLDING_STATUSES], expires_at: { $gt: now() } },
+    { select: ["id"], take: 1 }
+  )
+  const query = req.scope.resolve(ContainerRegistrationKeys.QUERY)
+  const isSold = held
+    ? !(await readAttemptCart(query, id)).has_deleted_piece
+    : allForSale(await readLinePrices(req.scope, id))
+  if (!isSold) throw pieceGone()
   next()
 }

@@ -32,7 +32,15 @@ import { lastStatusOf } from "../modules/logistics/tracking"
 import { razorpayAccount } from "../modules/razorpay/account"
 import { readRecordedPayment } from "../modules/razorpay/payments"
 import { iso, isoOrNull } from "./dates"
-import { paymentMethodOf, paymentRows } from "./order-view"
+import { piecesToReceive } from "./parcel-back"
+import {
+  PAYMENT_METHOD_FIELDS,
+  payingPayments,
+  paymentMethodOf,
+  type MethodPayment,
+  type PaidOrder,
+} from "./order-view"
+import { PIECES_FIELDS, isHalfSent, type PieceLine, type PieceParcel } from "./parcel-pieces"
 
 // What the Order operations widget shows of an order (ADR 0141), shaped once into the shared DTO
 // that GET and POST /admin/orders/:id/shipments answer: when it was cancelled, how it was paid and
@@ -50,33 +58,29 @@ const ORDER_FIELDS = [
   "status",
   "canceled_at",
   "total",
-  "metadata",
-  "items.quantity",
+  ...PIECES_FIELDS,
   "items.variant.weight",
   "items.variant.length",
   "items.variant.width",
   "items.variant.height",
-  "payment_collections.payments.provider_id",
-  "payment_collections.payments.data",
+  ...PAYMENT_METHOD_FIELDS,
   ...PARCEL_FULFILMENT_FIELDS,
 ] as const
 
 /** The order as ORDER_FIELDS reads it: Query answers it untyped, so the read names what it reads. */
-type OrderRow = Readonly<{
-  id: string
-  display_id: unknown
-  status: string
-  canceled_at?: string | Date | null
-  total: unknown
-  metadata?: Record<string, unknown> | null
-  items?: readonly ({ quantity: unknown; variant?: VariantMeasures | null } | null)[] | null
-  payment_collections?:
-    | readonly ({
-        payments?: readonly ({ provider_id?: string | null; data?: unknown } | null)[] | null
-      } | null)[]
-    | null
-  fulfillments?: readonly (FulfilmentRow | null)[] | null
-}>
+type OrderRow = PaidOrder<MethodPayment> &
+  Readonly<{
+    display_id: unknown
+    status: string
+    canceled_at?: string | Date | null
+    total: unknown
+    items?:
+      | readonly (
+          (PieceLine & { variant?: (PieceLine["variant"] & VariantMeasures) | null }) | null
+        )[]
+      | null
+    fulfillments?: readonly ((FulfilmentRow & PieceParcel) | null)[] | null
+  }>
 
 /** The order's operations, or null when there is no such order. */
 export async function readOrderOperations(
@@ -110,7 +114,7 @@ export async function readOrderOperations(
 
   const meta = readOrderMeta(order.metadata)
   const method = paymentMethodOf(order)
-  const payments = paymentRows(order).filter(
+  const payments = payingPayments(order).filter(
     (payment) => payment.provider_id === PAYMENT_PROVIDER_IDS[method]
   )
   // The store's Razorpay account once for every payment, or none while the backend has no keys.
@@ -123,6 +127,7 @@ export async function readOrderOperations(
   )
   const { current, shipment, fulfilment } = currentParcel(shipments, fulfilments)
   const label = fulfilment?.labels?.[0]
+  const pieces = await piecesToReceive(scope, orderId, shipments)
 
   return {
     display_id: Number(order.display_id),
@@ -168,19 +173,21 @@ export async function readOrderOperations(
         }
       : null,
     // Nothing for a cancelled or shipped order, one fulfilled in Admin outside Create shipment, or
-    // one returned to origin. A parcel the courier cancelled may be shipped again.
+    // one returned to origin. A parcel the courier cancelled may be shipped again, and one that a run
+    // left before its order said that its pieces went is to go on with (ADR 0192).
     action:
       order.status === "canceled" ||
-      fulfilment ||
+      (fulfilment && !isHalfSent(order)) ||
       current.outcome?.stage === "rto" ||
       fulfilledOutside(shipments, fulfilments.map(fulfilmentFacts))
         ? null
         : current.row
           ? "resume"
           : "create",
+    ...(pieces > 0 && { came_back: { pieces } }),
     parcel: parcelPreset(
       (order.items ?? []).flatMap((item) =>
-        item ? [{ quantity: Number(item.quantity), variant: item.variant ?? null }] : []
+        item ? [{ quantity: Number(item.detail?.quantity), variant: item.variant ?? null }] : []
       )
     ),
     ewaybill_required: needsEwayBill(

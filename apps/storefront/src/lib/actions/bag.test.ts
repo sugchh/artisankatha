@@ -317,6 +317,38 @@ describe("addToBag", () => {
     expect(writeCartId).toHaveBeenCalledWith("cart_open")
   })
 
+  // The store's own (ADR 0194): Medusa gives today's price to the piece that goes in, and to it alone.
+  it("shows the drawer's subtotal with the bag's other pieces at today's price, or as Medusa answered while nobody can say", async () => {
+    const both = (basket: number) => {
+      const { cart: added } = answer("cart_open")
+      const items = [
+        ...added.items,
+        ...withBasket().lines.map(({ id, variantId, handle, title }) => ({
+          ...{ id, variant_id: variantId, product_handle: handle, product_title: title },
+          ...{ title: "Default", quantity: 1, unit_price: basket, total: basket },
+        })),
+      ]
+      return { cart: { ...added, item_total: 450 + basket, items } }
+    }
+    piece.mockImplementation(async (handle) => (handle === BASKET.handle ? BASKET : DIARY))
+    cart.createLineItem.mockResolvedValue(both(1250))
+
+    bag.mockResolvedValueOnce(withBasket())
+    bag.mockResolvedValueOnce(toBag(StoreCart.parse(both(1500).cart)))
+    expect(await addToBag(null, diary)).toMatchObject({ drawer: { subtotal: "₹1,950" } })
+    expect(bag).toHaveBeenLastCalledWith("today")
+
+    bag.mockResolvedValueOnce(withBasket())
+    bag.mockRejectedValueOnce(new TypeError("fetch failed"))
+    expect(await addToBag(null, diary)).toMatchObject({ drawer: { subtotal: "₹1,700" } })
+
+    // A bag of this piece alone has every price from the add itself.
+    bag.mockReset().mockResolvedValue(null)
+    cart.create.mockResolvedValue(answer("cart_new"))
+    await addToBag(null, diary)
+    expect(bag).toHaveBeenCalledTimes(1)
+  })
+
   it("puts the chosen quantity in the bag, on a first piece and on a later one", async () => {
     const three = form({ handle: DIARY.handle, variant: "variant_1", quantity: "3" })
     cart.create.mockResolvedValue(answer("cart_new", 3))

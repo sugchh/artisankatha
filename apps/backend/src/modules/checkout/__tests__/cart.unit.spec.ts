@@ -1,5 +1,5 @@
 import type { Query } from "../../../lib/warehouse"
-import { attemptContentOf, readAttemptCart, readCartOrder } from "../cart"
+import { attemptContentOf, holdsSessionOf, readAttemptCart, readCartOrder } from "../cart"
 import { contentHashOfCart } from "../content-hash"
 
 // The store's own cases (ADR 0137): a cart's content is shaped once. The start hashes the cart that
@@ -69,6 +69,15 @@ describe("a cart's content", () => {
     })
   })
 
+  // The store's own (ADR 0195).
+  it("has the delivery address's mobile number, for the start and the hook alike", async () => {
+    const phone = "+919876543210"
+    const row = { ...ROW, shipping_address: { ...ROW.shipping_address, phone } }
+
+    expect(attemptContentOf(row).phone).toBe(phone)
+    expect((await readAttemptCart(answering([row]), ROW.id)).phone).toBe(phone)
+  })
+
   it("reads no PIN code or state while the cart has no address, for the start and the hook alike", async () => {
     const bare = { ...ROW, shipping_address: null }
     const read = await readAttemptCart(answering([bare]), ROW.id)
@@ -104,5 +113,20 @@ describe("the order a cart became", () => {
       attempt_id: "pa_01",
     })
     expect(await readCartOrder(answering([]), "cart_01")).toBeNull()
+  })
+})
+
+// ADR 0190: Medusa deletes a bag's payment session when its total changes, and never brings it back.
+describe("whose payment session a cart holds", () => {
+  it("is the attempt's own while the cart holds that one alone, and never while it holds none", () => {
+    const attempt = { payment_session_id: "payses_01" }
+
+    expect(holdsSessionOf(attempt, ["payses_01"])).toBe(true)
+    expect(holdsSessionOf(attempt, [])).toBe(false)
+    expect(holdsSessionOf(attempt, ["payses_02"])).toBe(false)
+    expect(holdsSessionOf(attempt, ["payses_01", "payses_02"])).toBe(false)
+    // A start that died before its session was recorded.
+    expect(holdsSessionOf({ payment_session_id: null }, ["payses_01"])).toBe(false)
+    expect(holdsSessionOf({ payment_session_id: null }, [])).toBe(false)
   })
 })

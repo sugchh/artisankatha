@@ -1,12 +1,15 @@
 "use server"
 
 import {
+  CASH_ON_DELIVERY,
+  CASH_ORDERS_RULE,
+  COD_REFUSAL_REASONS,
   attemptMaySettle,
   customerMessage,
   isIndianPin,
+  onlineClosedSentence,
   toPaise,
   type ErrorCode,
-  type Paise,
   type PaymentAttemptBody,
   type PaymentAttemptConfirmBody,
   type PaymentAttemptDTO,
@@ -42,9 +45,10 @@ import {
   type DeliveryLookupAnswer,
 } from "@/lib/checkout"
 import { orderPagePath } from "@/lib/confirming"
-import { confirmAttempt, startAttempt } from "@/lib/data/attempt"
-import { readCheckout } from "@/lib/data/checkout"
+import { confirmAttempt, isBrowsersFault, startAttempt } from "@/lib/data/attempt"
+import { readCheckout, readPayments } from "@/lib/data/checkout"
 import { readDelivery } from "@/lib/data/delivery"
+import { readPressClosed } from "@/lib/data/online-payment"
 import {
   invalidPin,
   pinLookupFailure,
@@ -54,8 +58,9 @@ import {
 import { clearCartId, readSessionToken } from "@/lib/medusa/cookies"
 import { isMedusaId, isRateLimited, isUnauthorized, refusalCode } from "@/lib/medusa/request"
 import { medusa } from "@/lib/medusa/sdk"
+import { onlineClosedWords } from "@/lib/pay-limits"
 import { holdSecondsLeft, holdSentence, type PaymentHold } from "@/lib/payment-hold"
-import { readBag, type CartPath } from "@/lib/data/bag"
+import { readBag, readOrderedBagId, type CartPath } from "@/lib/data/bag"
 import { bearer, type Bearer } from "@/lib/data/session"
 import { askedClaim, toHandoff, type Handoff } from "@/lib/razorpay"
 import { reportFailure } from "@/lib/report"
@@ -196,13 +201,87 @@ async function keepInAccount(
   }
 }
 
+const TOTAL_FIELDS = (["id", "total"] satisfies CartPath[]).join(",")
+
 /**
  * Says how the cart is delivered, and answers the cart with its total. Medusa works the way to
  * deliver's price out: the form sends neither.
  */
 async function deliver(cartId: string, option_id: string, as: Bearer) {
-  const fields = (["id", "total"] satisfies CartPath[]).join(",")
-  return (await medusa().store.cart.addShippingMethod(cartId, { option_id }, { fields }, as)).cart
+  const query = { fields: TOTAL_FIELDS }
+  return (await medusa().store.cart.addShippingMethod(cartId, { option_id }, query, as)).cart
+}
+
+const PIECE_GONE = customerMessage("insufficient_inventory", { reason: "gone" })
+
+/**
+ * What the shopper reads for a refusal of the backend's: its shared words. Another failure is thrown on.
+ * The checkout has no number to make smaller, so a bag that asks for more of a piece than is left is sent
+ * back to the bag, whose page says how many there are. So is one with a piece that is gone, in words that
+ * say so (ADR 0194).
+ */
+function backendRefusal(error: unknown): PressRefusal {
+  const code = refusalCode(error)
+  if (!code) throw error
+  if (code !== "insufficient_inventory") return { code, message: customerMessage(code) }
+  const isGone = error instanceof FetchError && error.message === PIECE_GONE
+  return { code, message: isGone ? PIECE_GONE : BAG_CHANGED }
+}
+
+/**
+ * A press's answer when the bag comes to another total than the page showed. The start itself brings
+ * the bag to today's prices (ADR 0194), so what it comes to is read after the start refused. A read that
+ * fails is reported, and the words then name no total: the page draws the bag again either way.
+ */
+async function movedTotal(
+  cartId: string,
+  provider: PaymentProvider,
+  as: Bearer
+): Promise<PressRefusal> {
+  try {
+    const { cart } = await medusa().store.cart.retrieve(cartId, { fields: TOTAL_FIELDS }, as)
+    return totalChanged(toPaise(cart.total), provider)
+  } catch (error) {
+    reportFailure("checkout_total_unread", error)
+    return { code: "total_changed", message: customerMessage("total_changed") }
+  }
+}
+
+/** How the backend words the pause after three unpaid holds in an hour, which names no time. */
+const HOLDS_AN_HOUR = customerMessage("rate_limited", { reason: "holds_an_hour" })
+
+/**
+ * What a press of Pay says while paying online is closed to the account (ADR 0195): why, and from when it
+ * opens again, which the refusal doesn't say, so the store is asked. The hour's pause is short, and cash
+ * on delivery goes on beside it, so it is named where this bag can have it now. When nobody answers, the
+ * refusal's own words stand.
+ */
+async function closedSentence(
+  refused: string,
+  { cartId, pincode, as }: Readonly<{ cartId: string; pincode: string; as: Bearer }>
+): Promise<string> {
+  const closed = await readPressClosed(as)
+  if (!closed) return refused
+  const isPause = closed.reason === "holds_an_hour"
+  return onlineClosedSentence(closed, new Date(), isPause && (await takesCash(cartId, pincode)))
+}
+
+/**
+ * Whether the checkout offers cash on delivery for the bag at a PIN code now, as its card does: by the
+ * store's ways to pay, the pieces and their total, the courier and the account's cash orders. No while
+ * nobody can say.
+ */
+async function takesCash(cartId: string, pincode: string): Promise<boolean> {
+  try {
+    const [answer, payments] = await Promise.all([
+      readPincode(pincode, { kind: "bag", cartId, mode: "prepaid" }),
+      readPayments(),
+    ])
+    return answer.cod_available && payments.some(({ id }) => id === CASH_ON_DELIVERY)
+  } catch (error) {
+    reportFailure("checkout_cash_unread", error)
+    return false
+  }
 }
 
 /** The bag is an order now: this browser forgets the cart, and the order's page opens. */
@@ -217,26 +296,34 @@ type Started = Readonly<{ attempt: PaymentAttemptDTO }> | Readonly<{ refusal: Pr
 /**
  * Starts the bag's payment attempt, which holds its pieces (ADR 0137), or places its cash order in
  * the same request (ADR 0100). The backend refuses an attempt when the bag comes to another total
- * than the page showed, `body.total_paise`: `due` is the total the bag comes to now. Any other
- * refusal of the backend's comes back in the shared words, such as a piece another shopper is
- * paying for, a reason to refuse cash, or a PIN code nobody serves.
+ * than the page showed, `body.total_paise`. Any other refusal of the backend's comes back in the
+ * shared words, such as a piece another shopper is paying for or that the shop doesn't sell any more, a
+ * reason to refuse cash, or a PIN code nobody serves.
  */
 async function start(
   cartId: string,
   body: PaymentAttemptBody,
-  due: Paise,
   as: Bearer,
-  turnstileToken?: string
+  { pincode, turnstileToken }: Readonly<{ pincode: string; turnstileToken?: string }>
 ): Promise<Started> {
   try {
     return { attempt: await startAttempt(cartId, body, as, turnstileToken) }
   } catch (error) {
-    if (isRateLimited(error)) return { refusal: REFUSALS.presses }
     const code = refusalCode(error)
+    // The account is at a limit of its day, or has left three holds of the last hour unpaid (ADR 0195).
+    const isPause = error instanceof FetchError && error.message === HOLDS_AN_HOUR
+    if (code === "unpaid_limit" || code === "payments_back_limit" || (code && isPause)) {
+      const refused = isPause ? HOLDS_AN_HOUR : customerMessage(code)
+      const message = await closedSentence(refused, { cartId, pincode, as })
+      return { refusal: { code, message } }
+    }
+    if (isRateLimited(error)) return { refusal: REFUSALS.presses }
     // The session ended between the page and the press. The bag waits for the sign-in.
     if (code === "sign_in_required") redirect(signInPath("/checkout"))
-    if (code === "total_changed") return { refusal: totalChanged(due, body.provider) }
-    if (code) return { refusal: { code, message: customerMessage(code) } }
+    if (code === "total_changed") {
+      return { refusal: await movedTotal(cartId, body.provider, as) }
+    }
+    if (code) return { refusal: backendRefusal(error) }
     if (error instanceof FetchError) {
       // Razorpay didn't answer the backend, or the backend failed: nothing is held to pay for.
       if (body.provider === "razorpay") return { refusal: REFUSALS.payment }
@@ -255,16 +342,60 @@ async function start(
 async function placeCashOrder(
   cartId: string,
   body: PaymentAttemptBody,
-  due: Paise,
   as: Bearer,
-  turnstileToken: string
+  check: Readonly<{ pincode: string; turnstileToken: string }>
 ): Promise<PressRefusal> {
-  const started = await start(cartId, body, due, as, turnstileToken)
+  const started = await start(cartId, body, as, check)
   if ("refusal" in started) return started.refusal
   if (started.attempt.order) await openOrder(started.attempt.order.id)
   // A cash start that answered no order: nothing is ordered, and the press can be tried again.
   reportFailure("checkout_cash_unplaced", new Error(started.attempt.status))
   return REFUSALS.order
+}
+
+/**
+ * A cash order's refusal, for a shopper who can't pay online just now either (ADR 0195). Its shared words
+ * send them there, so the words that say when paying online opens again go in their place. The wrong
+ * mobile number is theirs to put right, and its words send them nowhere.
+ */
+async function whileOnlineClosed(
+  refusal: PressRefusal,
+  count: number,
+  as: Bearer
+): Promise<PressRefusal> {
+  const { code } = refusal
+  if (code === "phone_invalid" || !COD_REFUSAL_REASONS.some((reason) => reason === code)) {
+    return refusal
+  }
+  const closed = onlineClosedWords(count, await readPressClosed(as), new Date())
+  if (closed === null) return refusal
+  const message = code === "cash_orders_open" ? `${CASH_ORDERS_RULE} ${closed}` : closed
+  return { ...refusal, message } as PressRefusal
+}
+
+/**
+ * How long a press goes on asking for a bag that another press has: the 15 seconds that the start itself
+ * waits, and so often at the most, since each write waits two of them.
+ */
+const BUSY_BAG = { ms: 15_000, tries: 8 } as const
+
+/**
+ * Opens the order that another press made of the bag while this one was on its way, as when Place order goes
+ * out twice at once. Medusa changes no bag that is an order, so this press never reached its start, which
+ * answers such a bag with its order and makes no other (ADR 0137). So the start is asked now, with the press
+ * as it was sent. Comes back when the bag is no order, or when nobody answers for it.
+ */
+async function openOrderMade(formData: FormData): Promise<void> {
+  const [token, bagId] = await Promise.all([
+    readSessionToken(),
+    readOrderedBagId().catch(() => null),
+  ])
+  if (!token || !bagId) return
+  const provider = paymentModeOf(formData.get("payment_mode")) === "cod" ? "cod" : "razorpay"
+  const body: PaymentAttemptBody = { provider, total_paise: shownTotal(formData) ?? 0 }
+  const check = field(formData, "turnstile_token")
+  const made = await startAttempt(bagId, body, bearer({ token }), check).catch(() => null)
+  if (made?.order) await openOrder(made.order.id)
 }
 
 /** What Pay's answer says of the hold it started: the deadline counted on this server's clock. */
@@ -283,12 +414,28 @@ function holdOf(attempt: PaymentAttemptDTO): PaymentHold {
  * Razorpay's window needs, with the hold's deadline. A refused field comes back with its sentence,
  * and every refusal with every field as it was typed. The backend asks the courier about the
  * delivery PIN code and reads the pause at each start, and its refusal comes back in the shared
- * words.
+ * words. Of two presses at once, the one that comes second opens the order that the first one made.
  */
 export async function startPayment(
   _previous: PaymentState,
   formData: FormData
 ): Promise<PaymentState> {
+  const until = Date.now() + BUSY_BAG.ms
+  for (let tries = 1; ; tries += 1) {
+    try {
+      return await pressed(formData)
+    } catch (error) {
+      if (!(error instanceof FetchError)) throw error
+      await openOrderMade(formData)
+      // While another press has the bag, a write waits two seconds for it and answers 409. The press then
+      // goes again, and writes what it wrote before.
+      const isOver = tries === BUSY_BAG.tries || Date.now() >= until
+      if (error.status !== 409 || isOver) throw error
+    }
+  }
+}
+
+async function pressed(formData: FormData): Promise<PaymentState> {
   // The page asks for a sign-in, and a post can come without the page. So the function asks too.
   const token = await readSessionToken()
   if (!token) redirect(signInPath("/checkout"))
@@ -318,22 +465,32 @@ export async function startPayment(
   }
 
   const { bag, customer } = checkout
+  if (!bag) await openOrderMade(formData)
   if (!bag || bag.count === 0) redirect("/bag")
   // Medusa names the way to deliver, and the store takes the one it offers.
   const delivery = await readDelivery()
   if (!delivery) return refuse(REFUSALS.delivery)
-  if (!(await claimCart(bag.id, token))) redirect(signInPath("/checkout"))
-  // The cart is the shopper's now, so every call about it carries their token (ADR 0098).
+  // The cart is the shopper's once they claimed it, so every call about it carries their token (ADR 0098).
   const as = bearer({ token })
 
   // Written whole, and twice: Medusa replaces an address, and the bill goes where the parcel goes.
   const written = addressBody(parsed.data)
   const both = { shipping_address: written, billing_address: written }
-  // The account keeps what it keeps before the order, since cash places it in this same request.
-  await Promise.all([
-    medusa().store.cart.update(bag.id, both, { fields: "id" }, as),
-    keepInAccount(token, parsed.data, choice, checkout.saved.length === 0),
-  ])
+  let isTheirs: boolean
+  try {
+    isTheirs = await claimCart(bag.id, token)
+    // The account keeps what it keeps before the order, since cash places it in this same request.
+    if (isTheirs) {
+      await Promise.all([
+        medusa().store.cart.update(bag.id, both, { fields: "id" }, as),
+        keepInAccount(token, parsed.data, choice, checkout.saved.length === 0),
+      ])
+    }
+  } catch (error) {
+    // Medusa prices the bag again at both, so a piece the shop took off is refused here (ADR 0194).
+    return refuse(backendRefusal(error))
+  }
+  if (!isTheirs) redirect(signInPath("/checkout"))
   // The bag holds the details now, so the page reads them again: a phone's cards say them.
   refresh()
 
@@ -348,15 +505,17 @@ export async function startPayment(
   // A page left open since before the checkout sent its total: the page reads it again.
   if (shown === null) return refuse(totalChanged(due, provider))
   const body: PaymentAttemptBody = { provider, total_paise: shown }
+  const pincode = parsed.data.postal_code
   if (provider === "cod") {
     // The security check's token, empty where the page shows no check (ADR 0135).
     const turnstileToken = field(formData, "turnstile_token")
-    return refuse(await placeCashOrder(bag.id, body, due, as, turnstileToken))
+    const refusal = await placeCashOrder(bag.id, body, as, { pincode, turnstileToken })
+    return refuse(await whileOnlineClosed(refusal, bag.count, as))
   }
 
   // Pay holds the pieces for the hold's minutes, and a second press answers the same attempt with
   // the same deadline while nothing has changed (ADR 0137).
-  const started = await start(bag.id, body, due, as)
+  const started = await start(bag.id, body, as, { pincode })
   if ("refusal" in started) return refuse(started.refusal)
   const { attempt } = started
   // Razorpay's webhook made the order before this press (ADR 0103).
@@ -381,8 +540,10 @@ type Unsettled = "changed" | "unconfirmed"
  * Confirms an attempt's payment, which the backend checks with Razorpay before it makes the order,
  * and opens the order. Comes back when there is none: "unconfirmed" while the payment may still
  * become an order, which the checkout follows on the payment-confirming page; "changed" when the
- * attempt can't take it, as when the bag changed or a piece went to another shopper while the
- * shopper paid, and the payment is refunded (ADR 0138). The page decides by the same shared rule.
+ * attempt can't take it, since the bag changed while the shopper paid, and the payment is refunded
+ * (ADR 0138). The page decides by the same shared rule. A payment refunded for any other reason, as
+ * when a piece went to another shopper or the store couldn't make the order, goes to that page too,
+ * which says so without a word of the bag (ADR 0190).
  */
 async function confirm(attemptId: string, body: PaymentAttemptConfirmBody): Promise<Unsettled> {
   const token = await readSessionToken()
@@ -394,14 +555,17 @@ async function confirm(attemptId: string, body: PaymentAttemptConfirmBody): Prom
   } catch (error) {
     // The shopper has paid, so a confirm that fails never reads as a failed payment: the job that
     // finishes late payments settles one that Razorpay holds all the same (ADR 0138). A session
-    // Medusa no longer takes is asked for again on the payment-confirming page.
-    reportFailure("checkout_confirm_failed", error)
+    // Medusa no longer takes is asked for again on the payment-confirming page. A refusal of what the
+    // browser sent is no report: any browser can send it, as often as it likes (ADR 0150).
+    if (!isBrowsersFault(error, attemptId)) reportFailure("checkout_confirm_failed", error)
     return "unconfirmed"
   }
   // On time, or late with the pieces still free: the order (ADR 0137).
   if (confirmed.order) await openOrder(confirmed.order.id)
   // Holding, settling, or past its deadline with a late payment still able to reach it.
-  return attemptMaySettle(confirmed) ? "unconfirmed" : "changed"
+  if (attemptMaySettle(confirmed)) return "unconfirmed"
+  const { refund_reason = "bag_changed" } = confirmed
+  return refund_reason === "bag_changed" ? "changed" : "unconfirmed"
 }
 
 /** After the window: confirms the payment Razorpay handed back, with the fields it signed. */

@@ -1,6 +1,9 @@
 import { BUSINESS } from "./business"
 import { formatINR } from "./money"
+import { CASH_ORDERS_RULE, ONLINE_CLOSED, ONLINE_PIECES_RULE } from "./pay-limits"
 import { PAYMENT_HOLD_MINUTES } from "./payment-attempt"
+
+const ONLINE_OPENS_IN_A_DAY = "You can pay online again once the first of those is a day old."
 
 // The refusals the backend answers with a code, and the sentence a shopper reads for each (ADR
 // 0075). The backend's error handler answers a coded refusal with this table's status and words.
@@ -8,7 +11,9 @@ import { PAYMENT_HOLD_MINUTES } from "./payment-attempt"
 // code back from those two. The words never name a service. A code joins the table in the lesson
 // that first needs it, as the old store's table has them.
 export const ERROR_CODES = {
-  // Medusa's own check refuses a cart that would hold more of a piece than the stall has.
+  // Medusa's own check refuses a cart that would hold more of a piece than the stall has, and the start
+  // of a payment a bag that asks for more than is left. These words stand where a number can be typed.
+  // Where none is left, or the shop took the piece off, the start says so, in words of their own (ADR 0194).
   insufficient_inventory: {
     status: 400,
     message: "We don't have that many of this piece. Try a smaller number.",
@@ -55,7 +60,8 @@ export const ERROR_CODES = {
     message: "That's a lot of tries. Wait a moment, then try again.",
   },
   // Why cash on delivery is refused (ADR 0100): the reasons of the shared rule, codBagOffer, each a
-  // code of its own, so its sentence reaches the page. Every reason leaves paying online open.
+  // code of its own, so its sentence reaches the page. Their words send the shopper to pay online. While
+  // that is closed to them too, the checkout says when it opens again in their place (ADR 0195).
   cod_disabled: {
     status: 422,
     message: "Cash on delivery isn't offered at the moment. Please pay online.",
@@ -80,6 +86,12 @@ export const ERROR_CODES = {
     status: 422,
     message:
       "We can't check cash on delivery for this PIN code just now. Pay online, or try again in a few minutes.",
+  },
+  // The account, or the mobile number the parcel goes to, has as many cash orders on their way as it can
+  // have at one time (ADR 0195). The words don't say which of the two.
+  cash_orders_open: {
+    status: 422,
+    message: `${CASH_ORDERS_RULE} Please pay online for this one, or choose cash again once one has arrived.`,
   },
   // The phone the operator confirms a cash order on is an Indian mobile number.
   phone_invalid: {
@@ -112,11 +124,32 @@ export const ERROR_CODES = {
     status: 409,
     message: "Your total has changed. Check it, then place your order again.",
   },
+  // The bag comes to less than ₹1, as when one promotion gives the pieces and another the delivery
+  // (ADR 0194). Razorpay takes no such order, and a courier collects none. The checkout says it in
+  // place of the ways to pay, so a shopper meets it at the press only when the total moved meanwhile.
+  nothing_to_pay: {
+    status: 422,
+    message:
+      "Nothing is left to pay for this bag, so we can't take the order here. Message us, and we'll help.",
+  },
   // Another shopper's payment holds the last of a piece (ADR 0137): the stock is there, but promised
   // to them for a few minutes. Sold out says it's gone; this says it may come back.
   temporarily_reserved: {
     status: 400,
     message: `Someone is paying for the last one right now. If their payment doesn't go through, it's back within ${PAYMENT_HOLD_MINUTES} minutes.`,
+  },
+  // More pieces than an order paid online can have (ADR 0195). The bag and the checkout say it first, so
+  // a shopper meets it at the press only when the bag grew meanwhile.
+  too_many_pieces: {
+    status: 422,
+    message: `${ONLINE_PIECES_RULE} Take some out of your bag, and order them once this one is placed.`,
+  },
+  // Paying online is closed to the account until a day after the first of these (ADR 0195). The checkout
+  // says from when it opens again (onlineClosedSentence).
+  unpaid_limit: { status: 429, message: `${ONLINE_CLOSED.unpaid_limit} ${ONLINE_OPENS_IN_A_DAY}` },
+  payments_back_limit: {
+    status: 429,
+    message: `${ONLINE_CLOSED.payments_back_limit} ${ONLINE_OPENS_IN_A_DAY}`,
   },
   // Razorpay couldn't make the payment's order, or this backend has no Razorpay keys (ADR 0137).
   // The words don't name the service, and paying by cash stays open.
@@ -161,17 +194,44 @@ export function isErrorCode(value: unknown): value is ErrorCode {
   return typeof value === "string" && Object.hasOwn(ERROR_CODES, value)
 }
 
-// Register's plain answer for an email whose account signs in with Google: account_exists, with
-// `details.sign_in` "google". The one code whose words turn on a detail: the shopper does something
-// else for each answer, and the SDK's error keeps only the words.
-const SIGNS_IN_WITH_GOOGLE = "This email signs in with Google."
+// The codes whose words turn on a detail: the shopper does something else for each answer, and the SDK's
+// error keeps only the words. Register's plain answer for an email whose account signs in with Google. A
+// bag at the checkout with a piece that is gone for good, in the owner's words (ADR 0194). A press of Pay
+// after three unpaid holds in an hour, whose storefront adds from when it can go through (ADR 0195).
+const WORDS_BY_DETAIL: readonly Readonly<{
+  code: ErrorCode
+  detail: "sign_in" | "reason"
+  is: string
+  message: string
+}>[] = [
+  {
+    code: "account_exists",
+    detail: "sign_in",
+    is: "google",
+    message: "This email signs in with Google.",
+  },
+  {
+    code: "insufficient_inventory",
+    detail: "reason",
+    is: "gone",
+    message:
+      "A piece in your bag is no longer available. Go back to your bag to take it out, then order the rest.",
+  },
+  {
+    code: "rate_limited",
+    detail: "reason",
+    is: "holds_an_hour",
+    message: ONLINE_CLOSED.holds_an_hour,
+  },
+]
 
-/**
- * The sentence a shopper reads for a code. For account_exists, how the account signs in picks it.
- */
-export function customerMessage(code: ErrorCode, details?: Readonly<{ sign_in?: string }>): string {
-  if (code === "account_exists" && details?.sign_in === "google") return SIGNS_IN_WITH_GOOGLE
-  return ERROR_CODES[code].message
+/** The sentence a shopper reads for a code, which a detail of the refusal can pick. */
+export function customerMessage(
+  code: ErrorCode,
+  details?: Readonly<{ sign_in?: string; reason?: string }>
+): string {
+  const own = WORDS_BY_DETAIL.find((one) => one.code === code && details?.[one.detail] === one.is)
+  return own?.message ?? ERROR_CODES[code].message
 }
 
 /**
@@ -180,9 +240,8 @@ export function customerMessage(code: ErrorCode, details?: Readonly<{ sign_in?: 
  * answer, Medusa's own wording included, names none.
  */
 export function errorCodeOf(status: number, message: string): ErrorCode | undefined {
-  if (status === ERROR_CODES.account_exists.status && message === SIGNS_IN_WITH_GOOGLE) {
-    return "account_exists"
-  }
+  const own = WORDS_BY_DETAIL.find((one) => one.message === message)
+  if (own && ERROR_CODES[own.code].status === status) return own.code
   return (Object.keys(ERROR_CODES) as ErrorCode[]).find(
     (code) => ERROR_CODES[code].status === status && ERROR_CODES[code].message === message
   )

@@ -1,8 +1,14 @@
 import type { ErrorCode } from "@artisankatha/shared"
 
 import {
+  ORDER_NOT_MADE,
+  attemptAnswer,
+  ranOutUnpaid,
+  refundReasonOf,
   settleOutcome,
+  settleWindowEnd,
   type CompletionResult,
+  type PaymentAttemptRow,
   type ReacquireResult,
   type SettlePlan,
 } from "../attempt"
@@ -111,6 +117,35 @@ describe("settle's outcome", () => {
     })
   })
 
+  // ADR 0195: such a hold stays one of the day's six.
+  it("keeps that the hold ran out before the payment came, with every way that one goes back", () => {
+    const refund = { refund_id: "rfnd_01", status: "pending", utr_or_arn: null } as const
+    const taken: ReacquireResult = { ok: false, reason: "temporarily_reserved" }
+    const gone: CompletionResult = { ok: false, unhonoured: true, code: "insufficient_inventory" }
+    const undone = {
+      ...failed("Connection terminated unexpectedly"),
+      given_back: refund,
+    } as CompletionResult
+    const base = { attempt_id: "pa_01", provider: "razorpay", payment_id: "pay_01" } as const
+    const outcomes = (lapsed: boolean) => {
+      const late = { ...plan("razorpay", true), lapsed } as SettlePlan
+      const reason = "attempt_superseded" as const
+      return [
+        settleOutcome({ ...base, outcome: "unhonoured", reason, lapsed }, undefined, undefined, AT),
+        settleOutcome(
+          { ...base, outcome: "given_back", reason, refund, lapsed },
+          ...([undefined, undefined, AT] as const)
+        ),
+        settleOutcome(late, taken, undefined, AT),
+        settleOutcome(late, { ok: true, promise: null }, gone, AT),
+        settleOutcome(late, { ok: true, promise: null }, undone, AT),
+      ].map(({ columns }) => [columns?.status, columns?.end_reason])
+    }
+
+    for (const row of outcomes(true)) expect(row).toEqual(["refund_pending", "lapsed"])
+    for (const row of outcomes(false)) expect(row).toEqual(["refund_pending", undefined])
+  })
+
   it("records any other failure of a payment online and leaves it settling, and gives a cash attempt up with its code", () => {
     expect(
       settleOutcome(plan("razorpay"), undefined, failed("Razorpay is unavailable"), AT)
@@ -129,5 +164,176 @@ describe("settle's outcome", () => {
       refusal: null,
       refund: false,
     })
+  })
+})
+
+// ADR 0190: the money of an attempt, wherever it went.
+describe("settle's outcome for money that moved without it", () => {
+  const refund = { refund_id: "rfnd_01", status: "pending", utr_or_arn: null } as const
+  const TAKEN_BACK = {
+    columns: {
+      id: "pa_01",
+      status: "refund_pending",
+      last_error: ORDER_NOT_MADE,
+      razorpay_payment_id: "pay_01",
+      refund_receipt: "late_pa_01",
+      refund_id: "rfnd_01",
+      refund_status: "pending",
+      utr_or_arn: null,
+      refund_taken_at: AT,
+    },
+    refusal: null,
+    // Nothing is refunded again.
+    refund: false,
+  }
+
+  it("takes the refund that another hand made for the attempt's own, whether settle's making failed or it finds it later", () => {
+    const failure = { ...failed("Connection terminated unexpectedly"), given_back: refund }
+    expect(settleOutcome(plan("razorpay"), undefined, failure, AT)).toEqual(TAKEN_BACK)
+    const found: SettlePlan = {
+      outcome: "given_back",
+      attempt_id: "pa_01",
+      provider: "razorpay",
+      reason: ORDER_NOT_MADE,
+      payment_id: "pay_01",
+      refund,
+    }
+    expect(settleOutcome(found, undefined, undefined, AT)).toEqual(TAKEN_BACK)
+  })
+
+  it("refunds a payment that made no order in time, and answers no refusal, since no shared code names it", () => {
+    const late: SettlePlan = {
+      outcome: "unhonoured",
+      attempt_id: "pa_01",
+      provider: "razorpay",
+      reason: ORDER_NOT_MADE,
+      payment_id: "pay_01",
+    }
+    expect(settleOutcome(late, undefined, undefined, AT)).toMatchObject({
+      columns: { status: "refund_pending", last_error: ORDER_NOT_MADE },
+      refusal: null,
+      refund: true,
+    })
+  })
+
+  it("names an order whose money isn't taken, and converts the attempt only once it is, or at the last look", () => {
+    const refused = { ok: false, message: "Razorpay refused the request (capture)" } as const
+    const exists = (more = {}): SettlePlan => ({
+      outcome: "order_exists",
+      attempt_id: "pa_01",
+      provider: "razorpay",
+      order_id: "order_01",
+      payment_id: "pay_01",
+      ...more,
+    })
+    const waiting = {
+      columns: {
+        id: "pa_01",
+        status: "settling",
+        order_id: "order_01",
+        last_error: "Razorpay refused the request (capture)",
+      },
+    }
+    const made: CompletionResult = { ok: true, order_id: "order_01" }
+    expect(settleOutcome(exists(), undefined, undefined, AT, refused)).toMatchObject(waiting)
+    expect(settleOutcome(plan("razorpay"), undefined, made, AT, refused)).toMatchObject(waiting)
+
+    const converted = {
+      columns: { status: "converted", order_id: "order_01", razorpay_payment_id: "pay_01" },
+    }
+    expect(settleOutcome(exists(), undefined, undefined, AT, { ok: true })).toMatchObject(converted)
+    expect(settleOutcome(exists({ last: true }), undefined, undefined, AT, refused)).toMatchObject(
+      converted
+    )
+    // One that converted before is looked at for its other payments alone.
+    for (const taken of [refused, { ok: true } as const]) {
+      const looked = settleOutcome(exists({ settled: true }), undefined, undefined, AT, taken)
+      expect(looked.columns).toBeNull()
+    }
+  })
+
+  it("changes nothing while Razorpay can't be asked, and keeps that a payment of another amount was told", () => {
+    const left = (outcome: "unread" | "unmatched"): SettlePlan => ({
+      ...{ outcome, attempt_id: "pa_01", provider: "razorpay" },
+    })
+    expect(settleOutcome(left("unread"), undefined, undefined, AT).columns).toBeNull()
+    expect(settleOutcome(left("unmatched"), undefined, undefined, AT)).toEqual({
+      columns: { id: "pa_01", last_error: "razorpay_unmatched_payment" },
+      refusal: null,
+      refund: false,
+    })
+  })
+})
+
+// ADR 0195.
+describe("whether a hold ran out before its payment came", () => {
+  const passed = new Date(AT.getTime() - 60_000)
+  const row = { status: "active", late: false, end_reason: null, expires_at: passed } as const
+
+  it("is so once its deadline passed with no payment that the store had taken up", () => {
+    expect(ranOutUnpaid(row, AT)).toBe(true)
+    expect(ranOutUnpaid({ ...row, status: "expired", end_reason: "lapsed" }, AT)).toBe(true)
+    expect(ranOutUnpaid({ ...row, status: "expired", end_reason: "superseded" }, AT)).toBe(true)
+    expect(ranOutUnpaid({ ...row, expires_at: new Date(AT.getTime() + 1) }, AT)).toBe(false)
+  })
+
+  it("isn't so of a payment that came in time, whose order the store failed to make until then", () => {
+    expect(ranOutUnpaid({ ...row, status: "settling" }, AT)).toBe(false)
+  })
+
+  it("stays as it was once the pieces were taken again for the payment", () => {
+    const retaken = { ...row, status: "settling", late: true } as const
+    expect(ranOutUnpaid({ ...retaken, end_reason: "lapsed" }, AT)).toBe(true)
+    expect(ranOutUnpaid(retaken, AT)).toBe(false)
+  })
+})
+
+describe("why a payment goes back", () => {
+  it("is the bag's change, a piece that was gone, or an order the store couldn't make", () => {
+    expect(refundReasonOf("attempt_superseded")).toBe("bag_changed")
+    expect(refundReasonOf(ORDER_NOT_MADE)).toBe("order_not_made")
+    for (const reason of ["temporarily_reserved", "insufficient_inventory", null]) {
+      expect(refundReasonOf(reason)).toBe("unavailable")
+    }
+  })
+
+  it("is in the attempt's answer once its payment goes back, and never before", () => {
+    const answerOf = (status: PaymentAttemptRow["status"]) =>
+      attemptAnswer({
+        id: "pa_01",
+        cart_id: "cart_01",
+        provider: "razorpay",
+        status,
+        end_reason: null,
+        expires_at: AT,
+        amount_paise: 159_800,
+        late: false,
+        order_id: null,
+        razorpay_order_id: null,
+        last_error: ORDER_NOT_MADE,
+      })
+    for (const status of ["refund_pending", "refunded", "refund_failed"] as const) {
+      expect(answerOf(status).refund_reason).toBe("order_not_made")
+    }
+    for (const status of ["active", "settling", "converted", "expired"] as const) {
+      expect(answerOf(status)).not.toHaveProperty("refund_reason")
+    }
+  })
+})
+
+describe("the end of an attempt's 72 hours", () => {
+  const made = new Date("2026-10-05T04:00:00.000Z")
+  const deadline = new Date("2026-10-05T04:10:00.000Z")
+  const end = new Date("2026-10-08T04:10:00.000Z")
+
+  it("counts from the deadline it was made with, though a late payment's visits move it", () => {
+    expect(settleWindowEnd({ expires_at: deadline, created_at: made, late: false })).toEqual(end)
+    const moved = new Date("2026-10-07T12:00:00.000Z")
+    expect(settleWindowEnd({ expires_at: moved, created_at: made, late: true })).toEqual(end)
+  })
+
+  it("never comes later than 72 hours after the deadline that stands", () => {
+    expect(settleWindowEnd({ expires_at: deadline, created_at: AT, late: true })).toEqual(end)
+    expect(settleWindowEnd({ expires_at: deadline })).toEqual(end)
   })
 })

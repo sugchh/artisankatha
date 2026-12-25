@@ -1,4 +1,5 @@
 import {
+  HOLDS_AN_HOUR,
   PAYMENT_HOLD_MINUTES,
   type AttemptEndReason,
   type PaymentAttemptStatus,
@@ -8,7 +9,7 @@ import { ContainerRegistrationKeys, MedusaError, Modules } from "@medusajs/frame
 
 import { z } from "@medusajs/framework/zod"
 
-import { Refusal } from "../../lib/errors"
+import { Refusal, pieceGone } from "../../lib/errors"
 import { findWarehouseId } from "../../lib/warehouse"
 import { CHECKOUT_MODULE } from "./index"
 import type CheckoutModuleService from "./service"
@@ -54,7 +55,7 @@ export type HoldSource = Readonly<{
 /** The statuses in which an attempt's hold counts. */
 export const HOLDING_STATUSES: readonly PaymentAttemptStatus[] = ["active", "settling"]
 
-export function isLiveHold(attempt: HoldSource, now: Date): boolean {
+export function isLiveHold(attempt: Pick<HoldSource, "status" | "expires_at">, now: Date): boolean {
   return (
     HOLDING_STATUSES.includes(attempt.status) &&
     new Date(attempt.expires_at).getTime() > now.getTime()
@@ -66,8 +67,8 @@ export function isLiveHold(attempt: HoldSource, now: Date): boolean {
 // for at most thirty minutes of any hour, however often they press Pay. A hold counts from its
 // start, its deadline less the hold's minutes, while it holds, lapses or is replaced; one a
 // payment reached was paid for, and one given up before its order existed failed on the store's
-// side.
-export const HOLD_ALLOWANCE = { holds: 3, minutes: 60 } as const
+// side. The three are asked for a payment online alone: cash has a limit of its own (ADR 0195).
+export const HOLD_ALLOWANCE = { holds: HOLDS_AN_HOUR, minutes: 60 } as const
 
 const MINUTE_MS = 60_000
 
@@ -79,22 +80,48 @@ export type AllowanceSource = Readonly<{
   expires_at: Date | string
 }>
 
-/** The whole seconds until the hold allowance has a hold free again: nought when it has one now. */
-export function holdAllowanceWait(attempts: readonly AllowanceSource[], now: Date): number {
-  const windowMs = HOLD_ALLOWANCE.minutes * MINUTE_MS
-  const starts = attempts
+/** When an attempt's hold started: its deadline less the hold's minutes. */
+export function holdStart({ expires_at }: Pick<AllowanceSource, "expires_at">): number {
+  return new Date(expires_at).getTime() - PAYMENT_HOLD_MINUTES * MINUTE_MS
+}
+
+/** When each hold started that nobody paid for: it holds, lapsed or was replaced. */
+export function unpaidHoldStarts(attempts: readonly AllowanceSource[]): number[] {
+  return attempts
     .filter(
       (attempt) =>
         !attempt.late &&
         (attempt.status === "active" ||
           (attempt.status === "expired" && attempt.end_reason !== "abandoned"))
     )
-    .map((attempt) => new Date(attempt.expires_at).getTime() - PAYMENT_HOLD_MINUTES * MINUTE_MS)
-    .filter((start) => start > now.getTime() - windowMs)
-    .sort((a, b) => b - a)
-  // The allowance frees a hold once the third newest start is an hour old.
-  const third = starts[HOLD_ALLOWANCE.holds - 1]
-  return third === undefined ? 0 : Math.ceil((third + windowMs - now.getTime()) / 1000)
+    .map(holdStart)
+}
+
+/**
+ * When an allowance of so many in so many minutes has room again, or null while it has some: once the
+ * one that fills it is that old, the third newest of three.
+ */
+export function roomAgain(
+  times: readonly number[],
+  allowance: Readonly<{ count: number; minutes: number }>,
+  now: Date
+): Date | null {
+  const windowMs = allowance.minutes * MINUTE_MS
+  const filling = times.filter((time) => time > now.getTime() - windowMs).sort((a, b) => b - a)[
+    allowance.count - 1
+  ]
+  return filling === undefined ? null : new Date(filling + windowMs)
+}
+
+/** The whole seconds from now until an instant ahead. */
+export const secondsUntil = (instant: Date, now: Date) =>
+  Math.ceil((instant.getTime() - now.getTime()) / 1000)
+
+/** The whole seconds until the hold allowance has a hold free again: nought when it has one now. */
+export function holdAllowanceWait(attempts: readonly AllowanceSource[], now: Date): number {
+  const { holds: count, minutes } = HOLD_ALLOWANCE
+  const free = roomAgain(unpaidHoldStarts(attempts), { count, minutes }, now)
+  return free ? secondsUntil(free, now) : 0
 }
 
 /** Reads every attempt whose hold started within the allowance's hour: the live holds and the ones the allowance counts. */
@@ -160,8 +187,8 @@ type ClaimStockInput = Readonly<{
 // Medusa's reserveInventoryStep locks), and this reads the store's warehouse, its levels and other
 // shoppers' live holds and asks whether every need fits. All or nothing: the first need that
 // doesn't fit refuses the whole claim, `temporarily_reserved` when stock is there but other
-// shoppers hold it, `insufficient_inventory` when it isn't. A piece that may be ordered past its
-// stock always fits.
+// shoppers hold it, `insufficient_inventory` when it isn't, which says whether any is left. A piece that
+// may be ordered past its stock always fits.
 export async function claimStock(
   container: MedusaContainer,
   input: ClaimStockInput
@@ -193,7 +220,8 @@ export async function claimStock(
     const onHand = level ? Number(level.stocked_quantity) - Number(level.reserved_quantity) : 0
     const others = held[need.inventory_item_id] ?? 0
     if (onHand - others >= need.quantity) continue
-    throw new Refusal(onHand >= need.quantity ? "temporarily_reserved" : "insufficient_inventory")
+    if (onHand >= need.quantity) throw new Refusal("temporarily_reserved")
+    throw onHand > 0 ? new Refusal("insufficient_inventory") : pieceGone()
   }
   return input.needs.map(({ inventory_item_id, quantity }) => ({ inventory_item_id, quantity }))
 }

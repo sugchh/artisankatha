@@ -99,6 +99,23 @@ describe("planTrackingEvent", () => {
     ).toEqual({ kind: "repeat" })
   })
 
+  it("takes no scan for a repeat that the fulfilment has nothing of: its status was saved, and what it moved undone", () => {
+    const said = (label: string) => shipment({ last_status_label: label, last_status_at: earlier })
+    const shipped = fulfilment({ shipped_at: earlier })
+    expect(planTrackingEvent(said("PICKED UP"), fulfilment(), event("PICKED UP"))).toMatchObject({
+      action: "ship",
+    })
+    expect(planTrackingEvent(said("DELIVERED"), shipped, event("Delivered"))).toMatchObject({
+      ...{ action: "deliver", confirm: "delivered" },
+    })
+    const repeat = { kind: "repeat" }
+    const delivered = fulfilment({ shipped_at: earlier, delivered_at: earlier })
+    expect(planTrackingEvent(said("PICKED UP"), shipped, event("PICKED UP"))).toEqual(repeat)
+    expect(planTrackingEvent(said("DELIVERED"), delivered, event("DELIVERED"))).toEqual(repeat)
+    expect(planTrackingEvent(said("SHIPPED"), delivered, event("SHIPPED"))).toEqual(repeat)
+    expect(planTrackingEvent(said("DELIVERED"), null, event("DELIVERED"))).toEqual(repeat)
+  })
+
   it("ships a picked-up parcel once: the fulfilment that is already shipped or delivered is left alone", () => {
     expect(planTrackingEvent(shipment(), fulfilment(), event("PICKED UP"))).toEqual({
       kind: "apply",
@@ -164,6 +181,18 @@ describe("planTrackingEvent", () => {
       stage: null,
       record: true,
     })
+  })
+
+  // The store's own case (ADR 0192): the first scan was wrong, or this one is.
+  it("says so when a parcel comes back to origin that a scan had delivered, once", () => {
+    const delivered = fulfilment({ shipped_at: earlier, delivered_at: earlier })
+    expect(planTrackingEvent(shipment(), delivered, event("RTO DELIVERED"))).toMatchObject({
+      ...{ action: null, confirm: "rto_delivered", stage: "rto", undelivered: true },
+    })
+    const known = shipment({ stage: "rto" })
+    expect(planTrackingEvent(known, delivered, event("RTO DELIVERED"))).not.toHaveProperty(
+      "undelivered"
+    )
   })
 
   it("marks the stage of a shipment cancelled before its fulfilment, and only shows the label beside a live one", () => {

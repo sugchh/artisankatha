@@ -16,10 +16,16 @@ export const RecordedRefund = z.object({
   amount: z.number().int(),
   status: z.string(),
   utr_or_arn: z.string().nullable(),
+  /** When a press of Admin's Refund was answered about it, if one was (lib/order-refunds.ts). */
+  told_at: z.string().optional(),
 })
+
+export type RecordedRefund = z.infer<typeof RecordedRefund>
 
 /** Every refund a payment's data records, or none when the data holds anything else. */
 const RecordedRefunds = z.array(RecordedRefund).catch([])
+export const recordedRefunds = (data: unknown): RecordedRefund[] =>
+  RecordedRefunds.parse((data as Readonly<{ refunds?: unknown }> | null | undefined)?.refunds)
 
 /** The Razorpay order a session pays for: its id, and its amount in paise. */
 export type ExpectedPayment = Readonly<{ order_id: string; amount: number; currency: string }>
@@ -77,20 +83,113 @@ export function choosePayment(
 }
 
 /**
+ * Razorpay didn't answer when a refund was asked for, or answered that one is under way, and its list
+ * doesn't show it: it may still go. What asked for it must not say that it failed, and asks again under
+ * the same receipt alone.
+ */
+export class RefundUnanswered extends RazorpayError {
+  constructor() {
+    super("unavailable", "Razorpay gave no clear answer when it was asked for the refund")
+    this.name = "RefundUnanswered"
+  }
+}
+
+/** The code of the error that the provider throws for it, which Medusa's workflows keep. */
+export const REFUND_UNANSWERED = "refund_unanswered"
+/** The code of Razorpay's own no to a refund: nothing went. */
+export const REFUND_REFUSED = "refund_refused"
+/** The code of a refund that was never asked for, since Razorpay's list couldn't be read before it. */
+export const REFUND_NOT_ASKED = "refund_not_asked"
+/** The code of the provider's refusal to send money beside a refund that the store has no row of. */
+export const REFUND_UNRECORDED = "refund_unrecorded"
+
+/** What is known of the money when a refund failed at Razorpay. */
+export function refundCodeOf(error: RazorpayError): string {
+  if (error instanceof RefundUnanswered) return REFUND_UNANSWERED
+  return error.kind === "refused" ? REFUND_REFUSED : REFUND_NOT_ASKED
+}
+
+/** Whether Razorpay holds a refund under a receipt, or under the same one with a number (refundOnce). */
+function isUnder(receipt: string, refund: Pick<RazorpayRefund, "receipt">): boolean {
+  const [own, theirs] = [receipt, refund.receipt ?? ""]
+  return (
+    theirs === own || (theirs.startsWith(`${own}_`) && /^\d+$/.test(theirs.slice(own.length + 1)))
+  )
+}
+
+/** Whether a key is Razorpay's own id of a refund, which the store takes over and never makes. */
+export const isRefundId = (key: string): boolean => key.startsWith("rfnd_")
+
+/** Whether a refund at Razorpay is the one that the store asked for, or took over, under a key. */
+export const isTheRefundOf = (
+  key: string,
+  refund: Pick<RazorpayRefund, "id" | "receipt">
+): boolean => refund.id === key || isUnder(key, refund)
+
+/** A refund that Razorpay holds already, by its id. Nothing is made when it isn't there. */
+export async function takeRefund(
+  api: RazorpayApi,
+  paymentId: string,
+  refundId: string
+): Promise<RazorpayRefund> {
+  const held = await api.paymentRefunds(paymentId)
+  const refund = held.find(({ id, status }) => id === refundId && status !== "failed")
+  if (!refund) throw new RazorpayError("refused", `Razorpay holds no refund ${refundId} to record`)
+  return refund
+}
+
+/**
+ * Razorpay's no to a refund while another is on its way, which takes it some 2 seconds. A duplicate is
+ * its word that it has one under the receipt, or is making it. The other comes when two refunds of a
+ * payment meet in the same moment, and one of them is made.
+ */
+const ANOTHER_IS_THERE = /duplicate receipt|invalid request sent/i
+
+/**
  * Refunds a payment once for each receipt. Medusa's id for the refund is the receipt, so when
  * Razorpay's answer was lost and Medusa asks again, Razorpay's refund under that receipt is taken
  * and no second one is made. A refund that failed gave the money back to the store, so it doesn't
  * count.
+ *
+ * With no answer, or a refusal, Razorpay is asked for its list again before anything is said (ADR 0191):
+ * the refund found there is the answer. A timeout whose refund isn't there says neither that it went nor
+ * that it didn't (`RefundUnanswered`), and so does a refusal beside another that is on its way. A busy
+ * Razorpay that turned the refund away unread made none, when its list says so too.
+ *
+ * Once Razorpay says that the refund under a receipt failed, the next goes under the receipt with the
+ * number of the try. Razorpay takes a receipt once, and nobody could learn whether one that failed
+ * frees its receipt: test mode never fails a refund.
+ *
+ * `beforeMaking` is told what Razorpay holds just before a refund is made, and stops it by throwing.
  */
 export async function refundOnce(
   api: RazorpayApi,
   paymentId: string,
-  refund: Readonly<{ amount: number; receipt: string; notes: Readonly<Record<string, string>> }>
+  refund: Readonly<{ amount: number; receipt: string; notes: Readonly<Record<string, string>> }>,
+  beforeMaking: (held: readonly RazorpayRefund[]) => Promise<void> = async () => {}
 ): Promise<RazorpayRefund> {
-  const made = (await api.paymentRefunds(paymentId)).find(
-    ({ receipt, status }) => receipt === refund.receipt && status !== "failed"
-  )
-  return made ?? (await api.refund(paymentId, { ...refund, speed: "optimum" }))
+  const under = (one: RazorpayRefund) => isUnder(refund.receipt, one)
+  const madeIn = (held: readonly RazorpayRefund[]) =>
+    held.find((one) => under(one) && one.status !== "failed")
+
+  const held = await api.paymentRefunds(paymentId)
+  const made = madeIn(held)
+  if (made) return made
+  await beforeMaking(held)
+
+  const failed = held.filter(under).length
+  const receipt = failed > 0 ? `${refund.receipt}_${failed + 1}` : refund.receipt
+  try {
+    return await api.refund(paymentId, { ...refund, receipt, speed: "optimum" })
+  } catch (error) {
+    if (!(error instanceof RazorpayError)) throw error
+    const now = await api.paymentRefunds(paymentId).catch(() => null)
+    const landed = now && madeIn(now)
+    if (landed) return landed
+    const unheard = error.kind === "unavailable" && !(error.turnedAway && now)
+    if (unheard || ANOTHER_IS_THERE.test(error.message)) throw new RefundUnanswered()
+    throw error
+  }
 }
 
 /** A refund as Razorpay holds it, shown in Admin: its amount, Razorpay's word for it, and the bank's reference. */
@@ -117,7 +216,7 @@ export async function readRecordedPayment(
   const record = typeof data === "object" && data !== null ? (data as Record<string, unknown>) : {}
   const paymentId = record["razorpay_payment_id"]
   const payment_id = typeof paymentId === "string" && paymentId !== "" ? paymentId : null
-  const recorded = RecordedRefunds.parse(record["refunds"])
+  const recorded = recordedRefunds(record)
   const atRazorpay =
     payment_id && account && recorded.length > 0
       ? await refundsAtRazorpay(account.api, payment_id)

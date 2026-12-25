@@ -24,8 +24,9 @@ import {
   type OrderPlacer,
 } from "../helpers/orders"
 import { standInRazorpay } from "../helpers/razorpay"
+import { sentWith } from "../helpers/ses"
 import { readCourierOrder, standInShiprocket } from "../helpers/shiprocket"
-import { accountHolder } from "../helpers/shopper"
+import { accountHolder, shopper } from "../helpers/shopper"
 
 jest.setTimeout(600_000)
 
@@ -57,11 +58,12 @@ standInShiprocket()
 
 medusaIntegrationTestRunner({
   moduleName: "shipment",
-  testSuite: ({ api, getContainer }) => {
+  testSuite: ({ api, getContainer, dbConnection }) => {
     describe("creating a shipment from Admin", () => {
       let container: MedusaContainer
       let invoicing: InvoicingModuleService
       let logistics: LogisticsModuleService
+      let storefront: Record<string, string>
       let admin: Record<string, string>
       let fixture: CatalogFixture
       let placer: OrderPlacer
@@ -92,6 +94,12 @@ medusaIntegrationTestRunner({
         const response = await api.get(`/admin/orders/${orderId}/shipments`, { headers: admin })
         expect(response.status).toBe(200)
         return OrderOperationsResponse.parse(response.data)
+      }
+
+      /** The order's view, as the page of the shopper whose token `who` carries reads it. */
+      const pageOf = async (orderId: string, who: Record<string, string>) => {
+        const headers = { ...storefront, ...who }
+        return (await api.get(`/store/customers/me/orders/${orderId}`, { headers })).data
       }
 
       /** Create shipment or Resume shipment, as the dialog posts it. */
@@ -166,13 +174,13 @@ medusaIntegrationTestRunner({
         logistics = container.resolve<LogisticsModuleService>(LOGISTICS_MODULE)
         restoreClock = overrideClock(() => START)
         const { publishableKey } = await runSetupStore(container, { appEnv: "test", check: false })
-        const headers = { "x-publishable-api-key": String(publishableKey) }
+        storefront = { "x-publishable-api-key": String(publishableKey) }
         admin = await signInOperator(container, api)
         const { data: regions } = await container
           .resolve(ContainerRegistrationKeys.QUERY)
           .graph({ entity: "region", fields: ["id"] })
-        placer = orderPlacer({ api, headers, regionId: regions[0]!.id, razorpay })
-        owner = await accountHolder(api, headers)
+        placer = orderPlacer({ api, headers: storefront, regionId: regions[0]!.id, razorpay })
+        owner = await accountHolder(api, storefront)
         fixture = await catalogFixture(container)
       })
 
@@ -324,6 +332,78 @@ medusaIntegrationTestRunner({
         expect((await shipped(orderId, { cod_confirmed: true })).cod_confirmed_at).toBe(
           START.toISOString()
         )
+      })
+
+      it("ships an order in cash whose bag was first paid online and refunded as cash on delivery, and the shopper and the invoice read so too", async () => {
+        const { email } = shopper()
+        const asha = await accountHolder(api, storefront, email)
+        const lines = [{ piece: await piece(1499) }]
+        const orderId = await placer.paidAgain(container, lines, KOLKATA, asha, "cod", "processed")
+
+        expect(await operations(orderId)).toMatchObject({
+          payment: { method: "cod", razorpay_payment_id: null, refunds: [] },
+          cod_confirmation_required: true,
+        })
+        const refused = await ship(orderId)
+        expect(refused.status).toBe(400)
+        expect(refused.data.message).toMatch(/Confirmed by phone/)
+
+        await shipped(orderId, { cod_confirmed: true })
+        const [row] = await logistics.listShipments({ order_id: orderId })
+        const sent = await readCourierOrder(row!.sr_order_id!)
+        expect(sent.payment_method).toBe("COD")
+        expect(Number(sent.sub_total) + Number(sent.shipping_charges)).toBe(1598)
+
+        expect(await invoicesOf(orderId)).toMatchObject([{ payment_method: "cod" }])
+        expect(await pageOf(orderId, asha)).toMatchObject({
+          payment_method: "cod",
+          cod_confirmed_at: START.toISOString(),
+          totals: { total_paise: 159_800 },
+          refunds: [],
+        })
+        const [confirmation, ...others] = await sentWith(email, "order-confirmed")
+        expect(others).toEqual([])
+        expect(confirmation!.text).toContain("Cash on delivery. Pay ₹1,598 to the courier")
+      })
+
+      it("shows the payment that paid for the order, its amount and no refund, when the bag was first paid online and refunded and then paid online again", async () => {
+        const lines = [{ piece: await piece(1499) }]
+        const orderId = await placer.paidAgain(
+          container,
+          lines,
+          KOLKATA,
+          owner,
+          "razorpay",
+          "processed"
+        )
+
+        expect((await operations(orderId)).payment).toMatchObject({
+          method: "razorpay",
+          razorpay_payment_id: expect.stringMatching(/^pay_Again/),
+          refunds: [],
+        })
+        expect(await pageOf(orderId, owner)).toMatchObject({
+          payment_method: "razorpay",
+          totals: { total_paise: 159_800 },
+          refunds: [],
+        })
+      })
+
+      it("refuses an order that no payment paid for, as a backend leaves it that died before the payment, with or without one that was given back, and writes nothing", async () => {
+        const lines = [{ piece: await piece(1499) }]
+        const bare = await place.placedCod(lines)
+        const after = await placer.paidAgain(container, lines, KOLKATA, owner, "cod", "refused")
+        await dbConnection.raw("delete from payment where provider_id = 'pp_cod_cod'")
+
+        for (const orderId of [bare, after]) {
+          const refused = await ship(orderId, { cod_confirmed: true })
+          expect(refused.status).toBe(400)
+          expect(refused.data.message).toMatch(
+            /^Order #\d+ has no payment of its own, online or in cash, and is not shipped until it has one$/
+          )
+          expect(await invoicesOf(orderId)).toEqual([])
+          expect(await logistics.listShipments({ order_id: orderId })).toEqual([])
+        }
       })
 
       it("resumes after a failure at the AWB step without a second invoice number or a second courier order", async () => {

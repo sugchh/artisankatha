@@ -1,11 +1,15 @@
+import { createHash } from "node:crypto"
+
 import {
   BUSINESS,
   findIndianState,
+  formatINR,
   formatISTClock,
   indianMobileDigits,
   istDate,
   orderNumber,
   percentFromRateBp,
+  toPaise,
   toRupees,
   type AddressLike,
   type AppEnv,
@@ -18,9 +22,9 @@ import {
 } from "@artisankatha/shared"
 import { MedusaError } from "@medusajs/framework/utils"
 
-import { printableInvoice, type TaxDocumentRow } from "../invoicing/document"
+import { printableInvoice, type PrintableInvoice, type TaxDocumentRow } from "../invoicing/document"
 import type { InvoiceLine, TaxedLine } from "../invoicing/snapshot"
-import type { CourierOrder } from "../shiprocket/client"
+import type { CourierOrder, FoundOrder, OrderUnderReference } from "../shiprocket/client"
 import type { BookedShipment } from "../shiprocket/service"
 
 // The rules of a shipment that need no database and no courier (ADR 0141): where a press may book,
@@ -92,11 +96,20 @@ export function parcelPreset(lines: readonly ParcelLine[]): ParcelPreset {
 
 /**
  * The order id Shiprocket is sent: the order's number, AK-1042, then with -2, -3 for each shipment
- * created again, because Shiprocket refuses an order id it has had.
+ * created again, because Shiprocket makes one order for an id, ever.
  */
 export function shipmentReference(displayId: number, earlierShipments: number): string {
   const reference = orderNumber(displayId)
   return earlierShipments === 0 ? reference : `${reference}-${earlierShipments + 1}`
+}
+
+/**
+ * The lock that one order's Create shipment and Cancel order run under, one at a time: how long one
+ * waits for the other, in seconds. Of the store's locks on an order it is the first that anything takes
+ * (lib/locks.ts).
+ */
+export function orderShipmentLock(orderId: string) {
+  return { key: `shipment:${orderId}`, timeout: 60 } as const
 }
 
 /** The fields of an order's shipments that its parcel is read from, the order view's and Admin's. */
@@ -356,6 +369,117 @@ export type CourierOrderInput = Readonly<{
   ewaybill_no: string | null
 }>
 
+/** What an adhoc order is worth in rupees, its delivery included. */
+const worthOf = (order: CourierOrder) => order.sub_total + order.shipping_charges
+
+/** A name as two writings of it compare: case and spaces aside. */
+const nameKey = (name: string) => name.trim().replace(/\s+/g, " ").toLowerCase()
+
+/** A mobile number as two writings of it compare, with +91, 0 or nothing before it. */
+const tenDigits = (phone: string) => phone.replace(/\D/g, "").slice(-10)
+
+/** An order at Shiprocket, as it is asked whose it is: a live one, or any under a reference. */
+type OrderFacts = FoundOrder | OrderUnderReference
+
+/**
+ * Whether the order that Shiprocket already holds under a reference is the one that was being booked,
+ * its answer lost, and not another's (ADR 0192). Two orders can come to share a reference: the account
+ * holds the old store's, numbered alike, and a database brought back from a backup gives a number out
+ * again. Taken for ours, the parcel would go to another shopper, and this one's would never leave.
+ *
+ * Its way to pay and its total must be there, and be this booking's, or its courier collects what the
+ * invoice doesn't say. Whose it is, its comment says by the order's own id, which no other order ever
+ * has. One without it, such as one of the old store's, must have the PIN code and the buyer's name and
+ * phone of this booking, and the minute it was placed when Shiprocket says that in a way that the store
+ * can read: a shopper whose order a restore lost orders the same pieces again.
+ */
+export function isThisBooking(found: OrderFacts, sent: CourierOrder): boolean {
+  const booking: Booking = {
+    paymentMethod: sent.payment_method,
+    total_paise: toPaise(worthOf(sent)),
+    pincode: sent.billing_pincode,
+    name: `${sent.billing_customer_name} ${sent.billing_last_name}`,
+    phone: sent.billing_phone,
+    placedAt: sent.order_date,
+  }
+  if (!found.madeFor) return isBookingOf(found, booking)
+  const samePlace = found.pincode === undefined || found.pincode === booking.pincode
+  return found.madeFor === sent.comment && isMoneyOf(found, booking) && samePlace
+}
+
+/**
+ * Whether an order at Shiprocket is the one that this order was booked as from this invoice, once
+ * nothing else of the booking is left: the order has been edited or cancelled since (ADR 0192).
+ */
+export function isBookedFrom(
+  found: OrderFacts,
+  { payment_method, totals, delivery_address, buyer }: PrintableInvoice,
+  order: Readonly<{ id: string; placed_at: string | Date }>
+): boolean {
+  if (found.madeFor) return found.madeFor === order.id
+  const { name, phone, address_lines } = delivery_address ?? buyer
+  return isBookingOf(found, {
+    paymentMethod: shiprocketMethod(payment_method),
+    total_paise: totals.total_paise,
+    // An address ends in its city, its state and its PIN code.
+    pincode: address_lines.at(-1)?.slice(-6) ?? "",
+    ...{ name, phone: phone ?? "" },
+    placedAt: orderDate(order.placed_at),
+  })
+}
+
+type Booking = Required<Pick<FoundOrder, "pincode" | "name" | "phone" | "placedAt">> &
+  Readonly<{ paymentMethod: CourierOrder["payment_method"]; total_paise: Paise }>
+
+const isMoneyOf = (found: OrderFacts, sent: Booking): boolean =>
+  found.paymentMethod === sent.paymentMethod &&
+  found.total !== undefined &&
+  toPaise(found.total) === sent.total_paise
+
+const isBookingOf = (found: OrderFacts, sent: Booking): boolean =>
+  isMoneyOf(found, sent) &&
+  found.pincode === sent.pincode &&
+  found.name !== undefined &&
+  nameKey(found.name) === nameKey(sent.name) &&
+  found.phone !== undefined &&
+  tenDigits(found.phone) === tenDigits(sent.phone) &&
+  (found.placedAt === undefined || found.placedAt === sent.placedAt)
+
+/** How Shiprocket names a way to pay. */
+const shiprocketMethod = (method: PaymentProvider): CourierOrder["payment_method"] =>
+  method === "cod" ? "COD" : "Prepaid"
+
+/** When an order was placed, as Shiprocket takes its date: "2026-10-06 11:30", IST. */
+function orderDate(placedAt: string | Date): string {
+  const placed = new Date(placedAt)
+  return `${istDate(placed)} ${formatISTClock(placed)}`
+}
+
+/**
+ * An order's delivery address as a shipment keeps it, to find that the operator has corrected it in
+ * Admin since the courier was told of it (ADR 0192). It only ever answers whether two are the same, so
+ * it is kept as a hash.
+ */
+export function addressKey(address: AddressLike): string {
+  const said = [
+    ...[address.first_name, address.last_name, address.address_1, address.address_2],
+    ...[address.landmark ?? "", address.city, address.province, address.postal_code, address.phone],
+  ]
+  return createHash("sha256").update(JSON.stringify(said)).digest("hex")
+}
+
+/** Another's order under the reference, in the operator's words, and how this one is booked. */
+export function anothersOrder(found: OrderFacts, reference: string, next: string): string {
+  const facts = [
+    "cancelled" in found && found.cancelled && "cancelled",
+    found.paymentMethod,
+    found.total === undefined ? undefined : formatINR(toPaise(found.total)),
+    found.pincode && `to PIN code ${found.pincode}`,
+  ].filter(Boolean)
+  const which = facts.length > 0 ? ` (${facts.join(", ")})` : ""
+  return `Shiprocket already has another order ${reference}${which}, so this one wasn't booked. Look at that order in Shiprocket, then press Create shipment to book this one as ${next}`
+}
+
 /** Shiprocket's limit on the billing city. */
 const CITY_MAX = 30
 
@@ -372,11 +496,10 @@ export function courierOrderOf(
   business: Business = BUSINESS
 ): CourierOrder {
   const { address, invoice, parcel } = input
-  const placed = new Date(input.placed_at)
   const linesPaise = invoice.lines.reduce((total, line) => total + line.line_total_paise, 0)
   return {
     order_id: input.reference,
-    order_date: `${istDate(placed)} ${formatISTClock(placed)}`,
+    order_date: orderDate(input.placed_at),
     pickup_location: business.shiprocket_pickup_location,
     billing_customer_name: address.first_name,
     billing_last_name: address.last_name,
@@ -397,7 +520,7 @@ export function courierOrderOf(
       tax: percentFromRateBp(line.rate_bp),
       hsn: line.hsn,
     })),
-    payment_method: input.payment_method === "cod" ? "COD" : "Prepaid",
+    payment_method: shiprocketMethod(input.payment_method),
     shipping_charges: toRupees(invoice.shipping?.line_total_paise ?? (0 as Paise)),
     sub_total: toRupees(linesPaise as Paise),
     length: parcel.length_cm,

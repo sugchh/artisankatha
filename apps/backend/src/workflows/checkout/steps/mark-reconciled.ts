@@ -16,7 +16,7 @@ export type MarkReconciledInput = Readonly<{
 // The end of the job's visit (ADR 0138), read from the attempt as the visit left it: an active
 // attempt whose deadline passed lapses, so its hold stops counting at once; an expired one is given
 // up once its settle window has passed, or a day after its deadline when Razorpay holds no payment
-// at all on its order, the visit's one read of Razorpay, made only then. A visit whose work failed
+// at all on its order, a read of Razorpay made only then. A visit whose work failed
 // ends nothing, so a cash attempt whose settle threw is never given up beside an order that may
 // exist. The visit's time is written either way, which the tiers count from. Never undone: the
 // visit happened, and a lapsed attempt a payment still reaches settles as a late one.

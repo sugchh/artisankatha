@@ -42,6 +42,18 @@ export function toRupees(amount: Paise): number {
   return amount / 100
 }
 
+/**
+ * Amounts in rupees as whole paise that add up to a total in whole paise (ADR 0194). Each is rounded
+ * by itself, and what that leaves over goes on the largest, the first of equals: an order's lines
+ * come to what it was charged, as its invoice's do.
+ */
+export function splitPaise(rupees: readonly number[], total: Paise): Paise[] {
+  const parts: number[] = rupees.map(toPaise)
+  const largest = parts.indexOf(Math.max(...parts))
+  const left = total - parts.reduce((sum, part) => sum + part, 0)
+  return parts.map((part, index) => paise(index === largest ? part + left : part))
+}
+
 /** Whether an amount is whole rupees, with no paise: a piece's price is entered so. */
 export function isWholeRupees(amount: Paise): boolean {
   assertPaise(amount)

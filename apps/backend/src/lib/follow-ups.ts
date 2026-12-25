@@ -5,7 +5,8 @@ import type { PaymentAttemptRow } from "../modules/checkout/attempt"
 import { correctionsMissing, type OrderTaxes } from "../modules/invoicing/corrections"
 import { cashNotRecorded, onlineNotRecorded, type CashOrder, type CashPayment } from "./cash-owed"
 import { emailKey, type FollowUpEmail } from "./email-keys"
-import { hasAccount, paidForOrder, paymentRows } from "./order-view"
+import { hasAccount, payingPayments } from "./order-view"
+import { wentAfter } from "./refunds-owed"
 import type { EmailRow } from "./send-email"
 
 // The rule of the follow-up job (ADR 0164, ADR 0168): what the orders of the last 3 days are still
@@ -42,6 +43,10 @@ import type { EmailRow } from "./send-email"
 // others are half made (`CONTEXT.md`): the backend died as it made them, and the operator hears of
 // each from 10 minutes on, once an hour, until it is repaired, cancelled or 3 days old. An order
 // made in Admin names no attempt, and is left alone.
+//
+// An order with its payment and a piece that nothing keeps for it is half made too (ADR 0193): the
+// piece can be sold to somebody else. The operator hears of it the same way, and its confirmation and
+// alert wait until its pieces are reserved. Everything else of it is followed as any order's is.
 
 const MINUTE_MS = 60_000
 const HOUR_MS = 60 * MINUTE_MS
@@ -63,9 +68,16 @@ type Instant = Date | string
 type Rows<Row> = readonly (Row | null)[] | null
 type Customer = Readonly<{ email?: string | null; has_account?: boolean | null }> | null
 
+/** A refund as the rule reads it. Its last change says when it went. */
+type FollowUpRefund = Readonly<{
+  id: string
+  status: string
+  created_at: Instant
+  updated_at?: Instant
+}>
+
 /** A payment as the rule reads it. */
-type FollowUpPayment = Omit<CashPayment, "refunds"> &
-  Readonly<{ refunds?: Rows<Readonly<{ id: string; status: string; created_at: Instant }>> }>
+type FollowUpPayment = Omit<CashPayment, "refunds"> & Readonly<{ refunds?: Rows<FollowUpRefund> }>
 
 /** An order as the rule reads it. */
 export type FollowUpOrder = CashOrder<FollowUpPayment> &
@@ -73,6 +85,8 @@ export type FollowUpOrder = CashOrder<FollowUpPayment> &
     id: string
     status: string
     created_at: Instant
+    /** Whether something of it is left to send that isn't reserved (lib/unreserved.ts). */
+    unreserved?: boolean
     canceled_at?: Instant | null
     metadata?: Record<string, unknown> | null
     no_notification?: boolean | null
@@ -131,7 +145,7 @@ type ReadFirst = Omit<FollowUpRows, "emails" | "reports">
  * names: itself, the one made after it, or none.
  */
 export type HalfMade = Readonly<{
-  kind: "no_payment" | "leftover_copy"
+  kind: "no_payment" | "leftover_copy" | "no_reservation"
   attempt_order: string | null
 }>
 
@@ -150,7 +164,10 @@ export type Owed = Readonly<{
   payment: boolean
   /** Whether it lacks a credit note, or still has an invoice that its cancellation cancels. */
   tax: boolean
-  /** What to tell the operator of a half-made order, which is owed nothing else. */
+  /**
+   * What to tell the operator of a half-made order. It is owed nothing else, but for one whose pieces
+   * aren't reserved.
+   */
   half_made: HalfMade | null
 }>
 
@@ -170,6 +187,9 @@ type ExpectedOf = Readonly<{
   tax: readonly Readonly<{ since: Instant }>[]
   half_made: (HalfMade & Readonly<{ since: Instant }>) | null
 }>
+
+/** The emails that say an order's pieces are coming, which wait until they are reserved. */
+const SAYS_IT_COMES: readonly FollowUpEmail[] = ["order-confirmed", "owner-new-order"]
 
 const NOTHING = { emails: [], cash: null, payment: null, tax: [], half_made: null } as const
 
@@ -271,11 +291,16 @@ function expectedBy(
       return [{ ...NOTHING, ...whose, half_made: told ? half : null }]
     }
     const documents = taxes.find(({ order_id }) => order_id === order.id)
+    const unreserved = order.unreserved === true && order.status !== "canceled"
+    const placed = { attempt_order: order.id, since: order.created_at }
     return [
       {
         ...NOTHING,
         ...whose,
-        emails: emailsOfOrder(order, alerts).filter(late),
+        half_made: unreserved && late(placed) ? { kind: "no_reservation", ...placed } : null,
+        emails: emailsOfOrder(order, alerts)
+          .filter(({ email }) => !unreserved || !SAYS_IT_COMES.includes(email))
+          .filter(late),
         cash: cashOfOrder(order).find(late) ?? null,
         payment: onlineOfOrder(order).find(late) ?? null,
         tax: documents ? correctionsMissing(documents).filter(late) : [],
@@ -299,11 +324,6 @@ function expectedBy(
   return [...byOrder, ...byRefund]
 }
 
-/** The payments that paid for an order: not one whose own order was never made. */
-function paidWith(order: FollowUpOrder): FollowUpPayment[] {
-  return paymentRows(order).filter((payment) => paidForOrder(payment, order.created_at))
-}
-
 /** Which of the two half-made orders this is, or null for a whole one. */
 function halfMade(
   order: FollowUpOrder,
@@ -311,7 +331,7 @@ function halfMade(
 ): (HalfMade & Readonly<{ since: Instant }>) | null {
   const made = { attempt_order: attempt?.order_id ?? null, since: order.created_at }
   if (attempt?.order_id !== order.id) return { kind: "leftover_copy", ...made }
-  return paidWith(order).length === 0 ? { kind: "no_payment", ...made } : null
+  return payingPayments(order).length === 0 ? { kind: "no_payment", ...made } : null
 }
 
 /** The delivered parcels of an order whose cash it doesn't record as paid. Recording one does all. */
@@ -330,14 +350,27 @@ function onlineOfOrder(order: FollowUpOrder): Readonly<{ since: Instant }>[] {
 /** The emails that an order's own rows owe, each once, however long ago. */
 function emailsOfOrder(order: FollowUpOrder, alerts: boolean): Expected[] {
   if (order.no_notification) return []
-  const payments = paidWith(order)
+  const payments = payingPayments(order)
 
   const ofOrder = (email: FollowUpEmail, since: Instant) => expected(email, order.id, since)
   const buyer = hasAccount(order.customer)
-  // A cancelled order gets no other email: "We've got your order" would come after its end, and
-  // the cancelled email tells of its refunds.
+  // One that went late is owed its email from then on, not from when it was asked for.
+  const refundsOf = (went: (refund: FollowUpRefund) => Instant | null) =>
+    payments.flatMap((payment) =>
+      (payment.refunds ?? []).flatMap((refund) => {
+        const since = refund?.status === RefundStatus.SUCCEEDED ? went(refund) : null
+        return refund && since ? [expected("refund-initiated", refund.id, since, payment.id)] : []
+      })
+    )
+  // A cancelled order gets no other email: "We've got your order" would come after its end, and the
+  // cancelled email tells of its refunds, but for one that Razorpay took only later (ADR 0191).
   if (order.status === "canceled") {
-    return buyer && order.canceled_at ? [ofOrder("order-cancelled", order.canceled_at)] : []
+    const { canceled_at } = order
+    if (!buyer || !canceled_at) return []
+    const later = refundsOf((refund) =>
+      wentAfter(refund, canceled_at) ? (refund.updated_at ?? null) : null
+    )
+    return [ofOrder("order-cancelled", canceled_at), ...later]
   }
 
   const alert = alerts ? [ofOrder("owner-new-order", order.created_at)] : []
@@ -351,13 +384,7 @@ function emailsOfOrder(order: FollowUpOrder, alerts: boolean): Expected[] {
     if (fulfilment.delivered_at) return []
     return [expected("order-shipped", fulfilment.id, fulfilment.shipped_at)]
   })
-  const refunds = payments.flatMap((payment) =>
-    (payment.refunds ?? []).flatMap((refund) =>
-      refund?.status === RefundStatus.SUCCEEDED
-        ? [expected("refund-initiated", refund.id, refund.created_at, payment.id)]
-        : []
-    )
-  )
+  const refunds = refundsOf(({ created_at }) => created_at)
   return [ofOrder("order-confirmed", order.created_at), ...alert, ...shipped, ...refunds]
 }
 

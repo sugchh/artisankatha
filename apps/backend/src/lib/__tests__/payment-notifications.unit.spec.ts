@@ -149,6 +149,22 @@ describe("notifyLateRefund", () => {
     }
   )
 
+  // ADR 0190.
+  it("tells a shopper whose order the store couldn't make, and gives no link to a bag that became an order", async () => {
+    const { container, notifications } = standIn({
+      attempt: { ...ATTEMPT, last_error: "order_not_made" },
+      cart: { ...CART, completed_at: "2026-10-05T04:40:00.000Z" } as Cart,
+    })
+
+    await notifyLateRefund(container, ATTEMPT_ID)
+
+    expect(notifications).toEqual([
+      expect.objectContaining({
+        data: expect.objectContaining({ reason: "order_not_made", bag_url: null }),
+      }),
+    ])
+  })
+
   it("sends to the account's own email, never to an email the shopper set on the cart", async () => {
     const { container, notifications } = standIn({
       cart: { ...CART, email: "someone-else@example.com" },

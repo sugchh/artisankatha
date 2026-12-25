@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 
-import type { Paise } from "./money"
+import { toPaise, type Paise } from "./money"
+import type { PaymentProvider } from "./payment"
 import {
   ORDER_EMAIL_LINK_DAYS,
   ORDER_STAGES,
@@ -10,8 +11,11 @@ import {
   displayIdOf,
   lineWords,
   orderNumber,
+  orderAmounts,
   orderTotals,
   paymentSentence,
+  refundOwedSentence,
+  refundPartsSentence,
   summaryRows,
 } from "./order"
 
@@ -107,6 +111,77 @@ describe("paymentSentence", () => {
   })
 })
 
+// The store's own (ADR 0191): a cancelled order whose refund Razorpay didn't take.
+describe("refundOwedSentence", () => {
+  it("says that everything paid goes back, where to, and that an email follows once it has started", () => {
+    expect(refundOwedSentence("razorpay", { started: paise(0), owed: paise(159_800) })).toBe(
+      "You paid ₹1,598, and all of it goes back to the account you paid from. The refund hasn't started yet: we'll email you as soon as it has."
+    )
+    expect(refundOwedSentence("cod", { started: paise(0), owed: paise(159_800) })).toBe(
+      "You paid ₹1,598, and all of it goes back to you by UPI. The refund hasn't started yet: we'll email you as soon as it has."
+    )
+  })
+
+  it("tells the part that has started from the part that hasn't", () => {
+    expect(refundOwedSentence("razorpay", { started: paise(50_000), owed: paise(109_800) })).toBe(
+      "We've started a refund of ₹500. The other ₹1,098 you paid goes back to the account you paid from too: that refund hasn't started yet, and we'll email you as soon as it has."
+    )
+  })
+})
+
+// The store's own (ADR 0191), in the owner's words of 23 December 2026: a cancelled order paid online,
+// of which the shopper had sent a part by UPI. And a cash order that was marked as paid, whose sentence
+// is the first of the owed refund's own.
+describe("refundPartsSentence", () => {
+  const sentence = (
+    started: number,
+    owed: number,
+    by_upi: number,
+    method: PaymentProvider = "razorpay"
+  ) =>
+    refundPartsSentence(method, {
+      ...{ started: paise(started), owed: paise(owed), by_upi: paise(by_upi) },
+    })
+
+  it("tells the refund to the account they paid from the part that comes by UPI", () => {
+    expect(sentence(159_800, 0, 149_900)).toBe(
+      "We've started a refund of ₹1,598 back to the account you paid from. We'll send the other ₹1,499 to you by UPI."
+    )
+  })
+
+  it("says so of the part by UPI while the refund hasn't started, in whole or in part", () => {
+    expect(sentence(0, 159_800, 149_900)).toBe(
+      "You paid ₹1,598, and all of it goes back to the account you paid from. The refund hasn't started yet: we'll email you as soon as it has. We'll send the other ₹1,499 to you by UPI."
+    )
+    expect(sentence(50_000, 109_800, 149_900)).toBe(
+      "We've started a refund of ₹500. The other ₹1,098 you paid goes back to the account you paid from too: that refund hasn't started yet, and we'll email you as soon as it has. We'll send the other ₹1,499 to you by UPI."
+    )
+  })
+
+  it("says that a cash order's money goes back, never that it went nor that an email follows, unless one does", () => {
+    expect(sentence(0, 0, 115_000, "cod")).toBe(
+      "You paid ₹1,150, and all of it goes back to you by UPI."
+    )
+    expect(sentence(0, 100_000, 15_000, "cod")).toBe(
+      "You paid ₹1,150, and all of it goes back to you by UPI. The refund hasn't started yet: we'll email you as soon as it has."
+    )
+  })
+
+  it("promises no email for the rest of a cash order of which a part went back before", () => {
+    expect(sentence(50_000, 0, 65_000, "cod")).toBe("We'll send the other ₹650 to you by UPI.")
+  })
+
+  it("speaks of UPI alone when Razorpay never took the online part, and of no refund of nothing", () => {
+    expect(sentence(0, 0, 149_900)).toBe("We'll send ₹1,499 to you by UPI.")
+  })
+
+  it("never says that a part which went by UPI before the cancellation goes to the account, nor that it is still to come", () => {
+    expect(sentence(159_800, 0, 0)).toBe(
+      "We've started a refund of ₹1,598 back to the account you paid from."
+    )
+  })
+})
+
 // The store's own (ADR 0139): a line's words, as the confirmation page writes them.
 describe("lineWords", () => {
   it("writes the option, the count, made to order and what is included, one sentence after another", () => {
@@ -124,5 +199,117 @@ describe("lineWords", () => {
     expect(lineWords({ option: null, quantity: 1, made_to_order: false, included: [] })).toBe(
       "1 piece."
     )
+  })
+})
+
+// The store's own (ADR 0194): an order's lines and sums from what its lines cost, in Medusa's rupees,
+// and what the shopper was charged. The rows add up to the total, and the lines with the delivery too.
+describe("orderAmounts", () => {
+  const line = (price: number, discount = 0) => ({ price, discount })
+  /** Whether the lines and the rows each add up to what was charged. */
+  const addsUp = ({ lines, totals }: ReturnType<typeof orderAmounts>) => {
+    const { subtotal_paise, discount_paise, delivery_paise, total_paise } = totals
+    const later = (totals.taken_out_paise ?? 0) - (totals.unpaid_paise ?? 0)
+    const sum = lines.reduce<number>((all, one) => all + one, 0)
+    return [
+      sum + delivery_paise + later,
+      subtotal_paise - discount_paise + delivery_paise + later,
+    ].every((all) => all === total_paise)
+  }
+
+  it("rounds the order once, and puts what the lines' own rounding leaves on the largest", () => {
+    // 12.5% off ₹999 and ₹649 is ₹874.125 and ₹567.875, and ₹99 for the delivery: ₹1,541.
+    const amounts = orderAmounts({
+      lines: [line(999, 124.875), line(649, 81.125)],
+      delivery: 99,
+      charged: paise(154_100),
+    })
+
+    expect(amounts).toEqual({
+      lines: [87_412, 56_788],
+      totals: {
+        ...{ subtotal_paise: 164_800, discount_paise: 20_600 },
+        ...{ delivery_paise: 9_900, total_paise: 154_100 },
+      },
+    })
+    expect(addsUp(amounts)).toBe(true)
+  })
+
+  it("shows no discount for a paisa of rounding alone", () => {
+    // Two amounts with half a paisa and no promotion, such as a delivery at 12.5% off.
+    const amounts = orderAmounts({
+      lines: [line(999.005)],
+      delivery: 86.625,
+      charged: paise(108_563),
+    })
+
+    expect(amounts.totals.discount_paise).toBe(0)
+    expect(addsUp(amounts)).toBe(true)
+  })
+
+  it("takes a paisa between the order and its payment for a rounding, and two for an edit", () => {
+    const charged = (total: number) =>
+      orderAmounts({ lines: [line(999)], delivery: 99, charged: paise(total) })
+
+    for (const total of [109_799, 109_801]) {
+      const { lines, totals } = charged(total)
+      expect(lines).toEqual([total - 9_900])
+      expect(totals).toEqual({
+        ...{ subtotal_paise: total - 9_900, discount_paise: 0 },
+        ...{ delivery_paise: 9_900, total_paise: total },
+      })
+    }
+    expect(charged(109_802).totals.taken_out_paise).toBe(2)
+    expect(charged(109_798).totals.unpaid_paise).toBe(2)
+  })
+
+  it("names what was paid for pieces that an edit took out, so the rows still come to what was charged", () => {
+    // Three at 12.5% off, ₹2,622.38, of which one stays at ₹874.13.
+    const amounts = orderAmounts({
+      lines: [line(999, 124.875)],
+      delivery: 0,
+      charged: paise(262_238),
+    })
+
+    expect(amounts.totals).toMatchObject({ total_paise: 262_238, taken_out_paise: 174_825 })
+    expect(addsUp(amounts)).toBe(true)
+    expect(summaryRows(amounts.totals)).toEqual([
+      { label: "Subtotal", amount: "₹999" },
+      { label: "Discount", amount: "\u2212₹124.87" },
+      { label: "Delivery", amount: "Free" },
+      { label: "Pieces taken out", amount: "₹1,748.25" },
+    ])
+  })
+
+  it("names what isn't paid yet of a piece that an edit added, which is no discount", () => {
+    const amounts = orderAmounts({ lines: [line(2998)], delivery: 0, charged: paise(149_900) })
+
+    expect(amounts.totals).toMatchObject({ discount_paise: 0, unpaid_paise: 149_900 })
+    expect(addsUp(amounts)).toBe(true)
+    expect(summaryRows(amounts.totals).at(-1)).toEqual({
+      ...{ label: "Not paid yet", amount: "\u2212₹1,499" },
+    })
+  })
+
+  it("adds up for every small bag of prices with paise and percentages with fractions", () => {
+    const apart: string[] = []
+    for (const [first, second] of [
+      ...[
+        [1234.567, 0.99],
+        [333.33, 100.05],
+        [77.77, 0.01],
+        [999, 1199],
+      ],
+    ] as [number, number][]) {
+      for (const percent of [0, 2.5, 12.5, 33.33]) {
+        for (const delivery of [0, 99, 66.33, 86.625]) {
+          const lines = [first * 3, second].map((price) => line(price, (price * percent) / 100))
+          const sum = lines.reduce((all, { price, discount }) => all + price - discount, delivery)
+          const amounts = orderAmounts({ lines, delivery, charged: toPaise(sum) })
+          if (!addsUp(amounts)) apart.push(`${first} and ${second} at ${percent}%, ${delivery}`)
+        }
+      }
+    }
+    expect(apart).toEqual([])
   })
 })

@@ -2,6 +2,7 @@ import type { MedusaResponse, MedusaStoreRequest } from "@medusajs/framework/htt
 import { MedusaError } from "@medusajs/framework/utils"
 import {
   RazorpayCheckoutFields,
+  SIGNATURE_REFUSED,
   type PaymentAttemptConfirmBody,
   type PaymentAttemptDTO,
 } from "@artisankatha/shared"
@@ -30,7 +31,7 @@ export async function POST(
   // The body is the strict empty object, or Razorpay's three fields.
   const fields = RazorpayCheckoutFields.safeParse(req.validatedBody)
   if (fields.success && !signsAttempt(attempt.razorpay_order_id, fields.data)) {
-    throw new MedusaError(MedusaError.Types.INVALID_DATA, "Invalid Razorpay payment signature")
+    throw new MedusaError(MedusaError.Types.INVALID_DATA, SIGNATURE_REFUSED)
   }
   const { result } = await settlePaymentAttemptWorkflow(req.scope).run({
     input: { attempt_id: attempt.id, place_cod_order: true },

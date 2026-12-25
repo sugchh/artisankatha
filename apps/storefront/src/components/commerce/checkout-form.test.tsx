@@ -1223,6 +1223,26 @@ describe("CheckoutForm once Razorpay's Checkout returns paid", () => {
     expect(pay().hasAttribute("aria-disabled")).toBe(false)
   })
 
+  // The store's own (ADR 0194): the words stand under Pay, below a laptop's screen, and money is going
+  // back. The focus stays on Pay, so they are scrolled into view, and Pay is described by them.
+  it("brings the words that the bag changed into view as a warning, and Pay is described by them", async () => {
+    const intoView = vi.spyOn(Element.prototype, "scrollIntoView")
+    vi.mocked(finishPayment).mockResolvedValue("changed")
+    await show({ payment: started })
+    await payInCheckout()
+    await show({ payment: started })
+
+    const words = document.getElementById(pay().getAttribute("aria-describedby") ?? "")
+    expect(words?.textContent).toMatch(/^Your bag changed while you paid, so we're refunding/)
+    expect(words?.closest('[data-slot="notice"]')?.className).toContain("bg-haldi-soft")
+    // In the region that was there before the words, so a screen reader hears them.
+    const region = words?.closest('[role="status"]')
+    expect(region?.getAttribute("aria-atomic")).toBe("true")
+    expect(intoView).toHaveBeenCalledWith({ block: "nearest" })
+    expect(region?.contains(intoView.mock.contexts.at(-1) as Node)).toBe(true)
+    expect(document.activeElement).toBe(pay())
+  })
+
   // The store's own: the shopper has paid, so the count stops and warns of nothing, and the bar
   // stays, so nothing moves under Pay (ADR 0138).
   it("stops the hold's count once the window hands back a payment, keeping the bar", async () => {
@@ -1304,5 +1324,21 @@ describe("CheckoutForm once Pay's answer lands", () => {
       payment_mode: "cod",
     })
     expect(new FormData(form()).has("save_address")).toBe(false)
+  })
+})
+
+// The store's own (ADR 0194): a bag that comes to nought, as when one promotion gives the pieces and
+// another the delivery.
+describe("a bag that can't be ordered", () => {
+  it("says why in place of the ways to pay and their button, when the store knows", () => {
+    const why = "Nothing is left to pay for this bag."
+
+    const html = render({}, { labels: null, noOrder: why })
+
+    expect(html).toContain(why)
+    expect(html).not.toContain("Pay ₹")
+    expect(render({}, { labels: null })).toContain(
+      "We can&#x27;t take an order for this bag just now."
+    )
   })
 })

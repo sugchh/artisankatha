@@ -1,7 +1,7 @@
 import { rateBpFromPercent, type Paise } from "@artisankatha/shared"
 
 import type { OrderTaxes } from "../../modules/invoicing/corrections"
-import { onlineNotRecorded } from "../cash-owed"
+import { cashNotRecorded, onlineNotRecorded } from "../cash-owed"
 import {
   followUpsOwed,
   type FollowUpAttempt,
@@ -199,6 +199,24 @@ describe("what an order is still owed", () => {
     ])
   })
 
+  it("is the refund email that the cancelled one promised, from when Razorpay took the refund on", () => {
+    const refund = (id: string, went: number) => ({
+      ...{ id, status: "succeeded", created_at: ago(DAY + HOUR), updated_at: ago(went) },
+    })
+    const refunds = [refund("ref_1", DAY + 1), refund("ref_2", 10 * MINUTE)]
+    const order = (changes: Partial<FollowUpOrder>) =>
+      placed(9 * DAY, {
+        ...{ status: "canceled", canceled_at: ago(DAY) },
+        payment_collections: [{ payments: [{ id: "pay_1", refunds }] }],
+        ...changes,
+      })
+    expect(owed(rows(order({})))).toEqual(["cancelled:order_1", "refund:ref_2"])
+    const early = [{ id: "pay_1", refunds: [refund("ref_2", 10 * MINUTE - 1)] }]
+    expect(owed(rows(order({ payment_collections: [{ payments: early }] })))).toEqual([
+      "cancelled:order_1",
+    ])
+  })
+
   it("is no refund email of a payment refunded before the order was made, and one for each refund since", () => {
     const refund = (id: string, age: number) => ({
       id,
@@ -362,6 +380,15 @@ describe("the cash of a delivered order", () => {
     expect(owes(3 * DAY + 1, { payment })).toEqual([])
     const transactions = [{ reference: "capture" }]
     expect(owes(DAY, { payment, order: { transactions } })).toEqual([])
+  })
+
+  it("is never a payment that another attempt took, whose order was never made", () => {
+    // Its making failed after the payment was written, and the shopper changed the bag and ordered.
+    const first = cash({ data: { attempt_id: "pa_0" } })
+    expect(owes(DAY, { payment: first })).toEqual([])
+    const own = cash({ id: "pay_2", data: { attempt_id: "pa_1" } })
+    const order = placed(2 * DAY, { payment_collections: [{ payments: [first, own] }] })
+    expect(cashNotRecorded(order)).toEqual([own])
   })
 
   it("is none for a payment online, a parcel that went back to the warehouse, or a cancelled order", () => {

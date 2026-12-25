@@ -13,7 +13,10 @@ import {
   lineWords,
   listInWords,
   orderNumber,
+  paise,
   pieces,
+  refundOwedSentence,
+  refundPartsSentence,
   returnLastDay,
   summaryRows,
   whatsAppHref,
@@ -248,10 +251,26 @@ type TotalWords = Readonly<{ label: string; owed: string | null }>
  * The total, named by where the order stands as well as how it is paid: what was paid online;
  * what the courier collects until the parcel arrives, and the cash paid once it has. Once
  * cancelled, the total is named so, with nothing to pay for cash on delivery, and for an online
- * payment the refund of all of it, which Medusa's Cancel order starts through Razorpay.
+ * payment the refund of all of it, which Medusa's Cancel order starts through Razorpay. While part
+ * of it hasn't started, as when Razorpay refused it, that is said instead (ADR 0191). So is what
+ * was marked as paid, and goes back by UPI.
  */
 export function totalWords(order: OrderViewDTO): TotalWords {
   const cod = order.payment_method === "cod"
+  const by_upi = order.refund_by_upi_paise
+  if (order.stage === "cancelled" && (order.refund_owed_paise || by_upi !== undefined)) {
+    const started = paise(
+      order.refunds.reduce((sum, { amount_paise, by_upi }) => sum + (by_upi ? 0 : amount_paise), 0)
+    )
+    const owed = order.refund_owed_paise ?? paise(0)
+    return {
+      label: "Total, cancelled",
+      owed:
+        by_upi === undefined
+          ? refundOwedSentence(order.payment_method, { started, owed })
+          : refundPartsSentence(order.payment_method, { started, owed, by_upi }),
+    }
+  }
   if (order.stage === "cancelled") {
     return {
       label: "Total, cancelled",

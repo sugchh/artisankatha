@@ -2,6 +2,7 @@ import { ContainerRegistrationKeys, MedusaError } from "@medusajs/framework/util
 import { StepResponse, createStep } from "@medusajs/framework/workflows-sdk"
 
 import { now } from "../../../lib/clock"
+import { openChangeOf } from "../../../lib/open-changes"
 import { LOGISTICS_MODULE } from "../../../modules/logistics"
 import type LogisticsModuleService from "../../../modules/logistics/service"
 import {
@@ -16,6 +17,7 @@ import {
   type AppliedTrackingPlan,
   type CourierEvent,
 } from "../../../modules/logistics/tracking"
+import { WAITS_FOR_CHANGE } from "../../../modules/logistics/waiting-scans"
 
 type Label = { tracking_number: string; tracking_url: string; label_url: string }
 
@@ -25,6 +27,8 @@ export type TrackingEventRead = Pick<
   "action" | "confirm" | "stage" | "record"
 > & {
   outcome: "unknown_awb" | "repeat" | "apply"
+  /** The parcel came back to origin, and the order reads as delivered. */
+  undelivered: boolean
   awb: string
   label: string
   /** When the courier reported the status, as an ISO instant. */
@@ -69,8 +73,8 @@ function wholeLabels(fulfilment: TrackedFulfilmentRow): Label[] {
 // Shiprocket's own test of the webhook) changes nothing (ADR 0143).
 export const readTrackingEventStep = createStep(
   "read-tracking-event",
-  async ({ awb, label, timestamp }: CourierEvent, { container }) => {
-    const at = courierEventTime(timestamp, now())
+  async ({ awb, label, timestamp, received }: CourierEvent, { container }) => {
+    const at = courierEventTime(timestamp, received ? new Date(received) : now())
     const none: TrackingEventRead = {
       outcome: "unknown_awb",
       awb,
@@ -82,6 +86,7 @@ export const readTrackingEventStep = createStep(
       confirm: null,
       stage: null,
       record: false,
+      undelivered: false,
       fulfilment: null,
     }
 
@@ -118,6 +123,14 @@ export const readTrackingEventStep = createStep(
         `Shiprocket reports ${label} for AWB ${awb}, whose shipment ${row.sr_order_ref} has no live fulfilment to move`
       )
     }
+    const open = plan.action && (await openChangeOf(container, row.order_id))
+    if (open) {
+      throw new MedusaError(
+        MedusaError.Types.NOT_ALLOWED,
+        `The order of ${row.sr_order_ref} has ${open} that isn't finished, so ${label} can't be written on it. Confirm it or cancel it in Admin, and the store writes it by itself within a few minutes`,
+        WAITS_FOR_CHANGE
+      )
+    }
     return new StepResponse<TrackingEventRead>({
       ...read,
       outcome: "apply",
@@ -125,6 +138,7 @@ export const readTrackingEventStep = createStep(
       confirm: plan.confirm,
       stage: plan.stage,
       record: plan.record,
+      undelivered: plan.undelivered === true,
       fulfilment: live
         ? {
             id: live.id,

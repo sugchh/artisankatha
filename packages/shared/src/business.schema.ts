@@ -50,6 +50,13 @@ export const BusinessV1 = z.object({
   support: z.object({ email: z.email(), phone: mobile, whatsapp: mobile, hours: line }),
   shipping: z.object({ flat_fee_paise: PaiseAmount, free_threshold_paise: PaiseAmount }),
   cod: z.object({ enabled: z.boolean(), max_order_paise: PaiseAmount }),
+  // At least one of each: nought would close a way to pay to everybody.
+  pay_limits: z.object({
+    online_pieces: z.int().positive(),
+    unpaid_holds_a_day: z.int().positive(),
+    payments_back_a_day: z.int().positive(),
+    open_cash_orders: z.int().positive(),
+  }),
   returns: z.object({
     window_days: z.int().nonnegative(),
     changed_mind_pickup_fee_paise: PaiseAmount,

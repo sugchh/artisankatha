@@ -5,6 +5,7 @@ import {
   istDate,
 } from "@artisankatha/shared"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
+import { capturePaymentWorkflow } from "@medusajs/medusa/core-flows"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { setupStore } from "../../src/scripts/setup-store"
@@ -185,7 +186,8 @@ medusaIntegrationTestRunner({
         const { id, asha } = await ashasOrder()
         const payment = await paymentOf(id)
         const admin = await operator()
-        await api.post(`/admin/payments/${payment}/capture`, {}, admin)
+        // The store records the cash itself at the delivery. Admin's button waits for it (ADR 0192).
+        await capturePaymentWorkflow(getContainer()).run({ input: { payment_id: payment } })
 
         await api.post(
           `/admin/payments/${payment}/refund`,
@@ -244,14 +246,15 @@ medusaIntegrationTestRunner({
           order: { stage: "packed", parcel: packed.order.parcel },
         })
 
-        const marked = await api.post(
-          `/admin/orders/${id}/fulfillments/${await fulfilmentOf(id)}/mark-as-delivered`,
-          {},
-          { ...admin, ...answered }
-        )
+        // A parcel that no scan told of is marked as shipped first (ADR 0192).
+        const parcel = `/admin/orders/${id}/fulfillments/${await fulfilmentOf(id)}`
+        const { data: lines } = await api.get(`/admin/orders/${id}?fields=items.id`, admin)
+        const items = [{ id: lines.order.items[0].id, quantity: 1 }]
+        await api.post(`${parcel}/shipments`, { items, labels: [] }, admin)
+        const marked = await api.post(`${parcel}/mark-as-delivered`, {}, { ...admin, ...answered })
         expect(marked.status).toBe(200)
 
-        // Delivered with no courier scan: the way is done, undated, and the parcel stays.
+        // Delivered with no courier scan: the way is done, and the parcel stays.
         const delivered = await stepsOf(id, asha)
         expect(delivered.order.stage).toBe("delivered")
         expect(delivered.order.parcel).toEqual(packed.order.parcel)
@@ -259,7 +262,7 @@ medusaIntegrationTestRunner({
           ["placed", "done", today],
           ["confirmed", "done", today],
           ["packed", "done", today],
-          ["shipped", "done", null],
+          ["shipped", "done", today],
           ["delivered", "done", today],
         ])
         // The courier's cash is captured on delivery, after Mark as delivered answers.

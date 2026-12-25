@@ -5,7 +5,7 @@ import type { AddressValues, SavedAddress } from "@/lib/addresses"
 import { toBag, type Bag } from "@/lib/bag"
 import { savedAddress } from "@/lib/checkout"
 import { readCustomer, readSavedAddresses, type Customer } from "@/lib/data/account"
-import { readCart, type CartPath } from "@/lib/data/bag"
+import { openCart, readCart, type BagAsOf, type CartPath } from "@/lib/data/bag"
 import { handlesOf, readPiecesByHandle } from "@/lib/data/bag-lines"
 import { regionId } from "@/lib/data/pieces"
 import { readStore, storePath } from "@/lib/medusa/request"
@@ -44,10 +44,14 @@ export type Checkout = Readonly<{
   saved: readonly SavedAddress[]
 }>
 
-/** The checkout of the shopper who is signed in, or null when nobody is. */
-export async function readCheckout(): Promise<Checkout | null> {
+/**
+ * The checkout of the shopper who is signed in, or null when nobody is. The page reads the bag as of
+ * today as it opens (ADR 0194). A press of Pay reads it as it stands, and the backend looks again.
+ */
+export async function readCheckout(asOf?: BagAsOf): Promise<Checkout | null> {
   // Three reads that don't wait for each other.
-  const reads = [readCustomer(), readCart(OWNER_AND_ADDRESS), readSavedAddresses()] as const
+  const cartRead = asOf === "today" ? openCart(OWNER_AND_ADDRESS) : readCart(OWNER_AND_ADDRESS)
+  const reads = [readCustomer(), cartRead, readSavedAddresses()] as const
   const [customer, cart, saved] = await Promise.all(reads)
   if (!customer) return null
   return {

@@ -16,6 +16,7 @@ import {
 import { acquireLockStep, releaseLockStep } from "@medusajs/medusa/core-flows"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
+import { scheduleLostJobs } from "../../src/lib/job-schedules"
 import { runUnderLock } from "../../src/lib/locks"
 import { redisClient } from "../../src/lib/redis"
 import lockingProvider from "../../src/modules/locking"
@@ -256,6 +257,48 @@ medusaIntegrationTestRunner({
         } finally {
           finish()
           for (const name of Object.keys(ran)) WorkflowManager.unregister(name)
+        }
+      })
+
+      it("runs its jobs every five and every two minutes, and starts neither in the first seconds of a minute, when Razorpay is busiest", async () => {
+        // When each runs next, as Medusa's workflow engine keeps it (src/lib/job-schedules.ts).
+        const next = async (job: string) => {
+          const at = await redisClient().zscore("bull:medusa-workflows-jobs:repeat", job)
+          return Number(at) / 1000
+        }
+        expect((await next("schedule_job-finish-follow-ups")) % 300).toBe(3 * 60 + 20)
+        expect((await next("schedule_job-reconcile-payment-attempts")) % 120).toBe(40)
+      })
+
+      it("schedules its jobs again once Redis was emptied under it, each once though two backends see to it", async () => {
+        const jobs = [
+          "job-finish-follow-ups",
+          "job-reconcile-payment-attempts",
+          "test-every-second",
+        ]
+        let ran = 0
+        try {
+          everySecond("test-every-second", async () => {
+            ran += 1
+          })
+          await eventually(async () => ran > 0)
+          expect(await scheduleLostJobs()).toEqual([])
+
+          await emptyWorkerRedis(process.env.REDIS_URL)
+          // A run that had begun ends.
+          await sleep(500)
+          const before = ran
+          await sleep(2_500)
+          expect(ran).toBe(before)
+
+          const seenTo = await Promise.all([scheduleLostJobs(), scheduleLostJobs()])
+          expect([...new Set(seenTo.flat())].sort()).toEqual(jobs)
+          expect(await scheduleLostJobs()).toEqual([])
+          await sleep(4_000)
+          expect(ran - before).toBeGreaterThanOrEqual(2)
+          expect(ran - before).toBeLessThanOrEqual(4)
+        } finally {
+          WorkflowManager.unregister("test-every-second")
         }
       })
 

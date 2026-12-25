@@ -4,6 +4,17 @@
 // that states the hold reads the number here, and so does the deadline, so the two never part.
 export const PAYMENT_HOLD_MINUTES = 10
 
+/** How many of an account's holds can run out unpaid in an hour before paying online pauses (ADR 0137). */
+export const HOLDS_AN_HOUR = 3
+
+/** The least an order comes to: ₹1, the smallest amount that Razorpay takes (ADR 0194). */
+const LEAST_ORDER_PAISE = 100
+
+/** Whether an order of this total can be paid for, online or in cash. */
+export function isPayable(total_paise: number): boolean {
+  return total_paise >= LEAST_ORDER_PAISE
+}
+
 // The attempt's seven statuses: `active` holds its pieces until its deadline; `settling` is
 // becoming an order; `converted` has one; `expired` holds nothing any more, for one of the end
 // reasons below; the three refund statuses follow a payment the store couldn't honour, which the
@@ -20,8 +31,8 @@ export const PAYMENT_ATTEMPT_STATUSES = [
 export type PaymentAttemptStatus = (typeof PAYMENT_ATTEMPT_STATUSES)[number]
 
 // Why an attempt expired: a new start replaced it after the bag, the address or the way to pay
-// changed; its deadline passed with no payment; or it was given up (a cash order that failed before
-// it existed).
+// changed; its deadline passed with no payment, which it keeps when one comes later; or it was given up
+// (a cash order that failed before it existed).
 export const ATTEMPT_END_REASONS = ["superseded", "lapsed", "abandoned"] as const
 export type AttemptEndReason = (typeof ATTEMPT_END_REASONS)[number]
 
@@ -47,6 +58,13 @@ export function attemptMaySettle(
 // Razorpay's own statuses for a refund, as the attempt records them.
 export const REFUND_STATUSES = ["pending", "processed", "failed"] as const
 export type RefundStatus = (typeof REFUND_STATUSES)[number]
+
+// Why the store gives a payment back that made no order (ADR 0138, ADR 0190): the bag, its address or
+// the way to pay changed while the shopper paid; a piece was gone when the payment came; or the store
+// couldn't make the order, though nothing the shopper did was in its way. The shopper's email and the
+// checkout word it.
+export const REFUND_REASONS = ["bag_changed", "unavailable", "order_not_made"] as const
+export type RefundReason = (typeof REFUND_REASONS)[number]
 
 // How long a refund takes to reach the account it came from at Razorpay's normal speed, which an
 // optimum-speed refund falls back to: every sentence about money coming back states it, on the

@@ -3,6 +3,7 @@ import { capturePaymentWorkflow } from "@medusajs/medusa/core-flows"
 import * as Sentry from "@sentry/node"
 
 import { COD_PROVIDER_ID } from "../../modules/cod"
+import { LOGISTICS_MODULE } from "../../modules/logistics"
 import captureCodOnDelivery from "../../subscribers/capture-cod-on-delivery"
 
 // The store's own (the old store's Issue 366, ADR 0150). The courier has collected the cash, so a
@@ -32,7 +33,10 @@ afterAll(async () => {
 
 const DELIVERED = {
   order_id: "order_01",
-  order: { payment_collections: [{ payments: [{ id: "pay_01", provider_id: COD_PROVIDER_ID }] }] },
+  order: {
+    payment_collections: [{ payments: [{ id: "pay_01", provider_id: COD_PROVIDER_ID }] }],
+    fulfillments: [{ id: "ful_01", delivered_at: "2026-10-11T09:15:00.000Z" }],
+  },
 }
 
 /** How long after its event a run starts, in minutes: the last try comes 127 minutes on, or later. */
@@ -43,13 +47,16 @@ const EARLIER_TRY = 126
 async function deliver(
   read: () => Promise<unknown>,
   run: () => Promise<unknown>,
-  minutesOn: number = 0
+  minutesOn: number = 0,
+  stage = "label_ready"
 ) {
   jest.mocked(capturePaymentWorkflow).mockReturnValue({ run } as never)
   const errors: string[] = []
   const parts: Record<string, unknown> = {
     [ContainerRegistrationKeys.QUERY]: { graph: read },
     [Modules.LOCKING]: { execute: (_key: string, job: () => Promise<void>) => job() },
+    [Modules.PAYMENT]: { retrievePayment: async () => ({ captured_at: null, captures: [] }) },
+    [LOGISTICS_MODULE]: { listShipments: async () => [{ stage, fulfillment_id: "ful_01" }] },
     [ContainerRegistrationKeys.LOGGER]: {
       info: () => {},
       error: (line: string) => void errors.push(line),
@@ -73,6 +80,15 @@ describe("a cash payment at the courier's Delivered", () => {
     const { thrown, errors } = await deliver(async () => ({ data: [DELIVERED] }), run)
 
     expect(run).toHaveBeenCalledWith({ input: { payment_id: "pay_01" } })
+    expect([thrown, errors, events]).toEqual([undefined, [], []])
+  })
+
+  // Somebody marked it as delivered in Admin all the same (ADR 0192).
+  it("isn't captured for a parcel that the courier brought back to the warehouse", async () => {
+    const run = jest.fn().mockResolvedValue({})
+    const { thrown, errors } = await deliver(async () => ({ data: [DELIVERED] }), run, 0, "rto")
+
+    expect(run).not.toHaveBeenCalled()
     expect([thrown, errors, events]).toEqual([undefined, [], []])
   })
 

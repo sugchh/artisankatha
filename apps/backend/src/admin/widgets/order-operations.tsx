@@ -1,4 +1,4 @@
-import type { OrderOperationsDTO, ShipmentBodyInput } from "@artisankatha/shared"
+import type { OrderOperationsDTO, ParcelReturnDTO, ShipmentBodyInput } from "@artisankatha/shared"
 import { defineWidgetConfig } from "@medusajs/admin-sdk"
 import type { DetailWidgetProps, HttpTypes } from "@medusajs/framework/types"
 import { Spinner } from "@medusajs/icons"
@@ -10,7 +10,7 @@ import { OperationsSummary } from "../components/order-operations/operations-sum
 import { ShipmentDialog } from "../components/order-operations/shipment-dialog"
 import { focusOn } from "../lib/leave"
 import { useAdminMutation } from "../lib/mutation"
-import { orderStateOf } from "../lib/order-operations"
+import { orderStateOf, receiveReturnPath } from "../lib/order-operations"
 import { sdk } from "../lib/sdk"
 
 // The Order operations widget on Admin's order page (ADR 0141): the payment and its refunds, the
@@ -18,9 +18,11 @@ import { sdk } from "../lib/sdk"
 // while its steps are unfinished, then the fulfilment's AWB, label and dates, and Create shipment
 // or Resume shipment, whose dialog carries the parcel, the e-way bill number and, for cash on
 // delivery, "Confirmed by phone". It reads and presses through the one route, GET and POST
-// /admin/orders/:id/shipments, and sends only its own fields. Built from Medusa's own UI
-// components as they are (ADR 0113), usable at 390 px. A press the route refuses shows the refusal
-// and reads the order again, so the step that stopped is shown.
+// /admin/orders/:id/shipments, and sends only its own fields. While a parcel that the courier brought
+// back isn't received, its button is Receive the parcel (ADR 0192): POST /admin/orders/:id/parcel-return
+// opens Medusa's return for it, and the page goes on to Medusa's own Receive items. Built from Medusa's
+// own UI components as they are (ADR 0113), usable at 390 px. A press the route refuses shows the
+// refusal and reads the order again, so the step that stopped is shown.
 
 const operationsKey = (orderId: string) => ["order-operations", orderId]
 /** The button that opens the dialog. The focus goes back to it when the dialog closes. */
@@ -72,6 +74,19 @@ const OrderOperationsWidget = ({ data: order }: DetailWidgetProps<HttpTypes.Admi
     },
   })
 
+  const receive = useAdminMutation({
+    mutationFn: () =>
+      sdk.client.fetch<ParcelReturnDTO>(`/admin/orders/${order.id}/parcel-return`, {
+        method: "POST",
+      }),
+    onSuccess: ({ return_id }) =>
+      window.location.assign(receiveReturnPath(window.location.pathname, order.id, return_id)),
+    onError: (error) => {
+      refresh()
+      toast.error(error.message)
+    },
+  })
+
   const action = data?.action ?? null
   return (
     <Container role="region" aria-labelledby={HEADING} className="divide-y p-0">
@@ -91,6 +106,16 @@ const OrderOperationsWidget = ({ data: order }: DetailWidgetProps<HttpTypes.Admi
             }}
           >
             {action === "resume" ? "Resume shipment" : "Create shipment"}
+          </Button>
+        ) : data?.came_back ? (
+          <Button
+            size="small"
+            variant="secondary"
+            isLoading={receive.isPending || receive.isSuccess}
+            disabled={isPlaceholderData}
+            onClick={() => receive.mutate()}
+          >
+            Receive the parcel
           </Button>
         ) : null}
       </div>

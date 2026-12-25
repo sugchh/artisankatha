@@ -3,10 +3,12 @@ import { SHIPMENT_STAGES, type OrderOperationsDTO, type Paise } from "@artisanka
 import {
   EWAY_BILL_THRESHOLD,
   STAGE_LABELS,
+  cameBackLineOf,
   cancelledLineOf,
   creditNoteLineOf,
   documentHref,
   orderStateOf,
+  receiveReturnPath,
   shipmentBodyOf,
   shipmentFormChanged,
   shipmentFormOf,
@@ -61,6 +63,24 @@ describe("the Order operations widget's words", () => {
 
   it("say nothing of a cancellation for an order that stands", () => {
     expect(cancelledLineOf(dto())).toBeNull()
+  })
+
+  it("say what to do about a parcel that came back, and nothing once it is received", () => {
+    const cameBack = (pieces: number, method: "cod" | "razorpay", refunded?: Paise) => {
+      const refunds = refunded ? [{ amount_paise: refunded, by_upi: false }] : []
+      const payment = { ...dto().payment, method, refunds: refunds as never }
+      return cameBackLineOf(dto({ came_back: { pieces }, payment, action: null }))
+    }
+    expect(cameBack(1, "cod")).toBe(
+      "The courier brought this parcel back to the warehouse. Receive its piece."
+    )
+    expect(cameBack(3, "razorpay")).toBe(
+      "The courier brought this parcel back to the warehouse. Receive its 3 pieces, then refund the shopper."
+    )
+    expect(cameBack(1, "razorpay", 10_000 as Paise)).toBe(
+      "The courier brought this parcel back to the warehouse. Receive its piece, then refund what the shopper hasn't had back."
+    )
+    expect(cameBackLineOf(dto())).toBeNull()
   })
 
   it("say why a credit note was issued in words, never RTO, and what it takes back with its paise, as its PDF does", () => {
@@ -241,6 +261,17 @@ describe("what the widget reads again on", () => {
     expect(orderStateOf(refunded)).not.toEqual(orderStateOf(loaded))
   })
 
+  it("changes when a return is opened for its pieces, and when they are received, whole or damaged", () => {
+    const withPieces = (detail: object) => ({ ...loaded, items: [{ detail }] })
+    const states = [
+      {},
+      { return_requested_quantity: 1 },
+      { return_received_quantity: 1 },
+      { return_dismissed_quantity: 1 },
+    ].map((detail) => JSON.stringify(orderStateOf(withPieces(detail))))
+    expect(new Set(states).size).toBe(4)
+  })
+
   it("stays the same when nothing the widget shows has changed, the dates read as text or as dates", () => {
     const edited = {
       ...loaded,
@@ -258,5 +289,14 @@ describe("what the widget reads again on", () => {
     expect(orderStateOf({ status: "pending" })).toEqual(
       orderStateOf({ status: "pending", fulfillments: [], payment_collections: [] })
     )
+  })
+})
+
+describe("the page that receives a return", () => {
+  it("is the order's own, wherever Admin is served and whatever drawer is open", () => {
+    const page = "/app/orders/order_1/returns/return_1/receive"
+    expect(receiveReturnPath("/app/orders/order_1", "order_1", "return_1")).toBe(page)
+    expect(receiveReturnPath("/app/orders/order_1/", "order_1", "return_1")).toBe(page)
+    expect(receiveReturnPath("/app/orders/order_1/refund", "order_1", "return_1")).toBe(page)
   })
 })

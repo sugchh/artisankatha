@@ -1,6 +1,7 @@
 "use client"
 
 import { REFUND_WORKING_DAYS, type PaymentProvider } from "@artisankatha/shared"
+import { TriangleAlertIcon } from "lucide-react"
 import {
   useEffect,
   useEffectEvent,
@@ -32,6 +33,7 @@ import { breakBeforeAt } from "@/components/ui/break-before-at"
 import { rowButton } from "@/components/ui/button-variants"
 import { Checkbox, ChoiceCard } from "@/components/ui/choice"
 import { TextField, type FieldSpec } from "@/components/ui/form-fields"
+import { Notice } from "@/components/ui/notice"
 import {
   guardCodeOf,
   useAnswerOfThisVisit,
@@ -133,10 +135,14 @@ const WORDS = {
 } as const
 type Step = keyof typeof WORDS
 
-// Each of these brings the shopper back from the window, so the focus goes to the button.
+// Each of these brings the shopper back from the window, so the focus goes to the button, and its
+// words, which stand under the button, come into view with it (ADR 0194).
 const BACK: readonly Step[] = ["closed", "blocked", "changed"]
 // What these say holds only while the hold runs: once it has run out, the dialog says what happened.
 const WHILE_HELD: readonly Step[] = ["opening", "paying", "closed"]
+
+/** The id of what a payment came to, which describes Pay while money is going back. */
+const OUTCOME_ID = "payment-outcome"
 
 /** Pay's progressive form while the store confirms a payment the window handed back. */
 const CONFIRMING = "Confirming payment"
@@ -182,6 +188,8 @@ export type CheckoutFormProps = Readonly<{
   account: CheckoutAccount
   /** The button's words for each way to pay, or null when the bag can't be ordered. */
   labels: Readonly<{ pay: string; place: string }> | null
+  /** Why the bag can't be ordered, when the store knows more than that. */
+  noOrder?: string | null
   /** The way to deliver and its fee, which the Delivery panel names, or null without one. */
   delivery: DeliveryWay | null
   /** The line under each way to pay, null for one the store's region doesn't offer, and cash's fee. */
@@ -224,6 +232,7 @@ export function CheckoutForm({
   states,
   account,
   labels,
+  noOrder,
   delivery,
   choices,
   codBeforePin,
@@ -238,7 +247,11 @@ export function CheckoutForm({
   // A transition sends an error of the server's to the checkout's error page.
   const [, startTransition] = useTransition()
   const button = useRef<HTMLButtonElement>(null)
+  // What a press came to, under the button.
+  const outcome = useRef<HTMLDivElement>(null)
   const summary = useRef<HTMLDivElement>(null)
+  // Why neither way to pay is open.
+  const closedWords = useRef<HTMLParagraphElement>(null)
   const form = useRef<HTMLFormElement>(null)
   const [held, setHeld] = useState<Held>({ answer: null, sections: NO_SECTIONS })
   // The chosen saved address, or null for a new one. Both are the island's, so a refusal keeps them.
@@ -255,9 +268,14 @@ export function CheckoutForm({
     openingPin: defaults.postal_code,
     savedPin: savedChoice?.pincode ?? null,
     codBeforePin,
-    online: choices.online !== null,
+    online: choices.online !== null && !choices.onlineClosed,
   })
   const { view, way } = pins
+  // While paying online is closed (ADR 0195), cash on delivery is the only way, and it waits for its PIN
+  // code's answer. Until then nothing can be pressed, and with cash refused too, nothing is left to choose.
+  const onlyCash = choices.online !== null && Boolean(choices.onlineClosed)
+  const noCash = onlyCash && !(choices.cod !== null && view.cod.offered)
+  const noWayToPay = noCash && view.answer !== null
   // The fields changed since the last answer: their sentences go, and the list goes with the first.
   const [editedSince, setEditedSince] = useState<{
     answer: PaymentState
@@ -287,8 +305,8 @@ export function CheckoutForm({
   const linksHidden = chosen !== null && problems.some(([name]) => name !== "phone")
   const listed =
     refused && problems.length > 0 && edited.size === 0 && !linksHidden ? refused : null
-  // A refusal with no field to mark says so under the button.
-  const failure = refused && !refused.errors ? refused : null
+  // A refusal with no field to mark says so under the button, while there is one.
+  const failure = refused && !refused.errors && !noWayToPay ? refused : null
   const started = answer?.ok ? answer : null
   const paymentHold = usePaymentHold({
     started,
@@ -299,10 +317,13 @@ export function CheckoutForm({
     pay: button,
   })
   // Pay's description: the hold's deadline while it runs.
-  const payDescribedBy = paymentHold.holding && !paymentHold.lapsed ? HOLD_SENTENCE_ID : undefined
+  const holdSaid = paymentHold.holding && !paymentHold.lapsed ? HOLD_SENTENCE_ID : undefined
+  const payDescribedBy = step === "changed" && !paying ? OUTCOME_ID : holdSaid
   // The payment-confirming page of the attempt whose payment the window handed back.
   const confirmingPage = confirming && started ? confirmingPagePath(started.attempt.id) : null
   useFocusOnAnswer(summary, listed)
+  // A press that left no way to pay took its button away, so the focus goes to why.
+  useFocusOnAnswer(closedWords, noWayToPay ? refused : null)
 
   // A phone folds a section the bag holds as the page opens and when a press of Pay is accepted.
   // Something to fix opens it, and so do Change and a press that found it open, until the next
@@ -329,7 +350,9 @@ export function CheckoutForm({
   }
 
   useEffect(() => {
-    if (BACK.includes(step)) button.current?.focus()
+    if (!BACK.includes(step)) return
+    button.current?.focus()
+    outcome.current?.scrollIntoView({ block: "nearest" })
   }, [step])
 
   // The payment-confirming page takes over a payment the store hasn't confirmed: as soon as the
@@ -549,35 +572,60 @@ export function CheckoutForm({
       <DeliverySection view={view} checking={pins.checking} delivery={delivery} />
       {labels ? (
         <>
-          <PaymentSection
-            choices={choices}
-            cod={view.cod}
-            way={way}
-            onChoose={(provider) => {
-              // A choice made while Pay waits goes back to the one sent.
-              if (waiting) return
-              pins.choose(provider)
-              // Cash on delivery has a courier's answer of its own.
-              if (provider === "cod") askDelivery(pins.pin, "cod")
-              // Back to paying online after the hold ran out: the dialog says so.
-              else paymentHold.onChooseOnline()
-            }}
-            codCheck={
-              // While ordering is paused nothing can be placed, so nothing is checked. The widget
-              // loads Cloudflare's script once it is drawn, so only when cash is chosen (ADR 0135).
-              turnstile && !pauseNotice ? (
-                <TurnstileWidget
-                  siteKey={turnstile.siteKey}
-                  action={turnstile.action}
-                  unavailable={COD_CHECK_UNAVAILABLE}
-                />
-              ) : null
-            }
-          >
-            {children}
-          </PaymentSection>
+          {noWayToPay ? null : (
+            <PaymentSection
+              choices={choices}
+              cod={view.cod}
+              way={way}
+              onChoose={(provider) => {
+                // A choice made while Pay waits goes back to the one sent.
+                if (waiting) return
+                pins.choose(provider)
+                // Cash on delivery has a courier's answer of its own.
+                if (provider === "cod") askDelivery(pins.pin, "cod")
+                // Back to paying online after the hold ran out: the dialog says so.
+                else paymentHold.onChooseOnline()
+              }}
+              codCheck={
+                // While ordering is paused nothing can be placed, so nothing is checked. The widget
+                // loads Cloudflare's script once it is drawn, so only when cash is chosen (ADR 0135).
+                turnstile && !pauseNotice ? (
+                  <TurnstileWidget
+                    siteKey={turnstile.siteKey}
+                    action={turnstile.action}
+                    unavailable={COD_CHECK_UNAVAILABLE}
+                  />
+                ) : null
+              }
+            >
+              {children}
+            </PaymentSection>
+          )}
           <div>
-            {pauseNotice ? (
+            {noWayToPay ? (
+              <>
+                <h2 className="text-h3">Payment</h2>
+                {pauseNotice ? (
+                  <div className="mt-4">
+                    <PauseNotice notice={pauseNotice} />
+                  </div>
+                ) : (
+                  <p ref={closedWords} tabIndex={-1} className="mt-4">
+                    {choices.onlineClosed}
+                  </p>
+                )}
+              </>
+            ) : noCash && !pauseNotice ? (
+              // Cash on delivery's own line says that the PIN code decides it.
+              <button
+                type="button"
+                aria-disabled="true"
+                aria-describedby={`${FORM}-cod-reason`}
+                className={rowButton()}
+              >
+                {label}
+              </button>
+            ) : pauseNotice ? (
               // No button submits the form, so neither a press nor Enter in a field sends anything.
               <div className="flex flex-col gap-3">
                 <PauseNotice id={PAUSE_NOTICE_ID} notice={pauseNotice} />
@@ -612,9 +660,20 @@ export function CheckoutForm({
                 </SubmitButton>
               </>
             )}
-            <div role="status" aria-atomic="true" className="mt-4 empty:mt-0">
+            <div
+              ref={outcome}
+              role="status"
+              aria-atomic="true"
+              className="mt-4 scroll-mb-4 empty:mt-0"
+            >
               {failure ? (
                 <ActionFailure failure={failure} />
+              ) : words && step === "changed" ? (
+                // Money is going back: a warning, as a changed bag's notice is.
+                <Notice kind="warning" role={undefined}>
+                  <TriangleAlertIcon size={20} aria-hidden="true" focusable="false" />
+                  <span id={OUTCOME_ID}>{words}</span>
+                </Notice>
               ) : words ? (
                 <p className="rounded-sm bg-khadi p-4">{words}</p>
               ) : null}
@@ -633,7 +692,7 @@ export function CheckoutForm({
       ) : (
         <div>
           <h2 className="text-h3">Payment</h2>
-          <p className="mt-4">We can&apos;t take an order for this bag just now.</p>
+          <p className="mt-4">{noOrder ?? "We can't take an order for this bag just now."}</p>
         </div>
       )}
     </form>

@@ -92,12 +92,19 @@ const EWAY_BILL_RUPEES = 50000
 
 // What the fake was sent, by Shiprocket's ids. Each id is new for the
 // process and the time it started, so no two runs share one.
+//
+// The orders belong to an account. /shiprocket is one, and so is each
+// /shiprocket/account-<name>: two of the backend's test files that run at
+// once, each numbering its orders from the same start, would find each
+// other's in one. POST /_fake/forget starts an account anew, as the test
+// runner starts the file's database anew for each case.
 const orders = new Map()
 const shipments = new Map()
 let nextId = Date.now() % 1_000_000_000
 
 export async function shiprocket(request, response, url) {
-  const path = url.pathname.replace(/^\/shiprocket/, "").replace(/\/$/, "")
+  const [, account = "", rest] = url.pathname.match(/^\/shiprocket(?:\/account-(\w+))?(\/.*)?$/)
+  const path = (rest ?? "").replace(/\/$/, "")
 
   if (request.method === "POST" && path === "/auth/login") return login(request, response)
 
@@ -114,6 +121,12 @@ export async function shiprocket(request, response, url) {
   }
   if (request.method === "POST" && (match = path.match(/^\/_fake\/shipments\/(\d+)\/events$/))) {
     return scan(response, match[1], await readJson(request))
+  }
+
+  if (request.method === "POST" && path === "/_fake/forget") {
+    for (const [id, order] of orders) if (order.account === account) orders.delete(id)
+    response.writeHead(204)
+    return response.end()
   }
 
   const token = request.headers.authorization ?? ""
@@ -142,10 +155,10 @@ export async function shiprocket(request, response, url) {
     return track(response, match[1])
   }
   if (request.method === "GET" && path === "/orders") {
-    return searchOrders(response, url.searchParams.get("search") ?? "")
+    return searchOrders(response, account, url.searchParams.get("search") ?? "")
   }
   if (request.method === "POST" && path === "/orders/create/adhoc") {
-    return createOrder(response, await readJson(request))
+    return createOrder(response, account, await readJson(request))
   }
   if (request.method === "POST" && path === "/courier/assign/awb") {
     return assignAwb(response, await readJson(request))
@@ -186,7 +199,12 @@ const REQUIRED_ORDER_FIELDS = [
 // required fields, a pickup location the account has, a city of at most 30
 // characters, COD or Prepaid, sides over half a centimetre and a weight,
 // and an e-way bill number on a consignment of ₹50,000 or more.
-function createOrder(response, body) {
+//
+// An order id that the account has had makes no order and is no refusal: "the
+// existing order is returned", as it is, and "this also applies to cancelled
+// orders" (https://apidocs.shiprocket.in/api/v1/ops/createOrder.md, read on 23
+// December 2026).
+function createOrder(response, account, body) {
   const invalid = (field, message) =>
     json(response, 422, {
       message: "Oops! Invalid Data.",
@@ -224,39 +242,63 @@ function createOrder(response, body) {
     return invalid("ewaybill_no", "Eway bill number is required for orders above Rs 50000.")
   }
 
+  const had = [...orders].find(
+    ([, order]) => order.account === account && order.order_id === body.order_id
+  )
+  if (had) return json(response, 200, createdOrder(...had))
   const orderId = String((nextId += 1))
   const shipmentId = String((nextId += 1))
-  orders.set(orderId, { ...body, shipment_id: shipmentId, status: "NEW" })
+  orders.set(orderId, { ...body, account, shipment_id: shipmentId, status: "NEW" })
   shipments.set(shipmentId, { orderId, awb: null, failedOnce: false, pickup: false, scans: [] })
-  return json(response, 200, {
+  return json(response, 200, createdOrder(orderId, orders.get(orderId)))
+}
+
+/** An order as Create Custom Order answers it, new or not. */
+function createdOrder(orderId, order) {
+  const { awb } = shipments.get(order.shipment_id)
+  const [status, status_code] = statusOf(order)
+  return {
     order_id: Number(orderId),
-    shipment_id: Number(shipmentId),
-    status: "NEW",
-    status_code: 1,
+    shipment_id: Number(order.shipment_id),
+    status,
+    status_code,
     onboarding_completed_now: 0,
-    awb_code: null,
-    courier_company_id: null,
-    courier_name: null,
-  })
+    awb_code: awb,
+    courier_company_id: awb ? 1 : null,
+    courier_name: awb ? "Fake Surface" : null,
+  }
+}
+
+/** An order's status by its name and its code: one with an AWB is no longer new. */
+function statusOf({ status, shipment_id }) {
+  if (status === "CANCELED") return [status, 5]
+  return shipments.get(shipment_id).awb ? ["READY TO SHIP", 3] : ["NEW", 1]
 }
 
 const shipmentOf = (id) => shipments.get(String(Array.isArray(id) ? id[0] : id))
 
 // GET /orders?search=: the orders whose channel order id (ours) or AWB is
-// the term, in the collection's "Get all Orders" shape.
-function searchOrders(response, term) {
+// the term, in the collection's "Get all Orders" shape, the cancelled ones too.
+function searchOrders(response, account, term) {
   const data = [...orders.entries()]
     .filter(([, order]) => {
       const shipment = shipments.get(order.shipment_id)
-      return term !== "" && (order.order_id === term || shipment?.awb === term)
+      if (term === "" || order.account !== account) return false
+      return order.order_id === term || shipment?.awb === term
     })
     .map(([id, order]) => {
       const shipment = shipments.get(order.shipment_id)
       return {
         id: Number(id),
         channel_order_id: order.order_id,
-        status: order.status,
+        status: statusOf(order)[0],
+        comment: order.comment ?? "",
         payment_method: order.payment_method === "COD" ? "cod" : "prepaid",
+        total: (Number(order.sub_total) + Number(order.shipping_charges ?? 0)).toFixed(2),
+        customer_pincode: String(order.billing_pincode),
+        customer_name: `${order.billing_customer_name} ${order.billing_last_name ?? ""}`.trim(),
+        customer_phone: String(order.billing_phone),
+        channel_created_at: order.order_date,
         shipments: [
           {
             id: Number(order.shipment_id),

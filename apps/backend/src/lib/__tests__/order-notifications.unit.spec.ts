@@ -602,6 +602,54 @@ describe("notifyOrderCancelled", () => {
     expect(nameless.notifications).toEqual([cancelledEmail(159_800, "asha@example.com", "")])
   })
 
+  // The store's own (ADR 0191): Medusa cancels an order whether or not Razorpay takes its refund.
+  it("says what hasn't gone back yet when Razorpay didn't take the refund, and counts none that nobody answered for", async () => {
+    const paid = {
+      ...{ provider_id: "pp_razorpay_razorpay", amount: 1598, captures: [{ amount: 1598 }] },
+      refunds: [
+        { amount: 500, status: "succeeded", created_at: "2026-10-04T06:00:00.000Z" },
+        { amount: 300, status: "pending", created_at: "2026-10-04T07:00:00.000Z" },
+      ],
+    }
+    const { container, notifications } = standIn({
+      order: cancelledRow({ payment_collections: [{ payments: [paid] }] }),
+    })
+
+    await notifyOrderCancelled(container, ORDER_ID)
+
+    const email = cancelledEmail(50_000)
+    expect(notifications).toEqual([{ ...email, data: { ...email.data, owed_paise: 109_800 } }])
+  })
+
+  // The store's own (ADR 0191): what was marked as paid is the operator's to send, whether or not Medusa
+  // wrote a refund of it, and none of it is Razorpay's to give back.
+  it("counts what was marked as paid as money that comes by UPI, though no refund of it was written, and not as owed by Razorpay", async () => {
+    const payment = (provider_id: string, amount: number, refunds: object[]) => ({
+      payments: [{ provider_id, amount, captures: [{ amount }], refunds }],
+    })
+    const refund = { amount: 1598, status: "succeeded", created_at: "2026-10-04T06:00:00.000Z" }
+    for (const [refunds, refund_paise, owed_paise] of [
+      [[refund], 159_800, undefined],
+      [[], 0, 159_800],
+    ] as const) {
+      const { container, notifications } = standIn({
+        order: cancelledRow({
+          payment_collections: [
+            payment("pp_razorpay_razorpay", 1598, [...refunds]),
+            payment("pp_system_default", 1499, []),
+          ],
+        }),
+      })
+      await notifyOrderCancelled(container, ORDER_ID)
+      const { data } = (notifications as { data: Record<string, unknown> }[])[0]!
+      expect([data.refund_paise, data.owed_paise, data.by_upi_paise]).toEqual([
+        refund_paise,
+        owed_paise,
+        149_900,
+      ])
+    }
+  })
+
   it("sends nothing for an order the event names that isn't cancelled, so its key stays unspent, and says so in a warning", async () => {
     const { container, notifications, warnings } = standIn()
 
@@ -769,6 +817,29 @@ describe("notifyRefunds", () => {
       expect(notifications).toEqual([])
       expect(warnings).toEqual([])
     }
+  })
+
+  // The store's own (ADR 0191): the cancelled email said that this one hadn't started yet.
+  it("sends the refund email of a cancelled order for the refund that went after the cancellation alone", async () => {
+    const canceled_at = "2026-10-05T06:00:00.000Z"
+    const went = (id: string, updated_at: string) => ({ ...REFUND, id, updated_at })
+    const late = went("ref_03LATE", "2026-10-05T06:12:00.000Z")
+    const { container, notifications } = standIn({
+      order: cancelledRow({ canceled_at }),
+      payment: {
+        id: PAYMENT_ID,
+        refunds: [
+          went("ref_01EARLIER", "2026-10-04T06:00:00.000Z"),
+          went("ref_02CANCEL", "2026-10-05T05:59:59.900Z"),
+          late,
+        ],
+        payment_collection: { order: { id: ORDER_ID, canceled_at } },
+      },
+    })
+
+    await notifyRefunds(container, PAYMENT_ID)
+
+    expect(notifications).toEqual([refundEmail(late)])
   })
 
   it.each([

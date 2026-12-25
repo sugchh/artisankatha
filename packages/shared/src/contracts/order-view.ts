@@ -56,12 +56,16 @@ const OrderViewAddress = z.object({
 }) satisfies z.ZodType<AddressLike>
 
 // The sums as rows that add up: subtotal less the discount plus delivery is the total, which is
-// what the buyer was charged. A refund never lowers it: each is a line of its own.
+// what the buyer was charged. A refund never lowers it: each is a line of its own. An order that was
+// edited since has one amount more, there only while it is one (ADR 0194): what was paid for pieces
+// taken out, or what isn't paid yet.
 const OrderViewTotals = z.object({
   subtotal_paise: PaiseAmount,
   discount_paise: PaiseAmount,
   delivery_paise: PaiseAmount,
   total_paise: PaiseAmount,
+  taken_out_paise: PaiseAmount.refine((paise) => paise > 0).optional(),
+  unpaid_paise: PaiseAmount.refine((paise) => paise > 0).optional(),
 })
 
 // The delivery promise frozen on the order when it was paid, by the payment attempt (slice 58): the
@@ -75,6 +79,8 @@ const FrozenPromise = z.object({
 const OrderViewRefund = z.object({
   amount_paise: PaiseAmount.refine((paise) => paise > 0),
   started_on: z.iso.date(),
+  /** The operator sent it by UPI, though the order was paid online: the part that was marked as paid. */
+  by_upi: z.literal(true).optional(),
 })
 
 // The parcel, from the moment the shipment is booked (ADR 0141): its AWB, the courier's tracking
@@ -112,6 +118,22 @@ export const OrderViewResponse = z.object({
   invoice: OrderViewInvoice.nullable(),
   /** Each refund of the order, the oldest first. */
   refunds: z.array(OrderViewRefund),
+  /**
+   * What a cancelled order took and hasn't given back yet, which its refunds leave out. Absent when
+   * nothing is owed (ADR 0191).
+   */
+  refund_owed_paise: PaiseAmount.refine((paise) => paise > 0).optional(),
+  /**
+   * What the operator still sends back by UPI of a cancelled order, since it had been marked as paid
+   * (ADR 0191): its refunds and `refund_owed_paise` leave it out. Nought for an order paid online of
+   * which such a part has gone. Absent for an order without one.
+   */
+  refund_by_upi_paise: PaiseAmount.optional(),
+  /**
+   * Where the order's confirmation is when it hasn't gone: still to come, or never. Absent for one that
+   * went, and while the order is so new that it is on its way (ADR 0193).
+   */
+  confirmation: z.enum(["soon", "none"]).optional(),
 })
 
 export type OrderViewDTO = z.infer<typeof OrderViewResponse>

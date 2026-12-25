@@ -1,4 +1,4 @@
-import { contentHashOf, type ContentHashInput } from "../content-hash"
+import { contentHashOf, contentHashOfCart, type ContentHashInput } from "../content-hash"
 
 // The seam is the pure function: a bag's contents in, one hash out. It must
 // be blind to the order of the lines and sensitive to everything else a
@@ -34,5 +34,15 @@ describe("contentHashOf", () => {
     ]
     for (const input of changed) expect(contentHashOf(input)).not.toBe(hash)
     expect(new Set(changed.map(contentHashOf)).size).toBe(changed.length)
+  })
+
+  // The store's own (ADR 0195): a cash order counts for the number that it goes to.
+  it("changes with the mobile number of a cash order, and never with one of a payment online", () => {
+    const to = (phone: string, provider: "razorpay" | "cod") =>
+      contentHashOfCart({ ...bag, phone }, provider)
+
+    expect(to("+919876543210", "cod")).not.toBe(to("+919876543211", "cod"))
+    expect(to("+919876543210", "razorpay")).toBe(to("+919876543211", "razorpay"))
+    expect(to("+919876543210", "razorpay")).toBe(contentHashOf(bag))
   })
 })

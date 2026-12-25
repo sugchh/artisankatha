@@ -199,6 +199,34 @@ medusaIntegrationTestRunner({
         })
       })
 
+      // The store's own (ADR 0195): Medusa takes any number above nought and rounds it, so a part of a
+      // piece can become a line of none, whose total no checkout can count.
+      it("takes whole pieces alone, one or more, wherever a request says how many", async () => {
+        const { variant_id } = await createPiece(container, fixture, {
+          ...{ handle: "date-palm-basket", title: "Date palm basket", sku: "PALM-BSK-001" },
+          ...{ price: 950, stocked: 20 },
+        })
+        const answered = { ...headers, validateStatus: () => true }
+        const open = (...quantities: number[]) => {
+          const items = quantities.map((quantity) => ({ variant_id, quantity }))
+          const path = "/store/carts?fields=id,items.id,items.quantity"
+          return api.post(path, { region_id: regionId, items }, answered)
+        }
+        const { cart } = (await open(2)).data
+        const lines = `/store/carts/${cart.id}/line-items`
+
+        for (const quantity of [0.4, 1.5, 0]) {
+          const tries = [
+            await open(1, quantity),
+            await api.post(lines, { variant_id, quantity }, answered),
+            await api.post(`${lines}/${cart.items[0].id}`, { quantity }, answered),
+          ]
+          expect(tries.map(({ status }) => status)).toEqual([400, 400, 400])
+        }
+        const { data } = await api.get(`/store/carts/${cart.id}?fields=items.quantity`, headers)
+        expect(data.cart.items).toEqual([expect.objectContaining({ quantity: 2 })])
+      })
+
       it("lets two bags hold the same piece and creates zero reservations", async () => {
         const [mine, theirs] = [await createBag(), await createBag()]
 

@@ -13,7 +13,7 @@ const real = jest.requireActual<typeof import("../../jobs/finish-follow-ups")>(
 jest.mock("../sentry", () => ({ captureError: jest.fn() }))
 
 it("runs every five minutes, and only a stand-in of its name does in the tests", async () => {
-  expect(real.config).toEqual({ name: "finish-follow-ups", schedule: "*/5 * * * *" })
+  expect(real.config).toEqual({ name: "finish-follow-ups", schedule: "20 3-59/5 * * * *" })
   expect(standIn.config).toEqual(real.config)
   // With nothing in the container, the real job would throw.
   await expect(standIn.default({} as never)).resolves.toBeUndefined()

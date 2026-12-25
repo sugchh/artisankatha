@@ -90,26 +90,85 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return prototype === Object.prototype || prototype === null
 }
 
+// Sentry's free plan takes 5,000 errors a month from both servers and drops the rest, and then a refund
+// that failed is unheard until the next month (ADR 0150). So each label is in one of three places here,
+// by who can set it off. All that somebody outside can comes to 150 a day: 60 from each server, 12 of each
+// of the two labels under SHOPPER_LABELS, and 6 of an emailed code that can't go to the address they
+// typed. In a month of 31 days that is 4,650, though they set off all they can every day of it, and 350 are
+// left for the store's own. The log keeps every failure.
+
 /**
- * The most events of one kind a server sends in an hour. Sentry's free plan takes 5,000 errors a
- * month and drops the rest, and each page drawn while the backend is away fails more than once, so
- * one bad night could leave the store unwatched until the next month. Twelve still sets off the
- * alert for an issue that passes ten in an hour.
+ * The labels of the store's own work, the ones about money that is stuck first. Each record that one is
+ * about, such as an order or a payment attempt, has a count of its own, so no other failure hides it:
+ * another label's, nor the same one of another record. Nobody outside makes records of these at will: the
+ * reports of a code that wasn't emailed name its template alone, so they are all one. A new label of the
+ * backend's goes here or under SHOPPER_LABELS.
+ */
+export const STORE_LABELS = [
+  "refund_failed",
+  "refund_blocked",
+  "cancel_unfinished",
+  "settle_failed",
+  "reconcile_failed",
+  "payment_not_captured",
+  "razorpay_extra_payment",
+  "razorpay_unmatched_payment",
+  "razorpay_unknown_payment",
+  "cod_capture_failed",
+  "capture_not_recorded",
+  "delivered_then_returned",
+  "half_made_order",
+  "order_gone",
+  "checkout_confirm_failed",
+  "tax_correction_failed",
+  "parcel_outgrown",
+  "courier_event_failed",
+  "courier_order_unknown",
+  "email_not_sent",
+  "order_unreadable",
+  "follow_ups_failed",
+  "redis_emptied",
+] as const
+
+/**
+ * The backend's labels that a shopper can set off as often as they have accounts, or press Pay while
+ * Razorpay is down. Each is a kind of its own, whatever record it is about.
+ */
+export const SHOPPER_LABELS = ["limit_reached", "razorpay_start_failed"] as const
+
+/** What the backend reports a failure under: a label that has its place in one of the two. */
+export type BackendLabel = (typeof STORE_LABELS | typeof SHOPPER_LABELS)[number]
+
+/** The most events of each of those two in a day: as many as set off the alert of EVENTS_AN_HOUR. */
+export const SHOPPERS_A_DAY = 12
+/**
+ * The most events in a day of one record of the store's own. A job tries some of them again every few
+ * minutes, and the words can be others each time, as where they hold the time.
+ */
+export const A_RECORD_A_DAY = 6
+/**
+ * How often a day Sentry hears the same words of a record that the store tries again every hour: a second
+ * time, since a report can be lost on its way.
+ */
+export const SAME_WORDS_A_DAY = 2
+/**
+ * The most events in a day of all the rest: a page's or a route's own error, and what the storefront
+ * reports under a label. A visitor can set these off at will, with a request that no page sends.
+ */
+export const VISITORS_A_DAY = 60
+/**
+ * The most events of one kind of the rest in an hour. Each page drawn while the backend is away fails more
+ * than once, so one kind would use up the day. Twelve still sets off the alert for an issue that passes
+ * ten in an hour.
  */
 export const EVENTS_AN_HOUR = 12
-/**
- * The most events with no label a server sends in a day: a page's or a route's own error, which a
- * stranger can set off at will with a request no page sends. The failures the operator must hear of
- * have a label, and keep their own count, so nobody can use up the month before them.
- */
-export const UNLABELLED_A_DAY = 60
 const HOUR_MS = 3_600_000
 
-/** What the limits read of an event: what kind of failure it is. */
+/** What the limits read of an event: what kind of failure it is, and what it says. */
 type Kind = Readonly<{
   tags?: Readonly<Record<string, unknown>>
   transaction?: string
-  exception?: Readonly<{ values?: readonly Readonly<{ type?: string }>[] }>
+  exception?: Readonly<{ values?: readonly Readonly<{ type?: string; value?: string }>[] }>
 }>
 
 /** Counts by name, from nothing at the start of each hour or day by the clock. */
@@ -128,15 +187,22 @@ function counter(periodMs: number): (name: string) => number {
   }
 }
 
+const isAmong = (labels: readonly string[], label: unknown) =>
+  typeof label === "string" && labels.includes(label)
+
 /** Whether one more event of this kind may go now. */
 function limits(): (event: Kind) => boolean {
   const thisHour = counter(HOUR_MS)
   const today = counter(24 * HOUR_MS)
   return ({ tags, transaction, exception }) => {
-    const type = exception?.values?.at(-1)?.type
+    const { type, value } = exception?.values?.at(-1) ?? {}
+    if (isAmong(STORE_LABELS, tags?.label)) {
+      const record = JSON.stringify(tags)
+      return today(`${record} ${value}`) <= SAME_WORDS_A_DAY && today(record) <= A_RECORD_A_DAY
+    }
+    if (isAmong(SHOPPER_LABELS, tags?.label)) return today(String(tags?.label)) <= SHOPPERS_A_DAY
     const kind = [tags?.label, tags?.route, transaction, type].join(" ")
-    if (thisHour(kind) > EVENTS_AN_HOUR) return false
-    return tags?.label !== undefined || today("no label") <= UNLABELLED_A_DAY
+    return thisHour(kind) <= EVENTS_AN_HOUR && today("a visitor's") <= VISITORS_A_DAY
   }
 }
 

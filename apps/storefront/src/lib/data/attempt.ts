@@ -1,14 +1,25 @@
 import {
   PaymentAttemptResponse,
+  SIGNATURE_REFUSED,
   TURNSTILE_TOKEN_HEADER,
+  attemptNotFound,
   type PaymentAttemptBody,
   type PaymentAttemptConfirmBody,
   type PaymentAttemptDTO,
 } from "@artisankatha/shared"
+import { FetchError } from "@medusajs/js-sdk"
 import { cache } from "react"
 
 import { sessionHeaders, type Bearer } from "@/lib/data/session"
-import { clientIpHeaders, isMedusaId, isNotFound, readStore, storePath } from "@/lib/medusa/request"
+import {
+  clientIpHeaders,
+  isMedusaId,
+  isNotFound,
+  isRateLimited,
+  isUnauthorized,
+  readStore,
+  storePath,
+} from "@/lib/medusa/request"
 import { medusa } from "@/lib/medusa/sdk"
 
 // The payment attempt's three routes as the storefront server calls them (ADR 0137, ADR 0138): the
@@ -55,6 +66,18 @@ export async function confirmAttempt(
     { method: "POST", body, headers: { ...as, ...(await clientIpHeaders()) } }
   )
   return PaymentAttemptResponse.parse(answer)
+}
+
+/**
+ * Whether the backend refused a confirm for what the browser sent: a session that ended, one confirm too
+ * many, an attempt that isn't the shopper's, or fields that Razorpay didn't sign for it. Any browser can
+ * have these at will. Every other failure is the store's own, a refusal among them, and a payment that is
+ * real may be waiting behind it.
+ */
+export function isBrowsersFault(error: unknown, attemptId: string): boolean {
+  if (isUnauthorized(error) || isRateLimited(error)) return true
+  const refusals = [SIGNATURE_REFUSED, attemptNotFound(attemptId)]
+  return error instanceof FetchError && refusals.includes(error.message)
 }
 
 /**

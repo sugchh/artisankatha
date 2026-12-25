@@ -1,12 +1,13 @@
 import type { MedusaContainer } from "@medusajs/framework/types"
 
+import { untilItsEnd } from "../../../lib/lease"
 import type { ShipmentRow } from "../../../modules/logistics/service"
 import {
   ShiprocketError,
   type FoundOrder,
   type ShiprocketShipments,
 } from "../../../modules/shiprocket/client"
-import { advanceShipment, type CourierStep } from "../steps/courier-step"
+import { ReferenceTaken, advanceShipment, type CourierStep } from "../steps/courier-step"
 
 // The seam is the pattern every courier step of `prepareShipmentWorkflow`
 // shares (04 D.4; ADR-131): the row store and the courier are stubs, so a
@@ -130,6 +131,58 @@ describe("advanceShipment", () => {
     }
   })
 
+  // The store's own cases (ADR 0192): the account holds the old store's orders, numbered alike.
+  describe("with an order of another's under the reference", () => {
+    const found: FoundOrder = {
+      ...{ orderId: "9", shipmentId: "8", awb: null, pickupBooked: false },
+      ...{ paymentMethod: "Prepaid", total: 250, pincode: "400001" },
+    }
+    const orderStep = (mine: boolean): CourierStep => ({
+      name: "Creating the Shiprocket order",
+      done: () => false,
+      call: refused,
+      recover: () => (mine ? { sr_order_id: "9", stage: "order_created" } : null),
+      another: ({ total }) => `it has another, of ${total}`,
+    })
+    const fresh = row({ sr_order_id: null, sr_shipment_id: null, stage: "draft" })
+
+    it("ends the row and says whose order it is, since the reference is never free again", async () => {
+      const { container, courier, writes } = harness(found)
+      const failure = "Creating the Shiprocket order failed: it has another, of 250"
+      await expect(
+        advanceShipment(container, courier, fresh, orderStep(false))
+      ).rejects.toMatchObject({ message: `${failure}.` })
+      expect(writes).toEqual([{ id: "shp_1", stage: "cancelled", last_error: failure }])
+    })
+
+    it("ends the row the same way when the call itself found it, with nothing refused", async () => {
+      const { container, courier, writes, lookups } = harness(null)
+      const step = {
+        ...orderStep(false),
+        call: async () => {
+          throw new ReferenceTaken("it has another, of 250")
+        },
+      }
+      const failure = "Creating the Shiprocket order failed: it has another, of 250"
+      await expect(advanceShipment(container, courier, fresh, step)).rejects.toMatchObject({
+        message: `${failure}.`,
+      })
+      expect(writes).toEqual([{ id: "shp_1", stage: "cancelled", last_error: failure }])
+      expect(lookups).toEqual([])
+    })
+
+    it("says nothing of it when the order is this booking, or when Shiprocket holds none", async () => {
+      const own = harness(found)
+      await advanceShipment(own.container, own.courier, fresh, orderStep(true))
+      expect(own.writes).toMatchObject([{ sr_order_id: "9", last_error: null }])
+      const none = harness(null)
+      await expect(
+        advanceShipment(none.container, none.courier, fresh, orderStep(false))
+      ).rejects.toMatchObject({ message: expect.stringMatching(/Press Resume shipment to try/) })
+      expect(none.writes).toEqual([{ id: "shp_1", last_error: expect.any(String) }])
+    })
+  })
+
   it("never looks a booking up after an outage, which may still be answered", async () => {
     const { container, courier, lookups } = harness(null)
     await expect(
@@ -144,4 +197,25 @@ describe("advanceShipment", () => {
     ).rejects.toMatchObject({ message: expect.stringMatching(/unavailable/) })
     expect(lookups).toEqual([])
   })
+})
+
+it("keeps nothing on the row of an answer that came once its press was given up: the next press looks it up", async () => {
+  for (const comes of ["done", "refused"] as const) {
+    const { container, courier, writes, lookups } = harness()
+    let answer: () => void = () => {}
+    const late = awbStep(
+      () =>
+        new Promise((done, refuse) => {
+          const no = new ShiprocketError("refused", "AWB is already assigned")
+          answer = () => (comes === "done" ? done({ awb: "1", stage: "awb_assigned" }) : refuse(no))
+        })
+    )
+    const press = untilItsEnd(() => advanceShipment(container, courier, row(), late), {
+      longestMs: 20,
+    })
+    await expect(press).rejects.toThrow(/^given up/)
+    answer()
+    await new Promise((done) => setImmediate(done))
+    expect({ writes, lookups }).toEqual({ writes: [], lookups: [] })
+  }
 })

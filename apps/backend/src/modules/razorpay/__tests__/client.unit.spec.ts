@@ -8,7 +8,7 @@ const KEY_ID = "rzp_test_unitKey"
 const KEY_SECRET = "s3cret-razorpay-key-secret"
 const BASE_URL = "http://fakes.test/razorpay"
 
-type Scripted = { status: number; body?: unknown; fail?: boolean }
+type Scripted = { status: number; body?: unknown; fail?: boolean; retryAfter?: string }
 
 function scriptedFetch(script: Scripted[]) {
   const requests: { url: string; init: RequestInit }[] = []
@@ -19,7 +19,10 @@ function scriptedFetch(script: Scripted[]) {
     if (next.fail) throw new TypeError(`fetch failed ${String(input)} ${KEY_SECRET}`)
     return new Response(next.body === undefined ? null : JSON.stringify(next.body), {
       status: next.status,
-      headers: { "content-type": "application/json" },
+      headers: {
+        "content-type": "application/json",
+        ...(next.retryAfter && { "retry-after": next.retryAfter }),
+      },
     })
   }
   return { fetch: fetch as unknown as typeof globalThis.fetch, requests }
@@ -28,14 +31,16 @@ function scriptedFetch(script: Scripted[]) {
 function client(script: Scripted[]) {
   const { fetch, requests } = scriptedFetch(script)
   const warnings: string[] = []
+  const waits: number[] = []
   const api = createRazorpayClient({
     baseUrl: BASE_URL,
     keyId: KEY_ID,
     keySecret: KEY_SECRET,
     logger: { warn: (message: string) => warnings.push(message) } as never,
     fetch,
+    wait: async (ms) => void waits.push(ms),
   })
-  return { api, requests, warnings }
+  return { api, requests, warnings, waits }
 }
 
 const paymentBody = (overrides: Record<string, unknown> = {}) => ({
@@ -151,6 +156,33 @@ describe("the Razorpay client", () => {
     ])
   })
 
+  // The store's own (ADR 0190): the account's two lists, a page at a time, for compare-razorpay.
+  it("reads a page of the account's payments and of its refunds, between two times and past what was read", async () => {
+    const refund = {
+      ...{ id: "rfnd_Test01", entity: "refund", payment_id: "pay_Test01", amount: 50_000 },
+      ...{ status: "processed", receipt: null, created_at: 1_790_000_180, notes: [] },
+    }
+    const { api, requests } = client([
+      { status: 200, body: { items: [paymentBody({ amount_refunded: 50_000 })] } },
+      { status: 200, body: { items: [refund] } },
+    ])
+    const page = { from: 1_790_000_000, to: 1_790_003_600, skip: 200 }
+    expect(await api.paymentsMade(page)).toMatchObject([
+      { id: "pay_Test01", amount_refunded: 50_000 },
+    ])
+    expect(await api.refundsMade(page)).toEqual([
+      {
+        ...{ id: "rfnd_Test01", payment_id: "pay_Test01", amount: 50_000 },
+        ...{ status: "processed", created_at: 1_790_000_180 },
+      },
+    ])
+    const query = "from=1790000000&to=1790003600&count=100&skip=200"
+    expect(requests.map(({ url }) => url)).toEqual([
+      `${BASE_URL}/payments?${query}`,
+      `${BASE_URL}/refunds?${query}`,
+    ])
+  })
+
   it("captures and refunds on the payment's paths, reading the bank's reference off the refund", async () => {
     const { api, requests } = client([
       { status: 200, body: paymentBody() },
@@ -231,6 +263,58 @@ describe("the Razorpay client", () => {
       expect((error as RazorpayError).kind).toBe("unavailable")
       expect(requests).toHaveLength(1)
     }
+  })
+
+  // Seen on the real one on 23 December 2026: at the full fifth minutes it answers 429 to some calls,
+  // with a Retry-After of 2 or 3 seconds, and at once it answers the same again.
+  it("waits for as long as Razorpay says after too many requests, 5 seconds at most, and asks again once, a write too: Razorpay did nothing", async () => {
+    const list = { status: 200, body: { entity: "collection", count: 0, items: [] } }
+    for (const [retryAfter, ms] of [
+      ["3", 3_000],
+      ["120", 5_000],
+      ["Wed, 23 Dec 2026 09:00:00 GMT", 2_000],
+      [undefined, 2_000],
+    ] as const) {
+      const { api, waits } = client([{ status: 429, retryAfter }, list])
+      expect(await api.paymentRefunds("pay_Test01")).toEqual([])
+      expect(waits).toEqual([ms])
+    }
+
+    const write = client([
+      { status: 429, retryAfter: "2" },
+      { status: 200, body: paymentBody() },
+    ])
+    expect(await write.api.capture("pay_Test01", 149900, "INR")).toMatchObject({ id: "pay_Test01" })
+    expect(write.requests).toHaveLength(2)
+    const still = client([{ status: 429 }, { status: 429 }])
+    const error = await still.api.capture("pay_Test01", 149900, "INR").catch((thrown) => thrown)
+    expect((error as RazorpayError).kind).toBe("unavailable")
+    expect(still.requests).toHaveLength(2)
+
+    // A Razorpay that is down isn't waited for.
+    const down = client([{ status: 503 }, list])
+    await down.api.paymentRefunds("pay_Test01")
+    expect(down.waits).toEqual([])
+  })
+
+  it("reads all the refunds of a payment that has many: Razorpay's documents promise 10 at a time, and 100 when asked", async () => {
+    const refund = (n: number) => ({
+      ...{ id: `rfnd_${n}`, payment_id: "pay_Test01", amount: 100, receipt: null },
+      status: "processed",
+    })
+    const page = (count: number) => ({
+      status: 200,
+      body: { items: Array.from({ length: count }, (_, n) => refund(n)) },
+    })
+    const many = client([page(10), page(23)])
+    expect(await many.api.paymentRefunds("pay_Test01")).toHaveLength(23)
+    expect(many.requests.map(({ url }) => url)).toEqual([
+      `${BASE_URL}/payments/pay_Test01/refunds`,
+      `${BASE_URL}/payments/pay_Test01/refunds?count=100`,
+    ])
+    const few = client([page(9)])
+    expect(await few.api.paymentRefunds("pay_Test01")).toHaveLength(9)
+    expect(few.requests).toHaveLength(1)
   })
 
   it("reports Razorpay's refusal with its code and description", async () => {

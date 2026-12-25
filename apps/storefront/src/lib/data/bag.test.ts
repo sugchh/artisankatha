@@ -1,10 +1,11 @@
 import { STORE_FIELDS } from "@artisankatha/shared"
 import { FetchError } from "@medusajs/js-sdk"
+import { headers } from "next/headers"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { sessionHeaders } from "@/lib/data/session"
 import { readCartId } from "@/lib/medusa/cookies"
-import { readStore } from "@/lib/medusa/request"
+import { openStore, readStore } from "@/lib/medusa/request"
 
 import { CART_FIELDS, readBag, readBagOrNone } from "./bag"
 
@@ -13,6 +14,8 @@ import { CART_FIELDS, readBag, readBagOrNone } from "./bag"
 
 // The server-only guard is empty here, as in the wrapper's own test.
 vi.mock("server-only", () => ({}))
+vi.mock("next/server", () => ({ connection: vi.fn(async () => {}) }))
+vi.mock("next/headers", () => ({ headers: vi.fn(async () => new Headers()) }))
 vi.mock("@/lib/medusa/cookies", () => ({ readCartId: vi.fn() }))
 vi.mock("@/lib/data/session", () => ({ sessionHeaders: vi.fn(async () => undefined) }))
 // A read that calls the SDK itself has no deadline, so the SDK here fails any case that tries.
@@ -24,10 +27,12 @@ vi.mock("@/lib/medusa/sdk", () => ({
 vi.mock("@/lib/medusa/request", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/medusa/request")>()),
   readStore: vi.fn(),
+  openStore: vi.fn(),
 }))
 
 const cookie = vi.mocked(readCartId)
 const store = vi.mocked(readStore)
+const today = vi.mocked(openStore)
 
 // A Medusa cart's id has 26 capital letters and digits after "cart_", or storePath refuses it.
 const CART_ID = "cart_01KB2Z6X4Q8MJ3T5V7W9Y0A1C2"
@@ -118,5 +123,60 @@ describe("the paths a cart read asks for", () => {
     for (const path of CART_FIELDS.split(",")) {
       expect(STORE_FIELDS.carts).toContain(path)
     }
+  })
+})
+
+// The store's own (ADR 0194): /bag and /checkout show what the bag comes to today as they open.
+describe("readBag as its page opens", () => {
+  const path = `/store/carts/${CART_ID}`
+
+  it("has the backend bring the bag to today's prices, and shows the bag that it answers", async () => {
+    const token = { authorization: "Bearer jwt" }
+    vi.mocked(sessionHeaders).mockResolvedValueOnce(token)
+    today.mockResolvedValueOnce(cart({ item_total: 1499 }))
+
+    expect(await readBag("today")).toMatchObject({ id: CART_ID, subtotal: 149900 })
+    const asked = [expect.anything(), `${path}/today`, { fields: CART_FIELDS }, token]
+    expect(today).toHaveBeenCalledWith(...asked)
+    expect(store).not.toHaveBeenCalled()
+  })
+
+  it("shows the bag as it stands when the backend fails or is slow, and reports it", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {})
+    const slow = new DOMException("The operation timed out.", "TimeoutError")
+    for (const error of [new FetchError("An unknown error occurred.", "", 500), slow]) {
+      today.mockRejectedValueOnce(error)
+      expect(await readBag("today")).toMatchObject({ subtotal: 125000 })
+    }
+    expect(logged.mock.calls.map(([label]) => label)).toEqual([
+      "bag_open_failed",
+      "bag_open_failed",
+    ])
+    expect(store).toHaveBeenCalledTimes(2)
+    logged.mockRestore()
+  })
+
+  it("is no bag without the cookie, once it is an order, and when it is somebody else's", async () => {
+    cookie.mockResolvedValueOnce(null)
+    expect(await readBag("today")).toBeNull()
+    expect(today).not.toHaveBeenCalled()
+
+    today.mockResolvedValueOnce(cart({ completed_at: "2026-12-24T09:00:00.000Z" }))
+    expect(await readBag("today")).toBeNull()
+
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {})
+    today.mockRejectedValueOnce(new FetchError("Cart not found", "Not Found", 404))
+    expect(await readBag("today")).toBeNull()
+    expect(store).not.toHaveBeenCalled()
+    expect(logged).not.toHaveBeenCalled()
+    logged.mockRestore()
+  })
+
+  it("has nothing written for a page that the browser only fetches ahead", async () => {
+    for (const purpose of ["prefetch", "prefetch;prerender"]) {
+      vi.mocked(headers).mockResolvedValueOnce(new Headers({ "sec-purpose": purpose }) as never)
+      expect(await readBag("today")).toMatchObject({ subtotal: 125000 })
+    }
+    expect(today).not.toHaveBeenCalled()
   })
 })

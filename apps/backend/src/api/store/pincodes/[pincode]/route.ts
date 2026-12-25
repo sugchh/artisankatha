@@ -1,16 +1,16 @@
-import {
-  IndianPin,
-  type CodBag,
-  type PincodeDTO,
-  type PincodeQueryInput,
-} from "@artisankatha/shared"
+import { IndianPin, type PincodeDTO, type PincodeQueryInput } from "@artisankatha/shared"
 import type { MedusaContainer } from "@medusajs/framework/types"
-import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
+import type { MedusaResponse, MedusaStoreRequest } from "@medusajs/framework/http"
 import { ContainerRegistrationKeys, MedusaError } from "@medusajs/framework/utils"
 
 import { readBag } from "../../../../lib/bag"
-import { deliveryInputFor, lookupPincode, type DispatchPiece } from "../../../../lib/serviceability"
-import type { Query } from "../../../../lib/warehouse"
+import { isCashFull } from "../../../../lib/pay-limits"
+import {
+  deliveryInputFor,
+  lookupPincode,
+  type DispatchPiece,
+  type PincodeLookupInput,
+} from "../../../../lib/serviceability"
 import { shownPieces } from "../../../../modules/catalog/load"
 import { shiprocketClient } from "../../../../modules/shiprocket/client"
 
@@ -20,10 +20,10 @@ import { shiprocketClient } from "../../../../modules/shiprocket/client"
 // the caller's own; the path's PIN code is read here, with the shared rule. The promise counts the
 // longest dispatch lead time among the pieces asked about: the variant chosen on a piece's page,
 // read from the catalogue's shown pieces, so a hidden piece's variant counts for nothing; or the
-// checkout's bag, whose cash on delivery is then the cash offer's answer over its pieces and its
-// total. With neither, a piece ready to ship.
+// checkout's bag, whose cash on delivery is then the cash offer's answer over its pieces, its total and
+// the cash orders its account has on their way (ADR 0195). With neither, a piece ready to ship.
 export async function GET(
-  req: MedusaRequest<unknown, PincodeQueryInput>,
+  req: MedusaStoreRequest<unknown, PincodeQueryInput>,
   res: MedusaResponse<PincodeDTO>
 ) {
   const pincode = IndianPin.safeParse(req.params.pincode)
@@ -34,14 +34,14 @@ export async function GET(
   const { mode, variant_id: variantIds, cart_id: cartId } = req.validatedQuery
   const query = req.scope.resolve(ContainerRegistrationKeys.QUERY)
   const { pieces, cod } = cartId
-    ? await bagAskedAbout(query, cartId)
+    ? await bagAskedAbout(req.scope, cartId, req.auth_context?.actor_id)
     : await variantsAskedAbout(req.scope, variantIds)
   const input = { ...(await deliveryInputFor(query, { pincode: pincode.data, pieces })), mode, cod }
   res.json(await lookupPincode(shiprocketClient(), input))
 }
 
 /** The pieces asked about, and the bag the cash offer judges when the checkout asks. */
-type AskedAbout = Readonly<{ pieces: readonly DispatchPiece[]; cod?: CodBag }>
+type AskedAbout = Readonly<{ pieces: readonly DispatchPiece[]; cod?: PincodeLookupInput["cod"] }>
 
 async function variantsAskedAbout(
   scope: MedusaContainer,
@@ -52,7 +52,15 @@ async function variantsAskedAbout(
   return { pieces: asked.map((piece) => piece.facts) }
 }
 
-async function bagAskedAbout(query: Query, cartId: string): Promise<AskedAbout> {
-  const { pieces, amount_paise } = await readBag(query, cartId)
-  return { pieces, cod: { pieces, amount_paise } }
+/** The middleware checked that the bag is the caller's own, so the account it asks for is the bag's. */
+async function bagAskedAbout(
+  scope: MedusaContainer,
+  cartId: string,
+  customerId: string | undefined
+): Promise<AskedAbout> {
+  const [{ pieces, amount_paise }, cash_full] = await Promise.all([
+    readBag(scope.resolve(ContainerRegistrationKeys.QUERY), cartId),
+    customerId ? isCashFull(scope, customerId) : false,
+  ])
+  return { pieces, cod: { pieces, amount_paise, cash_full } }
 }

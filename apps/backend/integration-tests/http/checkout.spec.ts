@@ -792,7 +792,7 @@ medusaIntegrationTestRunner({
         expect(refused.status).toBe(429)
         expect(refused.data).toMatchObject({
           code: "rate_limited",
-          message: customerMessage("rate_limited"),
+          message: customerMessage("rate_limited", { reason: "holds_an_hour" }),
         })
         expect(refused.headers["retry-after"]).toBe(String(36 * 60))
         expect(await availability([stole.variant_id])).toEqual([
@@ -1084,6 +1084,23 @@ medusaIntegrationTestRunner({
         expect((await cartOf(cartId)).metadata).toEqual(before)
       })
 
+      // The store's own case: each piece of a new cart's body takes metadata of its own at Medusa.
+      it("refuses metadata on a piece of a new cart too, wherever it stands among them", async () => {
+        const stole = await oneOfAKind("items-metadata")
+        const piece = { variant_id: stole.variant_id, quantity: 1 }
+        const noted = { ...piece, metadata: { note: "gift" } }
+        const open = (items: object[]) =>
+          api.post(
+            "/store/carts",
+            { region_id: regionId, items },
+            { headers, validateStatus: () => true }
+          )
+
+        expect((await open([noted])).status).toBe(400)
+        expect((await open([piece, noted])).status).toBe(400)
+        expect((await open([piece])).status).toBe(200)
+      })
+
       it("settles a paid attempt into its order, idempotently, with the attempt id and the promise on the order", async () => {
         const stole = await oneOfAKind("settle")
         const cartId = await bag({ lines: [{ piece: stole }] })
@@ -1351,10 +1368,22 @@ medusaIntegrationTestRunner({
 
       // The courier delivered the order: the operator's Mark as delivered, or
       // the tracking webhook from M8, emits `delivery.created` for the
-      // fulfilment. Fulfilments are created through the Shiprocket provider
-      // from M8, so the order is linked to a fulfilment id of its own here.
+      // fulfilment, which says when it was delivered. Nothing was booked for
+      // it here, so it has a booking of its own making.
       const delivered = async (orderId: string) => {
-        const fulfillmentId = `ful_${randomUUID().replaceAll("-", "")}`
+        const fulfillments = container.resolve(Modules.FULFILLMENT)
+        const { id: fulfillmentId } = await fulfillments.createFulfillment({
+          ...{ location_id: fixture.warehouse_id, provider_id: "shiprocket_shiprocket" },
+          ...{ delivery_address: {}, items: [], labels: [], order: {} },
+          additional_data: {
+            shipment: {
+              ...{ sr_order_ref: orderId, sr_order_id: "1", sr_shipment_id: "1", awb: orderId },
+              tracking_url: "https://shiprocket.co/tracking/1",
+              label_url: "https://shiprocket.co/label/1",
+            },
+          },
+        })
+        await fulfillments.updateFulfillment(fulfillmentId, { delivered_at: new Date() })
         await container.resolve(ContainerRegistrationKeys.LINK).create({
           [Modules.ORDER]: { order_id: orderId },
           [Modules.FULFILLMENT]: { fulfillment_id: fulfillmentId },

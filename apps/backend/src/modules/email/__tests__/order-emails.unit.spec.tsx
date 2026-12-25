@@ -350,6 +350,90 @@ describe("order-cancelled", () => {
     expect(email.text).not.toContain("refund")
   })
 
+  // The store's own (ADR 0191): Razorpay didn't take the refund, and the store sends it by itself.
+  it("says that a refund hasn't started while Razorpay hasn't taken it, in whole or in part, and never that there is nothing to pay", async () => {
+    const written = async (given: object) => {
+      const content = orderCancelled.compose(orderCancelled.data.parse({ ...data, ...given }))
+      const { text } = await renderEmail(content, FRAME)
+      return { preheader: content.preheader, text: text.replace(/\s+/g, " ") }
+    }
+    const all = await written({ refund_paise: 0, owed_paise: 491_263 })
+    expect(all.preheader).toBe(
+      "Nothing will be sent. Your ₹4,912.63 goes back to the account you paid from."
+    )
+    expect(all.text).toContain(
+      "We've cancelled order AK-1042, so nothing will be sent. You paid ₹4,912.63, and all of it goes back to the account you paid from. The refund hasn't started yet: we'll email you as soon as it has."
+    )
+    expect(all.text).not.toMatch(/nothing to pay|working days/)
+
+    const part = await written({ refund_paise: 91_263, owed_paise: 400_000 })
+    expect(part.preheader).toBe(all.preheader)
+    expect(part.text).toContain(
+      "We've started a refund of ₹912.63. The other ₹4,000 you paid goes back to the account you paid from too: that refund hasn't started yet, and we'll email you as soon as it has."
+    )
+  })
+
+  // The store's own (ADR 0191), in the owner's words of 23 December 2026.
+  it("tells the refund to the account from the part the shopper had sent by UPI, in its preview line too", async () => {
+    const written = async (given: object) => {
+      const content = orderCancelled.compose(orderCancelled.data.parse({ ...data, ...given }))
+      const { text } = await renderEmail(content, FRAME)
+      return [content.preheader, text.replace(/\s+/g, " ")] as const
+    }
+    const both =
+      "Nothing will be sent. Your ₹1,598 goes back to the account you paid from, and ₹1,499 to you by UPI."
+    const [started, text] = await written({ refund_paise: 159_800, by_upi_paise: 149_900 })
+    expect(started).toBe(both)
+    expect(text).toContain(
+      "We've cancelled order AK-1042, so nothing will be sent. We've started a refund of ₹1,598 back to the account you paid from. We'll send the other ₹1,499 to you by UPI."
+    )
+    expect(text).not.toMatch(/everything you paid|3,097/)
+
+    const waits = { refund_paise: 0, owed_paise: 159_800, by_upi_paise: 149_900 }
+    const [waiting, owed] = await written(waits)
+    expect(waiting).toBe(both)
+    expect(owed).toContain(
+      "You paid ₹1,598, and all of it goes back to the account you paid from. The refund hasn't started yet: we'll email you as soon as it has. We'll send the other ₹1,499 to you by UPI."
+    )
+
+    // The part by UPI had gone before the cancellation, with an email of its own.
+    const [alone, went] = await written({ refund_paise: 159_800, by_upi_paise: 0 })
+    expect(alone).toBe("Nothing will be sent. Your ₹1,598 goes back to the account you paid from.")
+    expect(went).toContain("We've started a refund of ₹1,598 back to the account you paid from.")
+    expect(went).not.toMatch(/everything you paid|by UPI/)
+  })
+
+  it("speaks of UPI to a shopper who paid in cash", async () => {
+    const written = async (given: object) => {
+      const cash = { ...data, payment_method: "cod", ...given }
+      const content = orderCancelled.compose(orderCancelled.data.parse(cash))
+      const { text } = await renderEmail(content, FRAME)
+      return [content.preheader, text.replace(/\s+/g, " ")]
+    }
+    const [preheader, owed] = await written({ refund_paise: 0, owed_paise: 159_800 })
+    expect(preheader).toBe("Nothing will be sent. Your ₹1,598 goes back to you by UPI.")
+    expect(owed).toContain("You paid ₹1,598, and all of it goes back to you by UPI.")
+    const [, sent] = await written({ refund_paise: 159_800 })
+    expect(sent).toContain("We've sent everything you paid, ₹1,598, back to you by UPI.")
+    expect(sent).not.toContain("the account you paid from")
+  })
+
+  it("names no refund of nothing in its preview line when Razorpay never took the online part", async () => {
+    const given = { refund_paise: 0, owed_paise: 0, by_upi_paise: 149_900 }
+    const { preheader } = orderCancelled.compose(orderCancelled.data.parse({ ...data, ...given }))
+    expect(preheader).toBe("Nothing will be sent. Your ₹1,499 goes back to you by UPI.")
+  })
+
+  // Medusa's cancellation of what was marked as paid sends nobody anything (ADR 0191).
+  it("never says that a cash order's money went when it was marked as paid and nobody has sent it back", async () => {
+    const given = { payment_method: "cod", refund_paise: 0, by_upi_paise: 115_000 }
+    const content = orderCancelled.compose(orderCancelled.data.parse({ ...data, ...given }))
+    const text = (await renderEmail(content, FRAME)).text.replace(/\s+/g, " ")
+    expect(content.preheader).toBe("Nothing will be sent. Your ₹1,150 goes back to you by UPI.")
+    expect(text).toContain("You paid ₹1,150, and all of it goes back to you by UPI.")
+    expect(text).not.toMatch(/We've sent|we'll email|nothing to pay/)
+  })
+
   it("renders hostile values as text, and refuses data off its shape", async () => {
     const hostile = `<script>alert("x")</script>`
     const email = await renderEmail(

@@ -10,7 +10,9 @@ import {
 
 // The cash rules over the courier's answer, in the order they run. First the bag's own, the shared
 // codBagOffer that the bag and the checkout read too: the business record offers cash on
-// delivery, every piece allows it, and the total is within the ceiling. Then a courier collects
+// delivery, every piece allows it, and the total is within the ceiling. Then the account has room for
+// another cash order (ADR 0195), which the delivery check asks and the start counts by itself, under its
+// locks. Then a courier collects
 // cash at the delivery PIN code, and a courier that can't be asked vouches for nothing, so cash
 // waits. Then the phone is an Indian mobile number the operator can confirm the order on. The
 // first rule that fails names the reason the shopper reads. The offer is every rule but the
@@ -28,6 +30,8 @@ export type ServiceabilityAnswer = Readonly<
 
 export type CodOfferInput = CodBag &
   Readonly<{
+    /** Whether the account has as many cash orders on their way as it can. */
+    cash_full?: boolean
     /** The courier's answer for the delivery PIN code, asked just now. */
     serviceability: ServiceabilityAnswer
   }>
@@ -38,6 +42,7 @@ export type CodEligibilityInput = CodOfferInput & Readonly<{ phone: string | nul
 export function codOffer(input: CodOfferInput, business: Business = BUSINESS): CodOfferVerdict {
   const bag = codBagOffer(input, business)
   if (!bag.eligible) return bag
+  if (input.cash_full) return { eligible: false, reason: "cash_orders_open" }
   if (input.serviceability.outcome === "unavailable") {
     return { eligible: false, reason: "serviceability_unavailable" }
   }

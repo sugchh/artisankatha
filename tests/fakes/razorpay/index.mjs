@@ -32,9 +32,21 @@
 //        a refund is created `pending`, and the next read through the API
 //        finds it `processed` with an ARN, as the reconciler's re-read and
 //        Order operations do), `failed` (created `pending`, and the next
-//        read finds it `failed`, as when the bank sends it back) or
-//        `refused` (Razorpay refuses every refund, until the mode is set
-//        back for a re-drive).
+//        read finds it `failed`, as when the bank sends it back, and the
+//        payment has its amount to give again), `refused` (Razorpay refuses
+//        every refund for its low balance, until the mode is set back for a
+//        re-drive), `unheard` (the refund is made, and the connection closes
+//        with no answer) or `away` (503, and no refund is made).
+//
+//        A refund is answered as the real Razorpay answered in test mode on
+//        23 December 2026 (ADR 0191): a receipt is taken once, whatever the
+//        amount, no more is given back than was captured, the words of each
+//        refusal are its own, and a list has the newest refund first, 100 of
+//        them at most, though Razorpay's documents say 10 by default. While
+//        it makes one, which took the real one some 2 seconds, another of the
+//        same payment is "invalid request sent" (24 December 2026). That a
+//        failed refund keeps its receipt is a guess, the harder way: test
+//        mode never fails one.
 //   POST /_fake/orders/:id/outage { reads, after? }
 //        Razorpay down for this order's payments: with `reads: "down"`, the
 //        list of the order's payments and every read of their refunds
@@ -55,6 +67,7 @@
 // is.
 
 import { createHmac, randomBytes } from "node:crypto"
+import { setTimeout } from "node:timers/promises"
 
 const orders = new Map()
 const payments = new Map()
@@ -69,7 +82,14 @@ const SCENARIOS = {
 
 const OUTAGE_RUPEES = 503
 
-const REFUND_MODES = ["processed", "failed", "refused"]
+const REFUND_MODES = ["processed", "failed", "refused", "unheard", "away"]
+
+const MOST_REFUNDS = 100
+/** Long enough for a second request of the same moment to meet the first. */
+const MAKING_MS = 25
+
+const LOW_BALANCE =
+  "Your account does not have enough balance to carry out the refund operation. You can add funds to your account from your Razorpay dashboard or capture new payments."
 
 export async function razorpay(request, response, url) {
   const path = url.pathname.replace(/^\/razorpay/, "").replace(/\/$/, "")
@@ -93,7 +113,9 @@ export async function razorpay(request, response, url) {
   }
   if (request.method === "GET" && (match = path.match(/^\/orders\/([^/]+)\/payments$/))) {
     const order = orders.get(match[1])
-    if (!order) return error(response, 400, "BAD_REQUEST_ERROR", "The id provided does not exist")
+    // The real one lists no payment of an order it doesn't know, and refuses to read that order (seen
+    // in test mode, 23 December 2026).
+    if (!order) return json(response, 200, { entity: "collection", count: 0, items: [] })
     if (down(order)) return error(response, 503, "SERVER_ERROR", "The server encountered an error")
     const items = order.payments.map((id) => payments.get(id)).reverse()
     return json(response, 200, { entity: "collection", count: items.length, items })
@@ -117,6 +139,8 @@ export async function razorpay(request, response, url) {
     const items = entry.refunds
       .filter((r) => r.payment_id === payment.id)
       .map((r) => settled(entry, r))
+      .reverse()
+      .slice(0, Math.min(Number(url.searchParams.get("count") ?? MOST_REFUNDS), MOST_REFUNDS))
     return json(response, 200, { entity: "collection", count: items.length, items })
   }
   if (request.method === "GET" && (match = path.match(/^\/payments\/([^/]+)\/refunds\/([^/]+)$/))) {
@@ -190,33 +214,39 @@ function capture(response, paymentId, body) {
   return json(response, 200, payment)
 }
 
-function refund(response, paymentId, body) {
+async function refund(response, paymentId, body) {
   const payment = payments.get(paymentId)
   if (!payment) return error(response, 400, "BAD_REQUEST_ERROR", "The id provided does not exist")
   const entry = orders.get(payment.order_id)
-  if (entry.refundMode === "refused") {
-    return error(
-      response,
-      400,
-      "BAD_REQUEST_ERROR",
-      "Refund could not be processed. Please try again later"
-    )
+  const refused = (description) => error(response, 400, "BAD_REQUEST_ERROR", description)
+  if (entry.refundMode === "away") {
+    return error(response, 503, "SERVER_ERROR", "The server encountered an error")
   }
-  if (payment.status !== "captured" && payment.status !== "refunded") {
-    return error(response, 400, "BAD_REQUEST_ERROR", "The payment has not been captured")
+  if (entry.refundMode === "refused") return refused(LOW_BALANCE)
+  if (payment.status === "refunded") return refused("The payment has been fully refunded already")
+  if (payment.status !== "captured") {
+    return refused("The payment status should be captured for action to be taken")
+  }
+  const used = (r) => r.payment_id === payment.id && r.receipt === body.receipt
+  if (body?.receipt && entry.refunds.some(used)) {
+    return refused("Duplicate receipt found for this refund request.")
   }
   const amount = body?.amount ?? payment.amount - payment.amount_refunded
   if (!Number.isSafeInteger(amount) || amount < 100) {
-    return error(response, 400, "BAD_REQUEST_ERROR", "The refund amount must be atleast INR 1.00")
+    return refused("The amount must be atleast INR 1.00")
   }
   if (amount > payment.amount - payment.amount_refunded) {
-    return error(
-      response,
-      400,
-      "BAD_REQUEST_ERROR",
-      "The refund amount provided is greater than amount captured"
+    // Alone it is more than was captured, or it is so beside what went back already.
+    return refused(
+      amount > payment.amount
+        ? "The refund amount provided is greater than amount captured"
+        : "The total refund amount is greater than the refund payment amount"
     )
   }
+  if (entry.making) return refused("invalid request sent")
+  entry.making = true
+  await setTimeout(MAKING_MS)
+  entry.making = false
   const created = {
     id: `rfnd_${token()}`,
     entity: "refund",
@@ -224,7 +254,7 @@ function refund(response, paymentId, body) {
     currency: payment.currency,
     payment_id: payment.id,
     notes: body?.notes && Object.keys(body.notes).length > 0 ? body.notes : [],
-    receipt: body?.receipt ?? null,
+    receipt: body?.receipt || null,
     acquirer_data: { arn: null },
     created_at: now(),
     batch_id: null,
@@ -233,10 +263,19 @@ function refund(response, paymentId, body) {
     speed_requested: body?.speed ?? "normal",
   }
   entry.refunds.push(created)
-  payment.amount_refunded += amount
-  payment.refund_status = payment.amount_refunded === payment.amount ? "full" : "partial"
-  if (payment.amount_refunded === payment.amount) payment.status = "refunded"
+  countRefunds(payment, entry)
+  if (entry.refundMode === "unheard") return response.destroy()
   return json(response, 200, created)
+}
+
+// What a payment says of its refunds: one that its bank failed gave its amount back.
+function countRefunds(payment, entry) {
+  payment.amount_refunded = entry.refunds
+    .filter((r) => r.payment_id === payment.id && r.status !== "failed")
+    .reduce((sum, r) => sum + r.amount, 0)
+  const all = payment.amount_refunded === payment.amount
+  payment.refund_status = all ? "full" : payment.amount_refunded > 0 ? "partial" : null
+  payment.status = all ? "refunded" : "captured"
 }
 
 async function control(request, response, url, path) {
@@ -308,6 +347,7 @@ function down(entry) {
 function settled(entry, refund) {
   if (refund.status === "pending" && entry.refundMode === "failed") {
     refund.status = "failed"
+    countRefunds(payments.get(refund.payment_id), entry)
   } else if (refund.status === "pending") {
     refund.status = "processed"
     refund.acquirer_data = { arn: `${Date.now()}`.padStart(14, "7") }
@@ -344,7 +384,9 @@ function pay(entry, body) {
       vpa: "success@razorpay",
       email: "shopper@example.com",
       contact: "+919000090000",
-      notes: body.notes && Object.keys(body.notes).length > 0 ? body.notes : [],
+      // A real payment carries its order's notes when the checkout sends none (seen in test mode,
+      // 23 December 2026).
+      notes: body.notes && Object.keys(body.notes).length > 0 ? body.notes : entry.order.notes,
       fee: status === "captured" ? Math.round(entry.order.amount * 0.02) : null,
       tax: null,
       error_code: status === "failed" ? "BAD_REQUEST_ERROR" : null,

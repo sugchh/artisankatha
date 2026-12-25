@@ -50,7 +50,13 @@ export function recordSentry() {
      */
     async reported(
       id: string,
-      tag: "attempt_id" | "awb" | "order_id" | "order" = "attempt_id"
+      tag:
+        | "attempt_id"
+        | "awb"
+        | "order_id"
+        | "order"
+        | "razorpay_order_id"
+        | "customer_id" = "attempt_id"
     ): Promise<SentryReport[]> {
       await Sentry.flush(5_000)
       return events

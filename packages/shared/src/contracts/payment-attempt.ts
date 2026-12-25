@@ -1,7 +1,7 @@
 import { z } from "zod"
 
 import { PAYMENT_PROVIDERS } from "../payment"
-import { ATTEMPT_END_REASONS, PAYMENT_ATTEMPT_STATUSES } from "../payment-attempt"
+import { ATTEMPT_END_REASONS, PAYMENT_ATTEMPT_STATUSES, REFUND_REASONS } from "../payment-attempt"
 import { PaiseAmount } from "./paise"
 
 // The payment attempt's routes (ADR 0137). POST /store/carts/:id/payment-attempts starts or resumes
@@ -41,6 +41,13 @@ export const PaymentAttemptConfirmBody = z.union([RazorpayCheckoutFields, z.stri
 
 export type PaymentAttemptConfirmBody = z.output<typeof PaymentAttemptConfirmBody>
 
+// The backend's words for the two confirms that it refuses for what the browser sent, whichever browser
+// that is: an attempt that isn't the caller's, or is nobody's, and three fields that Razorpay didn't sign
+// for it. The SDK's error keeps a refusal's words and no code, so the storefront tells the two by them
+// from a refusal that is the store's own fault, which it reports (ADR 0150).
+export const SIGNATURE_REFUSED = "Invalid Razorpay payment signature"
+export const attemptNotFound = (id: string) => `Payment attempt with id '${id}' not found`
+
 // What the storefront opens Razorpay's window with: the store's key id, the attempt's Razorpay
 // order, its amount in paise and the currency. Present while a prepaid attempt is live; null for
 // cash on delivery and once the attempt has ended.
@@ -57,7 +64,8 @@ export type RazorpayCheckoutOptions = z.output<typeof RazorpayCheckoutOptions>
 // `amount_paise` is the one amount charged; `late` marks an attempt whose payment came after its
 // deadline and took its pieces again; `order` is set once the attempt became an order. `cart_id` names
 // the bag the attempt was for, so the storefront clears its cart cookie only when that bag became the
-// order (ADR 0138).
+// order (ADR 0138). `refund_reason` says why a payment is given back, and is there only once it is
+// (ADR 0190).
 export const PaymentAttemptResponse = z.object({
   attempt_id: z.string().min(1),
   cart_id: z.string().min(1),
@@ -69,6 +77,7 @@ export const PaymentAttemptResponse = z.object({
   late: z.boolean(),
   razorpay: RazorpayCheckoutOptions.nullable(),
   order: z.object({ id: z.string().min(1) }).nullable(),
+  refund_reason: z.enum(REFUND_REASONS).optional(),
 })
 
 export type PaymentAttemptDTO = z.output<typeof PaymentAttemptResponse>

@@ -183,6 +183,26 @@ medusaIntegrationTestRunner({
       })
     })
 
+    it("a backend whose Redis is emptied under it has both its jobs scheduled again within a minute", async () => {
+      // Medusa's workflow engine keeps when each job runs next here (src/lib/job-schedules.ts).
+      const scheduled = () => redisClient().zrange("bull:medusa-workflows-jobs:repeat", 0, -1)
+      const both = ["schedule_job-finish-follow-ups", "schedule_job-reconcile-payment-attempts"]
+      const backend = await startBackend(dbConfig.clientUrl)
+      try {
+        expect((await scheduled()).sort()).toEqual(both)
+
+        await emptyWorkerRedis(process.env.REDIS_URL)
+        expect(await scheduled()).toEqual([])
+        await eventually(async () => (await scheduled()).length === both.length, SLOW_MS)
+
+        expect((await scheduled()).sort()).toEqual(both)
+        expect(await backend.answers()).toBe(true)
+      } finally {
+        await killBackends()
+        await dbConnection.raw("delete from workflow_execution")
+      }
+    })
+
     it("refund-attempt has the refund's event in Redis before its process ends", async () => {
       const checkout = getContainer().resolve<CheckoutModuleService>(CHECKOUT_MODULE)
       const refused = await checkout.createPaymentAttempts({

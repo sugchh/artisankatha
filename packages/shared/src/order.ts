@@ -1,5 +1,5 @@
 import { pieces } from "./copy"
-import { formatINR, formatINRTakenOff, paise, type Paise } from "./money"
+import { formatINR, formatINRTakenOff, paise, splitPaise, toPaise, type Paise } from "./money"
 import { PAYMENT_METHOD_NAMES, type PaymentProvider } from "./payment"
 
 // The order as its buyer follows it: the stages it passes, the steps its timeline walks, its sums
@@ -44,12 +44,20 @@ export type OrderStep = (typeof ORDER_STEPS)[number]
 export const ORDER_STEP_STATES = ["done", "current", "upcoming"] as const
 export type OrderStepState = (typeof ORDER_STEP_STATES)[number]
 
-/** An order's sums, every amount in paise. */
+/**
+ * An order's sums, every amount in paise. The rows add up: the subtotal less the discount, with the
+ * delivery and what was paid for pieces that an edit took out, less what isn't paid yet, is the total.
+ */
 export type OrderTotals = Readonly<{
   subtotal_paise: Paise
   discount_paise: Paise
   delivery_paise: Paise
+  /** What the buyer was charged. */
   total_paise: Paise
+  /** What was paid for pieces that an edit took out since. Its refund is a line of its own. */
+  taken_out_paise?: Paise
+  /** What the order comes to beyond what was charged, as for a piece that an edit added. */
+  unpaid_paise?: Paise
 }>
 
 /**
@@ -66,12 +74,61 @@ export function orderTotals(subtotal: Paise, delivery: Paise, charged: Paise): O
   }
 }
 
+/** What an order's page and emails add up, in Medusa's rupees. */
+export type OrderPrices = Readonly<{
+  /** Each line: the price of all its pieces, and what a promotion takes off them. */
+  lines: readonly Readonly<{ price: number; discount: number }>[]
+  delivery: number
+  /** What the buyer was charged. */
+  charged: Paise
+}>
+
+/** Medusa keeps fractions of a paisa, so an order and its payments can round a paisa apart. */
+const ROUNDING_PAISE = 1
+
+/**
+ * An order's lines and its sums, worked out once from what its pieces cost (ADR 0194). The order is
+ * rounded to paise once, as its payment was, and its lines and its delivery add up to it. When it
+ * comes to something else than the buyer was charged, an edit changed it since, and the difference
+ * is named for what it is: no page passes it off as a discount.
+ */
+export function orderAmounts({ lines, delivery, charged }: OrderPrices): Readonly<{
+  /** What the buyer pays for each line, in the lines' order. */
+  lines: Paise[]
+  totals: OrderTotals
+}> {
+  const nets = lines.map(({ price, discount }) => price - discount)
+  const sum = (amounts: readonly number[]) => amounts.reduce((all, one) => all + one, 0)
+  const worked = toPaise(sum(nets) + delivery)
+  const apart = charged - worked
+  const comesTo = Math.abs(apart) <= ROUNDING_PAISE ? charged : worked
+  const parts = splitPaise([...nets, delivery], comesTo)
+  const delivery_paise = parts.pop()!
+  // The pieces' own price, and without a promotion what they come to: a rounding is no discount.
+  const hasDiscount = toPaise(sum(lines.map(({ discount }) => discount))) > 0
+  const subtotal = hasDiscount
+    ? toPaise(sum(lines.map(({ price }) => price)))
+    : paise(comesTo - delivery_paise)
+  return {
+    lines: parts,
+    totals: {
+      ...orderTotals(subtotal, delivery_paise, comesTo),
+      total_paise: charged,
+      ...(charged > comesTo && { taken_out_paise: paise(charged - comesTo) }),
+      ...(charged < comesTo && { unpaid_paise: paise(comesTo - charged) }),
+    },
+  }
+}
+
 /** The delivery's amount as a summary writes it: "Free" at nought. */
 export function deliveryAmount(delivery: Paise): string {
   return delivery === 0 ? "Free" : formatINR(delivery)
 }
 
-/** A summary's rows above its total: Subtotal, Discount while there is one, and Delivery. */
+/**
+ * A summary's rows above its total: Subtotal, Discount while there is one, and Delivery; then what an
+ * edit changed since the order was paid, while it did.
+ */
 export function summaryRows(
   totals: OrderTotals
 ): readonly Readonly<{ label: string; amount: string }>[] {
@@ -81,6 +138,12 @@ export function summaryRows(
       ? [{ label: "Discount", amount: formatINRTakenOff(totals.discount_paise) }]
       : []),
     { label: "Delivery", amount: deliveryAmount(totals.delivery_paise) },
+    ...(totals.taken_out_paise
+      ? [{ label: "Pieces taken out", amount: formatINR(totals.taken_out_paise) }]
+      : []),
+    ...(totals.unpaid_paise
+      ? [{ label: "Not paid yet", amount: formatINRTakenOff(totals.unpaid_paise) }]
+      : []),
   ]
 }
 
@@ -98,6 +161,49 @@ export function paymentSentence(method: PaymentProvider, total: Paise): string {
   return method === "cod"
     ? `${PAYMENT_METHOD_NAMES.cod}. Pay ${formatINR(total)} to the courier when your order arrives. ${COD_CONFIRMATION_CALL}`
     : "Paid online."
+}
+
+/**
+ * What a cancelled order still owes the shopper, on its page and in the cancelled email: what has
+ * gone back already, when some has, what hasn't, and that an email says so once it has. The store
+ * sends it again by itself (ADR 0191), so it asks nothing of the shopper.
+ */
+export function refundOwedSentence(
+  method: PaymentProvider,
+  { started, owed }: Readonly<{ started: Paise; owed: Paise }>
+): string {
+  const by = method === "cod" ? "to you by UPI" : "to the account you paid from"
+  return started > 0
+    ? `We've started a refund of ${formatINR(started)}. The other ${formatINR(owed)} you paid goes back ${by} too: that refund hasn't started yet, and we'll email you as soon as it has.`
+    : `You paid ${formatINR(owed)}, and all of it goes back ${by}. The refund hasn't started yet: we'll email you as soon as it has.`
+}
+
+/**
+ * What a cancelled order gives back when the operator had marked some of it as paid (ADR 0191), which
+ * is theirs to send by UPI: `by_upi`. Of an order paid online, the refund to the account comes first,
+ * begun or not, in the owner's words. Of a part that went by UPI before the cancellation `by_upi` is
+ * nought, and nothing more is said: it had an email of its own. A cash order's money all goes back by
+ * UPI, and no email follows for what was marked as paid.
+ */
+export function refundPartsSentence(
+  method: PaymentProvider,
+  { started, owed, by_upi }: Readonly<{ started: Paise; owed: Paise; by_upi: Paise }>
+): string {
+  if (method === "cod") {
+    if (by_upi === 0 || owed > 0)
+      return refundOwedSentence(method, { started, owed: paise(owed + by_upi) })
+    return started > 0
+      ? `We'll send the other ${formatINR(by_upi)} to you by UPI.`
+      : `You paid ${formatINR(by_upi)}, and all of it goes back to you by UPI.`
+  }
+  if (started + owed === 0) return `We'll send ${formatINR(by_upi)} to you by UPI.`
+  const account =
+    owed > 0
+      ? refundOwedSentence(method, { started, owed })
+      : `We've started a refund of ${formatINR(started)} back to the account you paid from.`
+  return by_upi > 0
+    ? `${account} We'll send the other ${formatINR(by_upi)} to you by UPI.`
+    : account
 }
 
 /** What a line says under its title: its option, its count, made to order, and what comes with it. */

@@ -93,6 +93,38 @@ describe("payment-refunded-unavailable", () => {
     }
   })
 
+  // The store's own cases (ADR 0190).
+  it("says that the store couldn't make the order, that the fault is its own, and that the bag waits", async () => {
+    const content = paymentRefundedUnavailable.compose(
+      paymentRefundedUnavailable.data.parse({ ...data, reason: "order_not_made" })
+    )
+    const email = await renderEmail(content, FRAME)
+
+    expect(email.subject).toBe("We've started your ₹1,349 refund")
+    expect(content.preheader).toBe("We couldn't make your order, so we're refunding ₹1,349.")
+    expect(content.heading).toBe("We couldn't make your order")
+    for (const line of [
+      "Asha, your payment of ₹1,349 reached us, but something went wrong on our side and we couldn't make your order. We're sorry.",
+      "We've started a ₹1,349 refund, back to the account you paid from. It should reach you within 5 to 7 working days, often sooner.",
+      "Your bag is as you left it. To order what's in it now, open it and press Pay again.",
+      "Open your bag https://artisankatha.example/bag",
+    ]) {
+      expect(email.text).toContain(line)
+    }
+  })
+
+  it("asks nobody to pay again whose bag became an order meanwhile", async () => {
+    for (const reason of ["bag_changed", "order_not_made"] as const) {
+      const ordered = { ...data, reason, bag_url: null }
+      const content = paymentRefundedUnavailable.compose(
+        paymentRefundedUnavailable.data.parse(ordered)
+      )
+      const email = await renderEmail(content, FRAME)
+      expect(email.text).toContain("We've started a ₹1,349 refund")
+      expect(email.text).not.toMatch(/Pay again|Open your bag/)
+    }
+  })
+
   it("writes a refund of part of a rupee as the exact amount", async () => {
     const content = paymentRefundedUnavailable.compose(
       paymentRefundedUnavailable.data.parse({ ...data, amount_paise: 141_063 })

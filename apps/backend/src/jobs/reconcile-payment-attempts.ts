@@ -5,7 +5,8 @@ import { runReconciler } from "../lib/reconcile-attempts"
 import { reportFailure } from "../lib/report"
 
 // The job that finishes late payments and refunds (ADR 0138), every two minutes, under its lock
-// (src/lib/reconcile-attempts.ts). The schedule reads the same in any time zone. A visit that
+// (src/lib/reconcile-attempts.ts). The schedule reads the same in any time zone. It starts with a
+// second, past those in which Razorpay turns calls away (ADR 0191). A visit that
 // fails is reported with the attempt's id, and a run that stops before its visits with none: while
 // every run stops, no late payment is finished.
 export default async function reconcilePaymentAttemptsJob(container: MedusaContainer) {
@@ -20,5 +21,5 @@ export default async function reconcilePaymentAttemptsJob(container: MedusaConta
 
 export const config = {
   name: "reconcile-payment-attempts",
-  schedule: "*/2 * * * *",
+  schedule: "40 */2 * * * *",
 }

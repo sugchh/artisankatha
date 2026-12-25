@@ -26,6 +26,13 @@ import { isOrderLinkToken } from "@/lib/order"
  */
 export const READ_DEADLINE_MS = 10_000
 
+/**
+ * How long a page that opens waits for the backend to bring its bag up to date (ADR 0194). It then shows
+ * the bag as it stands, so no page is slow or fails for it. The backend itself waits a second at the
+ * most for a bag that something else has.
+ */
+export const OPENING_DEADLINE_MS = 1_500
+
 /** A read's query: each value goes into the address as `name=value`, and a list as `name[0]=value`. */
 export type StoreQuery = Readonly<Record<string, string | number | readonly string[] | undefined>>
 
@@ -90,12 +97,37 @@ export async function readStore<T>(
   query?: StoreQuery,
   headers?: Readonly<Record<string, string>>
 ): Promise<T> {
+  return askStore(schema, path, READ_DEADLINE_MS, { query, headers })
+}
+
+/**
+ * POSTs to a Store API route that brings something up to date as its page opens, within that page's short
+ * deadline, and gives what the route answers, read as `readStore` reads it.
+ */
+export async function openStore<T>(
+  schema: ZodType<T>,
+  path: StorePath,
+  query?: StoreQuery,
+  headers?: Readonly<Record<string, string>>
+): Promise<T> {
+  return askStore(schema, path, OPENING_DEADLINE_MS, { method: "POST", query, headers })
+}
+
+async function askStore<T>(
+  schema: ZodType<T>,
+  path: StorePath,
+  deadlineMs: number,
+  {
+    headers,
+    ...ask
+  }: Readonly<{ method?: "POST"; query?: StoreQuery; headers?: Readonly<Record<string, string>> }>
+): Promise<T> {
   try {
     // The SDK's own methods, such as store.product.list, call this same fetch, but take no signal.
     const answer: unknown = await medusa().client.fetch(path, {
-      query,
+      ...ask,
       headers: headers && { ...headers },
-      signal: AbortSignal.timeout(READ_DEADLINE_MS),
+      signal: AbortSignal.timeout(deadlineMs),
     })
     return schema.parse(answer)
   } catch (error) {

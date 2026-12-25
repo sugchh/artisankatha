@@ -1,12 +1,43 @@
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 
+import { LONGEST_JOB_MS } from "./lease"
 import type { Run } from "./tries"
 
 // A job under a lock that another run may hold, where "held" is an answer and no failure: the
 // reconciler leaves its run to the one holding the lock (ADR 0138), and an email is left to the run
 // that is sending it (ADR 0164). Medusa's locking module says "held" with an error alone, which is
 // read here and nowhere else.
+//
+// The order that locks are taken in, for whoever holds one and asks for another (ADR 0192). Each only
+// ever waits for one further down its line, so no two wait for each other. A new one goes in here.
+//
+//   a job's own                  finish-follow-ups, reconcile-payment-attempts
+//   an order's parcel            shipment:<order>           Create shipment, Cancel order, a courier's
+//                                                           scan, Admin's Mark as shipped, Mark as
+//                                                           delivered, Receive the parcel and cancel of
+//                                                           a fulfilment, undo-capture
+//   an order's refunds           order-refunds:<order>      Refund, the follow-up job, an edit or a return
+//                                                           as it is opened or confirmed, and inside the
+//                                                           parcel's whatever holds that
+//   a payment attempt            payment-attempt:<attempt>  settle, the refund of an attempt
+//   its cart                     the cart's id              settle, Pay, Medusa's completion
+//   the making of its order      making-order:<cart>        settle
+//   the account that pays        hold-allowance:<account>   Pay
+//   a cash order's number        cash-orders:<sha256>       Pay, with the account's, in one go (ADR 0195)
+//   its pieces                   the inventory items' ids   settle, Pay, Medusa's own steps, whatever
+//                                                           moves an order's parcel
+//   a payment on an order        cod-capture:<order>        settle, Create shipment, Admin's buttons,
+//                                                           undo-capture
+//   an order's tax documents     tax:<order>                Create shipment, the corrections
+//   the numbers of a year        invoice:<series>:<year>    whatever issues a document
+//
+// An order's refunds and an attempt are never held together, and the line gives them a place all the
+// same. Nothing else is asked for under the lock of the scans that a shipment keeps (`scans:<awb>`), or of
+// an email. Medusa takes the order's own id for an edit and a delivery, and asks for more under it: the
+// pieces' ids as an edit is confirmed, the fulfilment's as a parcel is delivered. That one it takes under
+// a scan's lock too (`courier:<awb>`). Nobody who holds a piece or a fulfilment asks for the order's id,
+// so no two wait for each other there either.
 
 /**
  * Medusa's words when a lock is held past the wait, from its in-memory and its Redis locking alike,
@@ -22,6 +53,8 @@ export type LockTimes = Readonly<{
    * this soon. A run renews its lock for as long as it lasts, so a long job keeps it.
    */
   expire: number
+  /** How long a run may take at the most, where that isn't what lib/lease.ts says for all. */
+  longestMs?: number
 }>
 
 /** What came of a run: the job's answer, or that another run held the lock past the wait. */
@@ -54,7 +87,7 @@ export async function runUnderLock<Answer>(
 }
 
 /** A second run leaves after a second. A process that dies frees the lock within 2 minutes. */
-const JOB_LOCK: LockTimes = { timeout: 1, expire: 120 }
+const JOB_LOCK: LockTimes = { timeout: 1, expire: 120, longestMs: LONGEST_JOB_MS }
 
 /**
  * One run of a scheduled job, under a lock of the job's name: Medusa may start a run while another

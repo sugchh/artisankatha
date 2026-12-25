@@ -75,6 +75,12 @@ export const applyTrackingEventWorkflow = createWorkflow(
     })
 
     releaseLockStep({ key }).config({ continueOnPermanentFailure: true })
-    return new WorkflowResponse(transform({ read }, ({ read }) => ({ outcome: read.outcome })))
+    return new WorkflowResponse(
+      transform({ read }, ({ read }) => ({
+        outcome: read.outcome,
+        order_id: read.order_id,
+        undelivered: read.undelivered,
+      }))
+    )
   }
 )

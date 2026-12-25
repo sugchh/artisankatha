@@ -1,16 +1,20 @@
 import { randomUUID } from "node:crypto"
 
 import {
+  BUSINESS,
   CLIENT_IP_HEADER,
   TURNSTILE_TOKEN_HEADER,
   toPaise,
+  type PaymentProvider,
   type ShipmentBodyInput,
 } from "@artisankatha/shared"
 import type { MedusaContainer } from "@medusajs/framework/types"
-import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
+import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
+import { createOrderWorkflow, type CreateOrderWorkflowInput } from "@medusajs/medusa/core-flows"
 
 import { checkoutAddress } from "./address"
 import { PIECE_PARCEL, type CreatedPiece } from "./catalog"
+import { eventsHaveRun } from "./events"
 import type { standInRazorpay } from "./razorpay"
 import { eventually } from "./ses"
 import { clientIp, shopper } from "./shopper"
@@ -55,6 +59,11 @@ export type OrderPlacerDeps = Readonly<{
 export type OrderPlacer = ReturnType<typeof orderPlacer>
 
 export function orderPlacer({ api, headers, regionId, razorpay }: OrderPlacerDeps) {
+  // An account has three cash orders on their way at the most (ADR 0195). A suite that places more with
+  // one account stands for a shopper whose earlier orders arrived, so that limit is out of its way.
+  // pay-limits.spec.ts holds the store to the limit, and places its orders itself.
+  jest.replaceProperty(BUSINESS.pay_limits, "open_cash_orders", 1_000)
+
   /**
    * A bag of the account whose token `owner` carries, delivered to `pin`, with the promotion `code`
    * when there is one: its id and total.
@@ -119,9 +128,14 @@ export function orderPlacer({ api, headers, regionId, razorpay }: OrderPlacerDep
     const from = { headers: { ...as.headers, [CLIENT_IP_HEADER]: clientIp() } }
     const body = { provider: "razorpay", total_paise: toPaise(total) }
     const { data: started } = await api.post(`/store/carts/${cartId}/payment-attempts`, body, from)
-    const pay = async () => {
+    const pay = async (details: Readonly<{ created_at?: number }> = {}) => {
       // A payment id of its own, so the stand-in never reads another order's payment for this one.
-      const paid = razorpay.pay({ id: `pay_${randomUUID().replaceAll("-", "").slice(0, 14)}` })
+      // And the order of its own press, though another shopper pressed Pay since.
+      const paid = razorpay.pay({
+        id: `pay_${randomUUID().replaceAll("-", "").slice(0, 14)}`,
+        order_id: started.razorpay.order_id,
+        ...details,
+      })
       const confirm = `/store/payment-attempts/${started.attempt_id}/confirm`
       const { data: confirmed } = await api.post(confirm, {}, from)
       return { paid, confirmed }
@@ -130,13 +144,17 @@ export function orderPlacer({ api, headers, regionId, razorpay }: OrderPlacerDep
   }
 
   return {
-    /** A cash-on-delivery order by the account whose token `owner` carries; its id. */
+    /**
+     * A cash-on-delivery order by the account whose token `owner` carries, with the promotion `code`
+     * when there is one; its id.
+     */
     async placedCod(
       lines: readonly Line[],
       pin: DeliveryPin,
-      owner: Record<string, string>
+      owner: Record<string, string>,
+      code?: string
     ): Promise<string> {
-      const { cartId, as, total } = await deliveredBag(lines, pin, owner)
+      const { cartId, as, total } = await deliveredBag(lines, pin, owner, code)
       // The total the checkout page shows, as Place order sends it, from an address of its own,
       // with the security check's token (ADR 0135).
       const body = { provider: "cod", total_paise: toPaise(total) }
@@ -150,6 +168,8 @@ export function orderPlacer({ api, headers, regionId, razorpay }: OrderPlacerDep
       const { data: placed } = await api.post(`/store/carts/${cartId}/payment-attempts`, body, from)
       return placed.order.id
     },
+
+    deliveredBag,
 
     pressedPay,
 
@@ -186,7 +206,62 @@ export function orderPlacer({ api, headers, regionId, razorpay }: OrderPlacerDep
         charged: paid.amount,
       }
     },
+
+    /**
+     * An order whose first making failed just after its payment online was captured, so Medusa
+     * cancelled that payment and asked Razorpay to refund it. The shopper, whose token `owner`
+     * carries, then paid for the same bag again, online or in cash: the order's id.
+     */
+    async paidAgain(
+      container: MedusaContainer,
+      lines: readonly Line[],
+      pin: DeliveryPin,
+      owner: Record<string, string>,
+      provider: PaymentProvider,
+      refund: "processed" | "refused"
+    ): Promise<string> {
+      const { cartId, as, total, started, pay } = await pressedPay(lines, pin, owner)
+      razorpay!.refundMode(started.razorpay.order_id, refund)
+      const write = jest
+        .spyOn(container.resolve(Modules.ORDER), "addOrderTransactions")
+        .mockRejectedValueOnce(new Error("Connection terminated unexpectedly"))
+      // Medusa's refund ends the attempt (ADR 0190). A refused one leaves it to the store's job.
+      const status = refund === "processed" ? "refund_pending" : "settling"
+      expect((await pay()).confirmed).toMatchObject({ status, order: null })
+      write.mockRestore()
+      const { data: again } = await api.post(
+        `/store/carts/${cartId}/payment-attempts`,
+        { provider, total_paise: toPaise(total) },
+        { headers: { ...as.headers, [TURNSTILE_TOKEN_HEADER]: PASSING_TOKEN } }
+      )
+      if (provider === "razorpay") {
+        razorpay!.pay({ id: `pay_Again${cartId.slice(-9)}` })
+        const confirm = `/store/payment-attempts/${again.attempt_id}/confirm`
+        again.order = (await api.post(confirm, {}, as)).data.order
+      }
+      await eventsHaveRun()
+      return again.order.id
+    },
   }
+}
+
+/**
+ * A draft order as Medusa's own route made one, before the store refused that (ADR 0195): its id.
+ */
+export async function draftOrder(
+  container: MedusaContainer,
+  draft: Readonly<{
+    region_id: string
+    email: string
+    items?: readonly Readonly<{ variant_id: string; quantity: number }>[]
+  }>
+): Promise<string> {
+  // As Medusa's route sends it. The workflow's type asks for a title and a price, and has no draft.
+  const input = { ...draft, currency_code: "inr", status: "draft", is_draft_order: true }
+  const { result } = await createOrderWorkflow(container).run({
+    input: input as unknown as CreateOrderWorkflowInput,
+  })
+  return result.id
 }
 
 /**

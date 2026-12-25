@@ -285,6 +285,44 @@ describe("invoiceSnapshot", () => {
     ).toThrow("Order order_1's delivery was taxed at 18%, the rate of none of its pieces")
   })
 
+  // The store's own case (ADR 0192): Edit order took out the piece whose rate the delivery had taken.
+  it("states the delivery at the highest rate of what the parcel carries once the piece at its own rate was taken out, at the price that was paid", () => {
+    const left = [item(), item({ item_id: "ordli_2", total: 499, tax_lines: intra(3) })]
+    const order = { items: left, total: 1499 + 499 + 99 }
+    const shipping = { total: 99, tax_lines: intra(18) }
+    const edited = invoiceSnapshot(source({ ...order, shipping, taken_out: [intra(18)] }))
+    // ₹99 with 5% in it, as if the parcel had been that from the start.
+    expect(edited.shipping).toMatchObject({
+      ...{ line_total_paise: 9_900, taxable_paise: 9_429, rate_bp: 500, hsn: "5208" },
+      ...{ cgst_paise: 235, sgst_paise: 236, igst_paise: 0 },
+    })
+    expect(edited).toEqual(
+      invoiceSnapshot(source({ ...order, shipping: { total: 99, tax_lines: intra(5) } }))
+    )
+    // A piece of another rate that was taken out explains nothing.
+    expect(() => invoiceSnapshot(source({ ...order, shipping, taken_out: [intra(3)] }))).toThrow(
+      "Order order_1's delivery was taxed at 18%, the rate of none of its pieces"
+    )
+  })
+
+  // The store's own case (ADR 0192): Admin's Edit shipping address across the seller's state line.
+  it("refuses an order whose address has crossed the line that its GST was charged by, and takes one inside it", () => {
+    const why = (tax: string, where: string, now: string) =>
+      `Order #1042 was charged ${tax}, as a delivery ${where} West Bengal is, and its address is in ${now} now. No invoice could state both, so it isn't shipped. “An order that Create shipment refuses” in deploy/README.md says what to do.`
+    expect(() => invoiceSnapshot(source({ shipping_address: PUNE }))).toThrow(
+      why("CGST and SGST", "inside", "Maharashtra")
+    )
+    const away = {
+      items: [item({ tax_lines: inter(5) })],
+      shipping: { total: 99, tax_lines: inter(5) },
+    }
+    expect(() => invoiceSnapshot(source(away))).toThrow(why("IGST", "outside", "West Bengal"))
+    const BENGALURU = { ...PUNE, city: "Bengaluru", province: "in-ka", postal_code: "560001" }
+    expect(
+      invoiceSnapshot(source({ ...away, shipping_address: BENGALURU })).place_of_supply_code
+    ).toBe("29")
+  })
+
   // The store's own case: the learner's development orders from before lesson 109 carry no tax
   // lines, and the operator's script says which line and which order, and why.
   it("names the line and the order charged no GST, as an order placed before GST was", () => {
@@ -298,6 +336,63 @@ describe("invoiceSnapshot", () => {
     expect(() => invoiceSnapshot(source({ shipping: { total: 99, tax_lines: [] } }))).toThrow(
       "The delivery in order #1042 has no tax lines"
     )
+  })
+})
+
+// The store's own cases (ADR 0192): money given back before the invoice, as for goodwill, lowers the
+// order's total and leaves its lines as they were (Medusa's credit lines). The invoice states what the
+// order comes to, so no credit note follows it.
+describe("an invoice after money was given back", () => {
+  const lineTotals = (changes: Partial<InvoiceSource>) => {
+    const { lines, shipping, totals } = invoiceSnapshot(source(changes))
+    return {
+      lines: lines.map((line) => line.line_total_paise),
+      delivery: shipping?.line_total_paise ?? null,
+      total: totals.total_paise,
+    }
+  }
+  const twoPieces = [
+    item({ item_id: "ordli_1", total: 1499 }),
+    item({ item_id: "ordli_2", total: 999, unit_price: 999 }),
+  ]
+
+  it("takes it off the piece, whose tax is then that of what is left, and leaves the delivery", () => {
+    const { lines, shipping, totals } = invoiceSnapshot(source({ total: 1398, credited: 200 }))
+    expect(lines[0]).toMatchObject({
+      line_total_paise: 129_900,
+      taxable_paise: 123_714,
+      cgst_paise: 3_093,
+      sgst_paise: 3_093,
+      mrp_paise: 149_900,
+    })
+    expect(shipping).toMatchObject({ line_total_paise: 9_900 })
+    expect(totals.total_paise).toBe(139_800)
+  })
+
+  it("shares it over the pieces in proportion, to the paisa, and takes from the delivery only what they haven't left", () => {
+    // ₹200 over ₹1,499 and ₹999 is ₹120.016 and ₹79.984.
+    expect(lineTotals({ items: twoPieces, total: 2397, credited: 200 })).toEqual({
+      ...{ lines: [137_898, 91_902], delivery: 9_900, total: 239_700 },
+    })
+    // A discount's fractions of a paisa: 1,311.625 and 99, less 100.
+    expect(
+      lineTotals({ items: [item({ total: 1311.625 })], total: 1310.625, credited: 100 })
+    ).toEqual({ lines: [121_163], delivery: 9_900, total: 131_063 })
+  })
+
+  it("is refused when nothing is left of the pieces' price, since the order was refunded", () => {
+    for (const [total, credited] of [
+      [0, 1598],
+      [99, 1499],
+    ] as const) {
+      expect(() => invoiceSnapshot(source({ total, credited }))).toThrow(
+        "Order #1042 was refunded, and a refunded order is never invoiced"
+      )
+    }
+  })
+
+  it("still refuses lines that don't add up once it is taken off", () => {
+    expect(() => invoiceSnapshot(source({ total: 1398, credited: 199 }))).toThrow(/add up/)
   })
 })
 

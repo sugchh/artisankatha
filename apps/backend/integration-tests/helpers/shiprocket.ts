@@ -96,6 +96,12 @@ export function standInShiprocket(): void {
   beforeAll(async () => {
     await redisClient().del(SHIPROCKET_CACHE.token.key, ...COURIER_PINS.flatMap(courierCacheKeysOf))
   })
+  // The runner gives each case the suite's database as it was before the first, so its orders start at
+  // the same number again. Shiprocket's account starts anew with it.
+  beforeEach(async () => {
+    const forgotten = await fetch(`${API}/_fake/forget`, { method: "POST" })
+    if (!forgotten.ok) throw new Error(`the fake Shiprocket answered ${forgotten.status}`)
+  })
 }
 
 /** The adhoc order as the fake Shiprocket was sent it, with the ids and the status the fake gave it. */

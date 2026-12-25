@@ -26,6 +26,7 @@ import {
   MedusaError,
   PaymentActions,
   PaymentSessionStatus,
+  RefundStatus,
 } from "@medusajs/framework/utils"
 import { z } from "@medusajs/framework/zod"
 
@@ -39,12 +40,19 @@ import {
   createRazorpayClient,
   type RazorpayApi,
   type RazorpayPayment,
+  type RazorpayRefund,
 } from "./client"
 import {
+  REFUND_REFUSED,
+  REFUND_UNRECORDED,
   RecordedRefund,
   choosePayment,
+  isRefundId,
+  isTheRefundOf,
   paymentMismatch,
+  refundCodeOf,
   refundOnce,
+  takeRefund,
   type ExpectedPayment,
 } from "./payments"
 import { isSigned, signedBody } from "./signature"
@@ -68,8 +76,12 @@ export type RazorpayAccount = Readonly<{
 
 // What the provider keeps of a session's data, which Medusa holds as an object of any shape and
 // passes back with every call. A browser can write to it: the order it names counts only once
-// Razorpay ties that order to the session, and anything else it wrote is dropped here.
+// Razorpay ties that order to the session, and anything else it wrote is dropped here. The attempt is
+// the start's own: a session that a browser starts, whose attempt it could name, makes no order
+// (ADR 0137). The payment keeps it, and an order counts the payments of its own attempt alone
+// (paidForOrder, ADR 0168).
 const Session = z.object({
+  attempt_id: z.string().optional().catch(undefined),
   key_id: z.string().optional().catch(undefined),
   razorpay_order_id: z.string().regex(/^order_\w+$/),
   amount: z.number().int().nonnegative(),
@@ -90,6 +102,13 @@ type SessionStore = {
     config: { select: string[] }
   ): Promise<{ provider_id: string; data?: Data | null }[]>
 }
+/** The payment module's refunds, read to tell whether the store knows of one that Razorpay holds. */
+type RefundStore = {
+  list(
+    filters: { $or: ({ id: string[] } | { idempotency_key: string[] })[] },
+    config: { select: string[] }
+  ): Promise<{ id: string; idempotency_key?: string | null; status: string }[]>
+}
 // What the start of a payment puts in a session's data, beside the session's id that Medusa adds.
 const AttemptSession = z.object({
   attempt_id: z.string().min(1),
@@ -109,6 +128,7 @@ export default class RazorpayProvider extends AbstractPaymentProvider {
 
   private readonly account: RazorpayAccount
   private readonly sessions: () => SessionStore
+  private readonly refunds: () => RefundStore
 
   /** Stops the backend's start when a key is missing, or isn't a test key: no real money moves. */
   static validateOptions(options: Data): void {
@@ -125,6 +145,7 @@ export default class RazorpayProvider extends AbstractPaymentProvider {
     this.account = account ?? accountOf(options)
     // The container resolves a service when it is read, so the store is read at a delivery.
     this.sessions = () => container["paymentSessionService"] as SessionStore
+    this.refunds = () => container["refundService"] as RefundStore
   }
 
   /**
@@ -223,8 +244,14 @@ export default class RazorpayProvider extends AbstractPaymentProvider {
   }
 
   /**
-   * Gives money back. Medusa's id for the refund is the receipt, and Razorpay's refund under that
-   * receipt is taken when there is one, so a refund that Medusa asks for twice is made once.
+   * Gives money back. Medusa's id for the refund, or the key it was asked for with, is the receipt,
+   * and Razorpay's refund under that receipt is taken when there is one, so a refund that Medusa asks
+   * for twice is made once. A key can also be the id of a refund that Razorpay made for its own
+   * dashboard, which has no receipt: that one is taken, and nothing is sent.
+   *
+   * No money goes while Razorpay holds a refund of the payment that the store has no row of, whoever
+   * asks (ADR 0191): it can be the one that is asked for now, whose answer was lost. An answer that
+   * doesn't come is told apart from a refusal by its code (`REFUND_UNANSWERED`).
    */
   async refundPayment(input: RefundPaymentInput): Promise<RefundPaymentOutput> {
     const session = sessionOf(input.data ?? {})
@@ -234,15 +261,58 @@ export default class RazorpayProvider extends AbstractPaymentProvider {
       const why = "A Razorpay refund is made through a refund of the order's payment in Admin"
       throw new MedusaError(MedusaError.Types.INVALID_DATA, why)
     }
-    const amount = paiseOf(input.amount)
-    const refund = await refundOnce(this.account.api, paymentId, {
-      amount,
-      receipt,
-      notes: {},
-    }).catch(asMedusaError)
+    const { api } = this.account
+    const recorded = session.refunds ?? []
+    const asked = { amount: paiseOf(input.amount), receipt, notes: {} }
+    const refund = await (
+      isRefundId(receipt)
+        ? takeRefund(api, paymentId, receipt)
+        : refundOnce(api, paymentId, asked, (held) => this.refuseUnrecorded(held, recorded))
+    ).catch(asRefundError)
     const { id: refund_id, status, utr_or_arn } = refund
-    const added = { refund_id, receipt, amount: refund.amount, status, utr_or_arn }
-    return { data: { ...session, refunds: [...(session.refunds ?? []), added] } }
+    if (status === "failed") {
+      const why = "Razorpay refused the request (refund): it took the refund and failed it at once"
+      throw new MedusaError(MedusaError.Types.UNEXPECTED_STATE, why, REFUND_REFUSED)
+    }
+    // One from the dashboard can be for more than is asked for here: a part of it is in place of a
+    // refund that failed (`standingOf`, lib/refund-work.ts).
+    const added = { refund_id, receipt, amount: asked.amount, status, utr_or_arn }
+    const others = recorded.filter((one) => one.refund_id !== refund_id)
+    return { data: { ...session, refunds: [...others, added] } }
+  }
+
+  /**
+   * Stops a refund while Razorpay holds another that no row of the store's asked for or took. One that
+   * the dashboard made in place of a failed refund has the failed one's receipt in the payment's data.
+   */
+  private async refuseUnrecorded(
+    held: readonly RazorpayRefund[],
+    recorded: readonly RecordedRefund[]
+  ): Promise<void> {
+    const standing = held.filter(({ status }) => status !== "failed")
+    if (standing.length === 0) return
+    // A receipt with a number is a later try of the refund it is named by (refundOnce).
+    const takenAs = (one: RazorpayRefund) =>
+      recorded.filter(({ refund_id }) => refund_id === one.id).map(({ receipt }) => receipt)
+    const receipts = standing.flatMap((one) => [
+      ...takenAs(one),
+      ...(one.receipt ? [one.receipt, one.receipt.replace(/_\d+$/, "")] : [one.id]),
+    ])
+    const rows = await this.refunds().list(
+      { $or: [{ id: receipts }, { idempotency_key: receipts }] },
+      { select: ["id", "idempotency_key", "status"] }
+    )
+    const known = rows.filter(({ status }) => status !== RefundStatus.FAILED)
+    const unknown = standing.filter(
+      (one) =>
+        !known.some(({ id, idempotency_key }) => {
+          const key = idempotency_key ?? id
+          return isTheRefundOf(key, one) || takenAs(one).includes(key)
+        })
+    )
+    if (unknown.length === 0) return
+    const why = `Razorpay holds a refund of this payment that the store hasn't recorded (${unknown.map(({ id }) => id).join(", ")}), so no other was sent`
+    throw new MedusaError(MedusaError.Types.NOT_ALLOWED, why, REFUND_UNRECORDED)
   }
 
   /** Keeps what the browser wrote. A Razorpay order's amount never changes: a new bag, a new session. */
@@ -390,5 +460,12 @@ function asMedusaError(error: unknown): never {
   throw error
 }
 
+/** A refund's failure in Razorpay's words, with a code that says whether the money can have gone. */
+function asRefundError(error: unknown): never {
+  if (!(error instanceof RazorpayError)) throw error
+  const code = refundCodeOf(error)
+  throw new MedusaError(MedusaError.Types.UNEXPECTED_STATE, error.message, code)
+}
+
 /** The events that say Razorpay holds the money. */
-const PAID_EVENTS = new Set(["order.paid", "payment.captured", "payment.authorized"])
+export const PAID_EVENTS = new Set(["order.paid", "payment.captured", "payment.authorized"])

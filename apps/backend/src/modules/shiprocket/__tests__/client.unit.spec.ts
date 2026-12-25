@@ -661,6 +661,24 @@ describe("createOrder", () => {
     })
   })
 
+  // The store's own case (ADR 0192): Shiprocket answers an order id it has had with the order it has.
+  it("says when the order that Shiprocket answers with isn't a new one", async () => {
+    const answered = (more: object): Scripted => ({
+      status: 200,
+      body: { order_id: 1, shipment_id: 2, ...more },
+    })
+    const { client: c } = await authed([
+      answered({ status: "NEW", awb_code: "321055706540" }),
+      answered({ status: "READY TO SHIP", awb_code: null }),
+      answered({ status: "CANCELED", status_code: 5 }),
+      answered({ status: "New", awb_code: null }),
+      answered({ awb_code: "" }),
+    ])
+    const existed = []
+    for (let n = 0; n < 5; n += 1) existed.push((await c.createOrder(courierOrder)).existed)
+    expect(existed).toEqual([true, true, true, undefined, undefined])
+  })
+
   it("is refused with Shiprocket's message and its first field error, and logs only a fixed label", async () => {
     const { client: c, warnings } = await authed([
       {
@@ -902,10 +920,95 @@ describe("findOrder", () => {
     })
   })
 
+  // The store's own case (ADR 0192): what tells a booking whose answer was lost from another's order.
+  it("answers the order's way to pay, its total and its PIN code, whichever way Shiprocket writes them, and none it leaves out", async () => {
+    const { client: c } = await authed([
+      listed([order({ payment_method: "cod", total: "1598.00", customer_pincode: "700029" })]),
+      listed([order({ payment_method: "Prepaid", total: 250.5, customer_pincode: 400001 })]),
+      listed([order({ payment_method: "partial", total: "1,598", customer_pincode: "" })]),
+      listed([order({ payment_method: null, total: null })]),
+    ])
+    const told = async () => {
+      const { paymentMethod, total, pincode } = (await c.findOrder("AK-1042"))!
+      return [paymentMethod, total, pincode]
+    }
+    expect(await told()).toEqual(["COD", 1598, "700029"])
+    expect(await told()).toEqual(["Prepaid", 250.5, "400001"])
+    expect(await told()).toEqual([undefined, undefined, undefined])
+    expect(await told()).toEqual([undefined, undefined, undefined])
+  })
+
   it("ignores a cancelled order, and another order the search matched, answering none", async () => {
     const { client: c } = await authed([
       listed([order({ status: "CANCELED" }), order({ id: 9, channel_order_id: "AK-10420" })]),
     ])
+    expect(await c.findOrder("AK-1042")).toBeNull()
+  })
+
+  // The store's own cases (ADR 0192).
+  it("answers its buyer and the minute it was placed, in either writing of a time, and none in another", async () => {
+    const buyer = { customer_name: "Asha Sen", customer_phone: 9876543210 }
+    const at = (channel_created_at: unknown) => listed([order({ ...buyer, channel_created_at })])
+    const { client: c } = await authed([
+      at("2026-10-06 11:30"),
+      at("2026-10-06 11:30:45"),
+      at("6 Oct 2026, 11:30 AM"),
+      at("16 Dec 2026, 12:05 AM"),
+      at("16 Dec 2026 12:05 PM"),
+      at("10/06/2026 11:30"),
+      at(null),
+    ])
+    const told = async () => (await c.findOrder("AK-1042"))!
+    expect(await told()).toMatchObject({ name: "Asha Sen", phone: "9876543210" })
+    const times = []
+    for (let read = 0; read < 6; read += 1) times.push((await told()).placedAt)
+    expect(times).toEqual([
+      ...["2026-10-06 11:30", "2026-10-06 11:30", "2026-12-16 00:05", "2026-12-16 12:05"],
+      ...[undefined, undefined],
+    ])
+  })
+
+  it("answers every order under the reference, the cancelled ones and those without a shipment too, each with the order that its comment names", async () => {
+    const id = "order_01MAHH7VWVXSEEZB5QG4ZMARJJ"
+    const { client: c, requests } = await authed([
+      listed([
+        order({ id: 1, status: "CANCELED", shipments: [], comment: `Made for ${id}.` }),
+        order({ id: 2, comment: "Reseller: Asha" }),
+        order({ id: 3, channel_order_id: "AK-1042-2" }),
+      ]),
+    ])
+    expect(await c.ordersUnder("AK-1042")).toEqual([
+      expect.objectContaining({ orderId: "1", shipmentId: null, cancelled: true, madeFor: id }),
+      expect.objectContaining({ orderId: "2", cancelled: false, madeFor: undefined }),
+    ])
+    // A page holds 15 unless it is asked for more.
+    expect(requests[0]!.url.searchParams.get("per_page")).toBe("200")
+  })
+
+  it("takes no answer without a list for a reference that is free", async () => {
+    const { client: c } = await authed([
+      { status: 200, body: "<html>" },
+      { status: 404, body: { message: "Not found" } },
+    ])
+    for (let read = 0; read < 2; read += 1) {
+      await expect(c.ordersUnder("AK-1042")).rejects.toMatchObject({ kind: "unavailable" })
+    }
+  })
+
+  it("says that an order is cancelled only when Shiprocket lists it so, under its id", async () => {
+    const { client: c } = await authed([
+      listed([order({ id: 7 }), order({ status: "CANCELED" })]),
+      listed([order({ status: "CANCELLATION REQUESTED" })]),
+      listed([order(), order({ id: 7, status: "CANCELED" })]),
+      listed([]),
+    ])
+    const said = []
+    for (let read = 0; read < 4; read += 1) said.push(await c.isCancelled("AK-1042", "16161616"))
+    expect(said).toEqual([true, true, false, false])
+  })
+
+  it("takes no order whose cancellation is asked for", async () => {
+    const { client: c } = await authed([listed([order({ status: "CANCELLATION REQUESTED" })])])
     expect(await c.findOrder("AK-1042")).toBeNull()
   })
 })

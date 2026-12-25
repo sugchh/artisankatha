@@ -222,9 +222,13 @@ medusaIntegrationTestRunner({
         const [shipment] = await container
           .resolve<LogisticsModuleService>(LOGISTICS_MODULE)
           .listShipments({ order_id: orderId })
-        await operator(
-          `/admin/orders/${orderId}/fulfillments/${shipment!.fulfillment_id}/mark-as-delivered`
-        )
+        const { data: lines } = await api.get(`/admin/orders/${orderId}?fields=items.id`, {
+          headers: admin,
+        })
+        const items = [{ id: lines.order.items[0].id, quantity: 1 }]
+        const parcel = `/admin/orders/${orderId}/fulfillments/${shipment!.fulfillment_id}`
+        await operator(`${parcel}/shipments`, { items, labels: [] })
+        await operator(`${parcel}/mark-as-delivered`)
         // The courier's cash is captured on delivery, after Mark as delivered answers.
         const payment = await paymentOf(orderId)
         await capturedOnDelivery(container, orderId)

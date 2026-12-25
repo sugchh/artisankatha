@@ -25,7 +25,7 @@ Medusa numbers every order from a Postgres sequence that starts at 1, so the liv
 ## Why 1001 and not 1
 
 - "Order 1" tells a buyer that nobody bought before them.
-- The old store sent its orders to the same Shiprocket account as `AK-1`, `AK-2` and on. Shiprocket refuses a reference it has had, and Create shipment then takes the order it finds under that reference (Issue 301, item 1). The old store counted from 1 and had its ordering open for two months, so 1001 should be above every number it used. Nobody has looked up its highest, so Issue 301 still stands.
+- The old store sent its orders to the same Shiprocket account as `AK-1`, `AK-2` and on. Shiprocket makes no second order under a reference: it answers with the one it has. Create shipment took that for its own (Issue 301, item 1), and since ADR 0192 it looks first, and books another's number as `AK-…-2`. The old store counted from 1 and had its ordering open for two months, so 1001 should be above every number it used. Nobody has looked up its highest, so Issue 301 still stands.
 
 ## Old cases that change
 

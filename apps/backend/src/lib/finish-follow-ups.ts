@@ -6,8 +6,10 @@ import { config } from "../config/env"
 import { CHECKOUT_MODULE } from "../modules/checkout"
 import type CheckoutModuleService from "../modules/checkout/service"
 import { markFollowUpFailedWorkflow } from "../workflows/checkout/mark-follow-up-failed"
+import { readCancelling } from "./cancelling-orders"
 import { now } from "./clock"
 import { captureDeliveredCash } from "./cod-capture"
+import { takeWaitingScans } from "./courier-scans"
 import { recordOnlinePayment } from "./finish-capture"
 import {
   LOOK_BACK_MS,
@@ -27,10 +29,13 @@ import {
   notifyOrderShipped,
   notifyRefunds,
 } from "./order-notifications"
+import { PAID_FOR_ORDER_FIELDS } from "./order-view"
 import { notifyLateRefund } from "./payment-notifications"
+import { finishEveryRefund } from "./refund-job"
 import { reportFailure } from "./report"
 import { readEmailRows } from "./send-email"
 import { correctEveryTaxDocument, readOrderTaxes } from "./tax-corrections"
+import { readUnreserved } from "./unreserved"
 
 // The follow-up job (ADR 0164, ADR 0168): every five minutes it does what the orders of the last 3
 // days are still owed, whether their event was lost or its tries ran out: an email, a credit note or
@@ -41,7 +46,8 @@ import { correctEveryTaxDocument, readOrderTaxes } from "./tax-corrections"
 // that fails is reported by its function at once, since no event tries this one again, and never stops
 // the run: the attempt's `follow_up_failed_at` keeps the time, and the job leaves the order for an
 // hour. What another run has in hand is no failure, and the next run looks again. A half-made order is
-// reported once an hour, and nothing is done to it. One run at a time, under a lock that a second run,
+// reported once an hour, and nothing is done to it. The courier's scans that the store couldn't take
+// go beside them (lib/courier-scans.ts, ADR 0192). One run at a time, under a lock that a second run,
 // finding it held, leaves rather than waits for.
 
 /** The lock one run of the job holds. */
@@ -54,14 +60,16 @@ const LOCK_WAIT_S = 1
  * How long a run goes on to one more order. A release waits a minute for a run to end. An order's
  * emails take 40 seconds at most: 5 for a lock, and 35 for an Amazon that doesn't answer. Its cash,
  * or its payment online, and its tax documents go beside them, and wait 32 at most: a second for each
- * one's lock, and 30 for the credit notes' numbers. The next run goes on with the rest.
+ * one's lock, and 30 for the credit notes' numbers. The refunds go by the same rule in their own half,
+ * and stop at a Razorpay that is away: after 20 seconds, or after 42 on a cancellation that died, which
+ * is always the first thing they take up. The next run goes on with the rest.
  */
 const NEXT_ORDER_WITHIN_MS = 15_000
 
 /**
- * One thing the run took up, by its key: an email, an order's cash, its payment online or its tax
- * documents, which was done, failed, or is left to the run that has it in hand, or a half-made order,
- * which was reported.
+ * One thing the run took up, by its key: an order's refunds or its cancellation, an email, an order's
+ * cash, its payment online or its tax documents, which was done, failed, or is left to the run that has
+ * it in hand, or a half-made order, which was reported.
  */
 export type FollowUpTry = Readonly<{
   key: string
@@ -70,8 +78,27 @@ export type FollowUpTry = Readonly<{
 
 /** One run over everything owed; what it took up. */
 export async function finishFollowUps(container: MedusaContainer): Promise<FollowUpTry[]> {
-  const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
   const at = now()
+  // Side by side: a Razorpay that doesn't answer holds back no email, nor an Amazon a refund.
+  const [refunds, scans, others] = await Promise.all([
+    finishEveryRefund(container, at, NEXT_ORDER_WITHIN_MS).catch((cause: unknown) => {
+      const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
+      reportFailure(logger, "follow_ups_failed", { part: "refunds" }, cause)
+      return []
+    }),
+    takeWaitingScans(container, at, NEXT_ORDER_WITHIN_MS).catch((cause: unknown) => {
+      const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
+      reportFailure(logger, "follow_ups_failed", { part: "scans" }, cause)
+      return []
+    }),
+    finishTheRest(container, at),
+  ])
+  return [...refunds, ...scans, ...others]
+}
+
+/** Everything but the refunds: the emails, the cash, a payment online, the tax documents, the reports. */
+async function finishTheRest(container: MedusaContainer, at: Date): Promise<FollowUpTry[]> {
+  const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
   const tries: FollowUpTry[] = []
   const owed = await readOwed(container, at)
   // The reports first: they take no time, and an Amazon that doesn't answer never holds one up.
@@ -167,13 +194,16 @@ function tried(key: string, job: Promise<unknown>): Promise<FollowUpTry> {
  * Reads what happened in the last 3 days and asks the rule what of it is owed. The reads are the
  * same few however many orders there are, and none of them answers an order that nothing happened
  * to since: the days' refunds, returns, and parcels that left or arrived; the orders of all three
- * with those placed or cancelled; their attempts with those whose refund Razorpay took; the tax
- * documents of the ones refunded, returned or cancelled; and the emails' rows.
+ * with those placed or cancelled; which of the days' orders have a piece that isn't reserved; their
+ * attempts with those whose refund Razorpay took; the tax documents of the ones refunded, returned
+ * or cancelled; and the emails' rows.
  */
 async function readOwed(container: MedusaContainer, at: Date) {
   if (config.phase !== "run") throw new Error("no follow-ups in the build phase")
   const query = container.resolve(ContainerRegistrationKeys.QUERY)
   const recent = { $gte: new Date(at.getTime() - LOOK_BACK_MS) }
+  // Before the orders: one that ends meanwhile then reads as cancelled below.
+  const cancelling = new Set((await readCancelling()).map(({ order_id }) => order_id))
 
   const [{ data: refunds }, { data: parcels }, { data: returns }] = await Promise.all([
     query.graph({
@@ -207,20 +237,18 @@ async function readOwed(container: MedusaContainer, at: Date) {
     fields: [
       "id",
       "status",
-      "created_at",
       "canceled_at",
-      "metadata",
       "no_notification",
       "customer.email",
       "customer.has_account",
       "transactions.reference",
+      ...PAID_FOR_ORDER_FIELDS,
       "payment_collections.payments.id",
       "payment_collections.payments.provider_id",
       "payment_collections.payments.captured_at",
       "payment_collections.payments.canceled_at",
       "payment_collections.payments.refunds.id",
-      "payment_collections.payments.refunds.status",
-      "payment_collections.payments.refunds.created_at",
+      "payment_collections.payments.refunds.updated_at",
       "fulfillments.id",
       "fulfillments.shipped_at",
       "fulfillments.delivered_at",
@@ -233,8 +261,17 @@ async function readOwed(container: MedusaContainer, at: Date) {
       $or: [{ created_at: recent }, { canceled_at: recent }, { id: [...new Set(touched)] }],
     },
   })
-  // Typed by hand, so the code reads the same with or without Medusa's generated types.
-  const orders = data as unknown as FollowUpOrder[]
+  // Typed by hand, so the code reads the same with or without Medusa's generated types. An order that
+  // is being cancelled is left to that: its pieces may be free by now and its money gone, and the next
+  // run finds what its end owes.
+  const found = (data as unknown as FollowUpOrder[]).filter(({ id }) => !cancelling.has(id))
+  // An older order's reports and confirmation are over, so nothing asks what of it is reserved.
+  const placed = found.filter(({ created_at }) => new Date(created_at) >= recent.$gte)
+  const unreserved = await readUnreserved(
+    container,
+    placed.map(({ id }) => id)
+  )
+  const orders = found.map((order) => ({ ...order, unreserved: unreserved.has(order.id) }))
 
   const cancelled = orders.filter(
     ({ canceled_at }) => canceled_at && new Date(canceled_at) >= recent.$gte

@@ -120,6 +120,27 @@ describe("reportFailure", () => {
     )
   })
 
+  // The store's own (ADR 0195). A limit is told once a day, so an open issue would keep the next account's
+  // from the operator. What fails again and again stays one issue, as Sentry groups it by its stack.
+  it("makes an issue of its own of each account at each of its limits, and of no other label's record", async () => {
+    const { logger } = recordingLogger()
+    const reached = (kind: string, customer_id: string) =>
+      reportFailure(logger, "limit_reached", { kind, customer_id }, "An account is at its limit")
+
+    reached("cash_orders", "cus_01")
+    reached("unpaid_holds", "cus_01")
+    reached("cash_orders", "cus_02")
+    reportFailure(logger, "refund_failed", { attempt_id: "pa_08" }, "razorpay_failed")
+    await Sentry.flush(2_000)
+
+    expect(events.map(({ fingerprint }) => fingerprint)).toEqual([
+      ["limit_reached", "cash_orders", "cus_01"],
+      ["limit_reached", "unpaid_holds", "cus_01"],
+      ["limit_reached", "cash_orders", "cus_02"],
+      undefined,
+    ])
+  })
+
   // The store's own (ADR 0150): a workflow rejects with a plain copy of its error, and the copy's
   // stack is the one line that says where.
   it("keeps the stack of a workflow's plain copy, and sends one error once however often it is reported", async () => {
