@@ -1,5 +1,5 @@
 # The check on every pull request into main, as jobs that run at the same time, each on a runner of
-# its own (ADR 0142): the quick check, the backend's tests in two shards, the browser tests in four
+# its own (ADR 0142): the quick check, the backend's tests in six shards, the browser tests in four
 # groups, the speed budget in four parts and the image check. A pull request waits for the slowest
 # job, not for the sum. Each job runs the same command you run on your Mac, on its share.
 name: ci
@@ -123,7 +123,7 @@ jobs:
       - name: Check
         run: npm run check
 
-  # The backend's tests on Postgres, in two shards of the test files: Jest's own --shard splits
+  # The backend's tests on Postgres, in six shards of the test files: Jest's own --shard splits
   # them by a hash of each file's path, so a file always runs in the same shard.
   backend:
     name: backend (${{ matrix.shard }})
@@ -132,10 +132,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
-      # A failed shard leaves the other running, so a rerun of the failed jobs runs it alone.
+      # A failed shard leaves the others running, so a rerun of the failed jobs runs it alone.
       fail-fast: false
       matrix:
-        shard: ["1/2", "2/2"]
+        shard: ["1/6", "2/6", "3/6", "4/6", "5/6", "6/6"]
     env:
       JEST_SHARD: ${{ matrix.shard }}
     steps:
