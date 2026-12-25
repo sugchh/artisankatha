@@ -22,6 +22,8 @@ const Shipment = model
       sr_order_id: model.text().nullable(),
       sr_shipment_id: model.text().nullable(),
       awb: model.text().nullable(),
+      /** The AWBs that the parcel had before another courier took it, whose scans change nothing (ADR 0207). */
+      earlier_awbs: model.array().nullable(),
       label_url: model.text().nullable(),
       tracking_url: model.text().nullable(),
       ewaybill_no: model.text().nullable(),

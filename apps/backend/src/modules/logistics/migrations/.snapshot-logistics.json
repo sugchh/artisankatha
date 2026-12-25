@@ -118,6 +118,22 @@
           "enumItems": [],
           "mappedType": "text"
         },
+        "earlier_awbs": {
+          "name": "earlier_awbs",
+          "type": "text[]",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": true,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "array"
+        },
         "label_url": {
           "name": "label_url",
           "type": "text",

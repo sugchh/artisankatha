@@ -124,6 +124,7 @@ export const STORE_LABELS = [
   "tax_correction_failed",
   "parcel_outgrown",
   "courier_event_failed",
+  "scan_unmatched",
   "courier_order_unknown",
   "email_not_sent",
   "order_unreadable",

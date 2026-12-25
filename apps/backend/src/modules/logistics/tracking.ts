@@ -1,4 +1,4 @@
-import { fromISTParts, type ShipmentStage } from "@artisankatha/shared"
+import { fromISTParts, type CourierEventOrder, type ShipmentStage } from "@artisankatha/shared"
 
 import type { ParcelShipmentRow } from "./shipping"
 
@@ -147,6 +147,8 @@ export type CourierEvent = Readonly<{
   timestamp: string | null
   /** When the store was told, as an ISO instant, for one that it takes later. */
   received?: string
+  /** The order at Shiprocket that it is of, which says whose an AWB is that no shipment has (ADR 0207). */
+  order?: CourierEventOrder
 }>
 
 /** What one courier event does. */
