@@ -120,8 +120,8 @@ export const startPaymentAttemptWorkflow = createWorkflow(
             cart_id: input.cart_id,
             provider: input.provider,
             content_hash: taxed.content_hash,
-            amount_paise: taxed.cart.amount_paise,
-            needs: taxed.cart.needs,
+            amount_paise: taxed.amount_paise,
+            needs: taxed.needs,
           }))
         )
         releaseLockStep({ key: accountKey }).config({ name: "release-account-lock" })
