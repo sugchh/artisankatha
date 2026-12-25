@@ -134,7 +134,7 @@ export type InvoiceSnapshot = Readonly<{
   payment_method: PaymentProvider
   seller: SellerSnapshot
   buyer: PartySnapshot
-  /** Only when the goods go somewhere other than the buyer's address. */
+  /** Only when it isn't the buyer as the invoice prints them, by `sameParty`. */
   delivery_address: PartySnapshot | null
   /** The GST state code of the delivery state. */
   place_of_supply_code: string
@@ -149,9 +149,9 @@ const DELIVERY = "Delivery"
 
 export function invoiceSnapshot(source: InvoiceSource): InvoiceSnapshot {
   const delivery = stateOf(source.shipping_address.province, "the delivery address")
+  const goesTo = partyOf(source.shipping_address, delivery)
   const billing = source.billing_address ?? source.shipping_address
   const buyer = partyOf(billing, stateOf(billing.province, "the billing address"))
-  const sameAddress = source.billing_address === null || sameParty(billing, source.shipping_address)
 
   // Every line states the rate and supply type its tax lines charged. A line without them, or with
   // lines no GST supply has, is refused, since the store sells nothing at 0% (rateAndSupplyOf).
@@ -228,7 +228,7 @@ export function invoiceSnapshot(source: InvoiceSource): InvoiceSnapshot {
     payment_method: source.payment_method,
     seller,
     buyer,
-    delivery_address: sameAddress ? null : deliveryParty(source.shipping_address),
+    delivery_address: sameParty(buyer, goesTo) ? null : goesTo,
     place_of_supply_code: delivery.gstCode,
     supply_type: supply,
     reverse_charge: false,
@@ -366,18 +366,15 @@ function partyOf(address: AddressLike, state: IndianState): PartySnapshot {
   }
 }
 
-function sameParty(a: AddressLike, b: AddressLike): boolean {
-  const fields: (keyof AddressLike)[] = [
-    "first_name",
-    "last_name",
-    "address_1",
-    "address_2",
-    "landmark",
-    "city",
-    "province",
-    "postal_code",
-  ]
-  return fields.every((field) => (a[field] ?? "") === (b[field] ?? ""))
+/**
+ * Whether two parties print the same, the phone with the name and the address. It decides both whether
+ * an invoice names the delivery's party beside the buyer, and whether the invoice still says where the
+ * goods go (standing.ts), so a new invoice always stands for the address it was written for (ADR 0207).
+ */
+export function sameParty(a: PartySnapshot, b: PartySnapshot): boolean {
+  const printed = ({ name, address_lines, phone, state_code }: PartySnapshot) =>
+    [name, ...address_lines, phone, state_code].join("\n")
+  return printed(a) === printed(b)
 }
 
 function sellerSnapshot(): SellerSnapshot {

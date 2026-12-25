@@ -239,6 +239,25 @@ describe("invoiceSnapshot", () => {
     expect(snapshot.place_of_supply_code).toBe("27")
   })
 
+  it("names the delivery's party beside the buyer when only its phone number differs", () => {
+    const { buyer, delivery_address } = invoiceSnapshot(
+      source({ shipping_address: { ...KOLKATA, phone: "+919812345678" } })
+    )
+    expect(buyer.phone).toBe("+91 98765 43210")
+    expect(delivery_address).toEqual({
+      name: "Asha Sen",
+      address_lines: [
+        "12 Lake Road",
+        "Southern Avenue",
+        "Opposite the lake",
+        "Kolkata, West Bengal 700029",
+      ],
+      phone: "+91 98123 45678",
+      state_name: "West Bengal",
+      state_code: "19",
+    })
+  })
+
   it("refuses an order it cannot invoice truthfully", () => {
     // A piece without tax lines: the store sells nothing at 0%.
     expect(() => invoiceSnapshot(source({ items: [item({ tax_lines: [] })] }))).toThrow(/tax lines/)
