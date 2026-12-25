@@ -97,6 +97,14 @@ describe("orderSteps", () => {
     ])
   })
 
+  // The store's own (ADR 0206).
+  it("has no current step for a parcel that comes back or is back", () => {
+    for (const stage of ["returning", "returned"] as const) {
+      const steps = order({ stage, packed_at: "2026-10-08T06:00:00.000Z" })
+      expect(steps.map((step) => step.state)).toEqual(["done", "done", "upcoming", "upcoming"])
+    }
+  })
+
   // The fulfilment's dates (ADR-176): packed on the Indian day the label was
   // ready and Medusa took the fulfilment, on its way from the courier's first
   // scan, at your door from the delivery; a done step keeps no expected date.

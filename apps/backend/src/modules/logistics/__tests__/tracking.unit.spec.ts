@@ -2,6 +2,9 @@ import {
   courierEventTime,
   courierStatusFamily,
   planTrackingEvent,
+  returningAtAfter,
+  wayBackOf,
+  type ReturnFacts,
   type TrackedFulfilment,
   type TrackedShipment,
 } from "../tracking"
@@ -233,5 +236,72 @@ describe("planTrackingEvent", () => {
         event("SHIPPED", at)
       )
     ).toMatchObject({ record: true })
+  })
+})
+
+// The store's own (ADR 0206): a parcel that the courier couldn't deliver. Shiprocket's documents write
+// one status in several ways: in the webhook, in its shipments, and in the tracking read.
+describe("a parcel's way back", () => {
+  const at = new Date("2026-10-09T08:35:09.000Z")
+  const before = new Date("2026-10-08T08:35:09.000Z")
+  const after = new Date("2026-10-10T08:35:09.000Z")
+  const row = (more: Partial<ReturnFacts> = {}): ReturnFacts => ({
+    ...{ stage: "label_ready", last_status_label: "IN TRANSIT", last_status_at: before },
+    returning_at: null,
+    ...more,
+  })
+  const undelivered = { shipped_at: before, delivered_at: null }
+
+  it("starts at each label that Shiprocket documents for it, however it is written", () => {
+    for (const label of [
+      ...["RTO INITIATED", "RTO Initiated"],
+      ...["RTO IN TRANSIT", "RTO_IN_TRANSIT", "RTO In-Transit", "RTO IN INTRANSIT"],
+      ...["RTO NDR", "RTO_NDR", "RTO OFD", "RTO_OFD"],
+      ...["REACHED_BACK_AT_SELLER_CITY", "Reached Back At The Seller City"],
+      ...["RTO DELIVERED", "RTO Delivered", "RTO ACKNOWLEDGED", "RTO Acknowledged"],
+    ]) {
+      expect(returningAtAfter(row(), undelivered, { label, at })).toEqual(at)
+    }
+  })
+
+  it("starts at no other label, whatever word is in it", () => {
+    for (const label of [
+      ...["RTO REQUESTED", "RTO LOCK", "RTO", "RETURNED TO WAREHOUSE", "Return Initiated"],
+      ...["UNDELIVERED", "OUT FOR DELIVERY", "LOST", "UNTRACEABLE", "CANCELLATION REQUESTED", ""],
+    ]) {
+      expect(returningAtAfter(row(), undelivered, { label, at })).toBeNull()
+    }
+  })
+
+  it("keeps the time of its first scan through the later ones, and takes one that comes late", () => {
+    const known = row({ returning_at: before })
+    for (const label of ["RTO OFD", "IN TRANSIT", "RTO DELIVERED"]) {
+      expect(returningAtAfter(known, undelivered, { label, at })).toBeNull()
+    }
+    // The courier's next scan was heard first.
+    const late = row({ last_status_label: "IN TRANSIT", last_status_at: after })
+    expect(returningAtAfter(late, undelivered, { label: "RTO INITIATED", at })).toEqual(at)
+  })
+
+  it("keeps the time of a label from before the store kept one, as the next scan takes its place", () => {
+    const old = row({ last_status_label: "RTO_OFD" })
+    expect(wayBackOf(old, undelivered)).toBe("returning")
+    expect(returningAtAfter(old, undelivered, { label: "IN TRANSIT", at })).toEqual(before)
+    expect(returningAtAfter(old, undelivered, { label: "RTO INITIATED", at })).toEqual(before)
+  })
+
+  it("is over once the parcel was delivered after all, and starts anew when it then comes back", () => {
+    const turned = row({ returning_at: before })
+    const delivered = { shipped_at: before, delivered_at: at }
+    expect(wayBackOf(turned, undelivered)).toBe("returning")
+    expect(wayBackOf(turned, delivered)).toBeNull()
+    expect(returningAtAfter(turned, delivered, { label: "RTO OFD", at: after })).toEqual(after)
+    expect(wayBackOf(row({ returning_at: after }), delivered)).toBe("returning")
+    expect(wayBackOf(row({ stage: "rto" }), delivered)).toBe("returned")
+    expect(wayBackOf(row(), undelivered)).toBeNull()
+  })
+
+  it("ends in the warehouse at the seller's word that the parcel is in, as at the courier's", () => {
+    expect(courierStatusFamily("RTO Acknowledged")).toBe("rto_delivered")
   })
 })
