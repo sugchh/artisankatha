@@ -450,10 +450,8 @@ medusaIntegrationTestRunner({
           shipment: { stage: "rto", last_status: { label: "RTO DELIVERED" } },
           action: null,
         })
-        // The buyer's view keeps the returned parcel: on its way, with the courier's word for where it went (ADR-176).
-        const returned = await accountView(orderId)
-        expect(returned.stage).toBe("shipped")
-        expect(returned.parcel).toMatchObject({ awb, last_status: { label: "RTO DELIVERED" } })
+        // The buyer's view says that it is back, with neither the courier's word nor its page (ADR 0206).
+        expect(await accountView(orderId)).toMatchObject({ stage: "returned", parcel: null })
         const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
           entity: "order",
           fields: ["fulfillments.shipped_at", "fulfillments.delivered_at"],

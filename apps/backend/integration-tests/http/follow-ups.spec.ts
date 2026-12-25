@@ -17,6 +17,7 @@ import { overrideClock } from "../../src/lib/clock"
 import { captureDeliveredCash } from "../../src/lib/cod-capture"
 import { runFinishCapture } from "../../src/lib/finish-capture"
 import { FOLLOW_UP_LOCK_KEY, runFollowUpJob } from "../../src/lib/finish-follow-ups"
+import { notifyOrderShipped } from "../../src/lib/order-notifications"
 import { reconcilePaymentAttempts } from "../../src/lib/reconcile-attempts"
 import { correctEveryTaxDocument } from "../../src/lib/tax-corrections"
 import { CHECKOUT_MODULE } from "../../src/modules/checkout"
@@ -459,6 +460,19 @@ medusaIntegrationTestRunner({
         ).toEqual({
           "order-shipped": SENT,
         })
+      })
+
+      it("sends no shipped email for a parcel that is coming back, nor does a later try of its event", async () => {
+        const { fulfilment, awb } = await booked(await ordered())
+        await losing([FulfillmentWorkflowEvents.SHIPMENT_CREATED], () => scanned(awb, "PICKED UP"))
+        await scanned(awb, "RTO INITIATED")
+        warnings.mockClear()
+
+        advance(11 * MINUTE)
+        expect(await run()).toEqual([])
+        await notifyOrderShipped(container, fulfilment)
+        expect(await emailsAbout(container, fulfilment)).toEqual({})
+        expect(warnings).not.toHaveBeenCalled()
       })
 
       it("sends an order cancelled before its confirmation went the cancelled email alone", async () => {

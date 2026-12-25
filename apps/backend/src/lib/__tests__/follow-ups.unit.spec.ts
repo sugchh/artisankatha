@@ -168,6 +168,12 @@ describe("what an order is still owed", () => {
     }
   })
 
+  // The store's own (ADR 0206).
+  it("is no shipped email for a parcel that comes back", () => {
+    const fulfillments = [parcel({ comes_back: true }), parcel({ id: "ful_2" })]
+    expect(owed(rows(placed(9 * DAY, { fulfillments })))).toEqual(["shipped:ful_2"])
+  })
+
   it("is one refund email for each refund that was made, by the payment it is of", () => {
     const refunded = (status: string) => ({
       payment_collections: [
