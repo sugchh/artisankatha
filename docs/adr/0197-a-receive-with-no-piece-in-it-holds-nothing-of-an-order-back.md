@@ -4,7 +4,7 @@ status: accepted
 
 # A receive with no piece in it holds nothing of an order back
 
-Two pieces are due back and one arrives. The operator saves it in Admin's Receive items, and wants to refund it. But just after Save, Medusa's page finds no receive open, begins the next one by itself, and fills in every piece that the return asked back. With one of them in, that is more than is left, so Medusa refuses the pieces and keeps the receive. It is an open change of the order, beside which Medusa writes nothing else, and Admin shows it nowhere. Refund, Cancel order, Create shipment, the courier's scans and the follow-up job all stopped at it. The owner asked for this to be fixed on 25 December 2026.
+A shopper sends two pieces back in two parcels. The operator receives the first in Admin's Receive items, and presses Refund for it. But just after Save, Medusa's page finds no receive open, begins the next one by itself, and fills in every piece that the return asked back. With one of them in, that is more than is left, so Medusa refuses the pieces and keeps the receive. It is an open change of the order, beside which Medusa writes nothing else, and Admin shows it nowhere. Refund, Cancel order, Create shipment, the courier's scans and the follow-up job all stopped at it. The owner asked for this to be fixed on 25 December 2026.
 
 ADR 0192 refused a receive of a return that is all in. This is the same fault while pieces are still missing, and that receive can't be refused: the missing piece may be here.
 
@@ -19,7 +19,7 @@ ADR 0192 refused a receive of a return that is all in. This is the same fault wh
 
 ## A piece typed at the same moment
 
-- Medusa's two routes that type pieces into a receive, whole ones and damaged ones, wait for the lock of the order's refunds, as the routes that open and confirm one do (ADR 0191). Everything that closes a receive holds that lock too, so no piece comes in between the look and the close. A piece that was first is found, and the press is refused. One that is second finds the receive closed.
+- `receive-items` and `dismiss-items`, by which Admin types whole pieces and damaged ones, wait for the lock of the order's refunds, as the routes that open and confirm one do (ADR 0191). Everything that closes a receive holds that lock too, so what it found empty is still empty as it closes it. A piece that was first is found, and the press is refused. One that is second finds the receive closed.
 - That one is refused in words of the store's: the receive isn't open any more, nothing was typed, and to reload the page. Medusa's own name an "Order Change", which Admin's page shows nowhere. A page that is loaded again begins a new receive.
 - The routes that change or empty a number that is typed already don't wait. There is a piece in that receive, so nothing closes it.
 

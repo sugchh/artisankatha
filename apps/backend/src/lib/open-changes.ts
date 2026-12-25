@@ -62,7 +62,7 @@ export const isEmptyReceive = (change: OpenChange): boolean =>
 /**
  * Closes the receive that an order has open with no piece in it, as Medusa's own Cancel of a receive
  * does, and answers what is open besides. Its caller holds the lock of the order's refunds, which typing
- * a piece waits for too (wait-for-refunds.ts), so none comes in between the look and the close.
+ * a piece waits for too (wait-for-refunds.ts), so what is empty here is still empty as it is closed.
  */
 export async function closeEmptyReceive(
   container: MedusaContainer,
