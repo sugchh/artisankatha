@@ -36,6 +36,7 @@ import { PAID_FOR_ORDER_FIELDS, readOrderShipments } from "./order-view"
 import { notifyLateRefund } from "./payment-notifications"
 import { finishEveryRefund } from "./refund-job"
 import { reportFailure } from "./report"
+import { tellOfReturned } from "./returned-not-refunded"
 import { readEmailRows } from "./send-email"
 import { correctEveryTaxDocument, readOrderTaxes } from "./tax-corrections"
 import { readUnreserved } from "./unreserved"
@@ -50,8 +51,9 @@ import { readUnreserved } from "./unreserved"
 // the run: the attempt's `follow_up_failed_at` keeps the time, and the job leaves the order for an
 // hour. What another run has in hand is no failure, and the next run looks again. A half-made order is
 // reported once an hour, and nothing is done to it. The courier's scans that the store couldn't take
-// go beside them (lib/courier-scans.ts, ADR 0192). One run at a time, under a lock that a second run,
-// finding it held, leaves rather than waits for.
+// go beside them (lib/courier-scans.ts, ADR 0192), and so does the operator's word of a parcel that is
+// back while its shopper waits for the money (lib/returned-not-refunded.ts, ADR 0206). One run at a
+// time, under a lock that a second run, finding it held, leaves rather than waits for.
 
 /** The lock one run of the job holds. */
 export const FOLLOW_UP_LOCK_KEY = "finish-follow-ups"
@@ -72,7 +74,7 @@ const NEXT_ORDER_WITHIN_MS = 15_000
 /**
  * One thing the run took up, by its key: an order's refunds or its cancellation, an email, an order's
  * cash, its payment online or its tax documents, which was done, failed, or is left to the run that has
- * it in hand, or a half-made order, which was reported.
+ * it in hand, or a half-made order or one whose parcel is back and whose money isn't, which was reported.
  */
 export type FollowUpTry = Readonly<{
   key: string
@@ -83,7 +85,7 @@ export type FollowUpTry = Readonly<{
 export async function finishFollowUps(container: MedusaContainer): Promise<FollowUpTry[]> {
   const at = now()
   // Side by side: a Razorpay that doesn't answer holds back no email, nor an Amazon a refund.
-  const [refunds, scans, others] = await Promise.all([
+  const [refunds, scans, others, returned] = await Promise.all([
     finishEveryRefund(container, at, NEXT_ORDER_WITHIN_MS).catch((cause: unknown) => {
       const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
       reportFailure(logger, "follow_ups_failed", { part: "refunds" }, cause)
@@ -95,8 +97,13 @@ export async function finishFollowUps(container: MedusaContainer): Promise<Follo
       return []
     }),
     finishTheRest(container, at),
+    tellOfReturned(container, at).catch((cause: unknown) => {
+      const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
+      reportFailure(logger, "follow_ups_failed", { part: "returned" }, cause)
+      return []
+    }),
   ])
-  return [...refunds, ...scans, ...others]
+  return [...refunds, ...scans, ...others, ...returned]
 }
 
 /** Everything but the refunds: the emails, the cash, a payment online, the tax documents, the reports. */

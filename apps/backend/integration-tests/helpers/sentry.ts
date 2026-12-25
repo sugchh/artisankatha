@@ -29,8 +29,16 @@ function eventsOf(body: string | Uint8Array): Sentry.ErrorEvent[] {
     )
 }
 
+/** The id that a report names its record by, as its tag. An email that isn't sent names its order `order`. */
+type RecordTag = "attempt_id" | "awb" | "order_id" | "order" | "razorpay_order_id" | "customer_id"
+
 export function recordSentry() {
   const events: Sentry.ErrorEvent[] = []
+  /** The errors raised with this id under the tag, once every pending one has gone. */
+  const about = async (id: string, tag: RecordTag) => {
+    await Sentry.flush(5_000)
+    return events.filter((event) => event.tags?.[tag] === id)
+  }
   Sentry.init({
     ...sentryOptions({
       dsn: "https://public@sentry.invalid/1",
@@ -44,28 +52,20 @@ export function recordSentry() {
       }),
   })
   return {
+    /** What was reported with this id under the tag. */
+    async reported(id: string, tag: RecordTag = "attempt_id"): Promise<SentryReport[]> {
+      return (await about(id, tag)).map((event) => ({
+        label: event.tags?.label,
+        value: event.exception?.values?.[0]?.value,
+        ...(event.tags?.courier_status ? { courier_status: event.tags.courier_status } : {}),
+      }))
+    },
     /**
-     * The errors raised with this id under the tag, once every pending one has gone. An email that
-     * isn't sent names its order `order`.
+     * The issue that each of those reports belongs to, or null for one that Sentry groups by its stack.
+     * Sentry emails the operator of an issue as it opens, and of no more of its reports while it is open.
      */
-    async reported(
-      id: string,
-      tag:
-        | "attempt_id"
-        | "awb"
-        | "order_id"
-        | "order"
-        | "razorpay_order_id"
-        | "customer_id" = "attempt_id"
-    ): Promise<SentryReport[]> {
-      await Sentry.flush(5_000)
-      return events
-        .filter((event) => event.tags?.[tag] === id)
-        .map((event) => ({
-          label: event.tags?.label,
-          value: event.exception?.values?.[0]?.value,
-          ...(event.tags?.courier_status ? { courier_status: event.tags.courier_status } : {}),
-        }))
+    async issuesOf(id: string, tag: RecordTag): Promise<(string | null)[]> {
+      return (await about(id, tag)).map(({ fingerprint }) => fingerprint?.join(" ") ?? null)
     },
     close: () => Sentry.close(),
   }

@@ -6,6 +6,7 @@ import {
   madeByHandSince,
   neverSeen,
   offerOf,
+  owedNow,
   recordsAfter,
   refundWork,
   refundsNotRecorded,
@@ -486,6 +487,28 @@ describe("refundsToFinish", () => {
     const looked = new Map([["order_1", new Date(DAY.getTime() + HOUR)]])
     const now = new Date(DAY.getTime() + 3 * HOUR)
     expect(refundsToFinish([owed, other], looked, now)).toEqual(["order_2", "order_1"])
+  })
+})
+
+// ADR 0206: what the operator is told that a shopper waits for goes by it.
+describe("owedNow", () => {
+  const owed = (outstanding: number, credited: number, return_requested_total = 0) =>
+    owedNow(
+      { summary: { pending_difference: outstanding }, credit_lines: [{ amount: credited }] },
+      [{ return_requested_total }]
+    )
+
+  it("is what Admin offers, less what went back before and the pieces that aren't here yet", () => {
+    expect(owed(-1499, 0)).toBe(149_900)
+    expect(owed(-1499, 500)).toBe(99_900)
+    expect(owed(-1499, 1499)).toBe(0)
+    expect(owed(-2998, 0, 1499)).toBe(149_900)
+  })
+
+  it("is nothing for an order that owes nothing, or that its shopper owes for", () => {
+    expect(owed(0, 500)).toBe(0)
+    expect(owed(1499, 0)).toBe(0)
+    expect(owedNow({ summary: null }, [])).toBe(0)
   })
 })
 
