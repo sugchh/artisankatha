@@ -51,8 +51,9 @@ import { readUnreserved } from "./unreserved"
 // the run: the attempt's `follow_up_failed_at` keeps the time, and the job leaves the order for an
 // hour. What another run has in hand is no failure, and the next run looks again. A half-made order is
 // reported once an hour, and nothing is done to it. The courier's scans that the store couldn't take
-// go beside them (lib/courier-scans.ts, ADR 0192). One run at a time, under a lock that a second run,
-// finding it held, leaves rather than waits for.
+// go beside them (lib/courier-scans.ts, ADR 0192), and so does the operator's word of a parcel that is
+// back while its shopper waits for the money (lib/returned-not-refunded.ts, ADR 0206). One run at a
+// time, under a lock that a second run, finding it held, leaves rather than waits for.
 
 /** The lock one run of the job holds. */
 export const FOLLOW_UP_LOCK_KEY = "finish-follow-ups"
@@ -73,7 +74,7 @@ const NEXT_ORDER_WITHIN_MS = 15_000
 /**
  * One thing the run took up, by its key: an order's refunds or its cancellation, an email, an order's
  * cash, its payment online or its tax documents, which was done, failed, or is left to the run that has
- * it in hand, or a half-made order, which was reported.
+ * it in hand, or a half-made order or one whose parcel is back and whose money isn't, which was reported.
  */
 export type FollowUpTry = Readonly<{
   key: string
