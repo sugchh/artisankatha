@@ -19,7 +19,7 @@ import { Filters } from "@/components/listing/filters"
 import { ListingPagination } from "@/components/listing/listing-pagination"
 import { ScopeEmpty, type WayOn } from "@/components/listing/scope-empty"
 import { Sort } from "@/components/listing/sort"
-import { PieceGrid } from "@/components/piece/piece-card"
+import { PieceGrid, ROW_PIECES } from "@/components/piece/piece-card"
 import { buttonVariants } from "@/components/ui/button-variants"
 import type { Listing } from "@/lib/catalogue"
 import { sortPhrase } from "@/lib/copy"
@@ -317,9 +317,6 @@ export function ListingForm({
   )
 }
 
-/** How many of the newest pieces stand under an empty result: one row from 768 px. */
-const NEWEST = 4
-
 /** The newest of these pieces as one row, under an empty result. Nothing when there are none. */
 function NewestPieces({
   pieces,
@@ -337,9 +334,9 @@ function NewestPieces({
         Newest pieces
       </Heading>
       <PieceGrid
-        pieces={pieces.slice(0, NEWEST)}
+        pieces={pieces.slice(0, ROW_PIECES)}
         as={ONE_BELOW[Heading]}
-        layout="four"
+        layout="row"
         besidePanel={besidePanel}
         photoFetch={() => "lazy"}
         className="mt-6"

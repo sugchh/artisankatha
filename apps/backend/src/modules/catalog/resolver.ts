@@ -285,12 +285,12 @@ export function resolveCatalog(catalogue: Catalogue, query: CatalogQueryInput): 
   }
 }
 
-/** How many similar pieces a piece's page offers. */
-const SIMILAR_MAX = 4
+/** How many similar pieces a piece's page offers: the storefront's row at its widest (ADR 0181). */
+const SIMILAR_MAX = 5
 
 /**
  * The pieces a piece's page offers after it: those of its categories first, then those of its
- * craft, each group newest first, never the piece itself or a sold one, four at most.
+ * craft, each group newest first, never the piece itself or a sold one, five at most.
  */
 export function similarTo(piece: ShownPiece, pieces: readonly ShownPiece[]): ShownPiece[] {
   const others = pieces.filter(

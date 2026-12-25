@@ -413,7 +413,7 @@ describe("a piece's page", () => {
     expect(markup).not.toContain("Read about")
   })
 
-  it("shows similar pieces from three, after the record, each card with every line, and never on fewer", async () => {
+  it("shows similar pieces from one, after the record, each card with every line, and no section with none", async () => {
     read.mockResolvedValue(product({ similar: sold.similar }))
     const three = await render()
     expect(three).toMatch(/<h2 id="similar-heading"[^>]*>Similar pieces<\/h2>/)
@@ -424,7 +424,10 @@ describe("a piece's page", () => {
     expect(similar.match(/>One of a kind<\/span><span[^>]*>Kantha, Birbhum<\/span>/g)).toHaveLength(
       3
     )
-    read.mockResolvedValue(product({ similar: sold.similar.slice(0, 2) }))
+    read.mockResolvedValue(product({ similar: sold.similar.slice(0, 1) }))
+    const one = await render()
+    expect(one.slice(one.indexOf(">Similar pieces</h2>")).match(/<article\b/g)).toHaveLength(1)
+    read.mockResolvedValue(product({ similar: [] }))
     expect(await render()).not.toContain("Similar pieces")
   })
 

@@ -234,7 +234,7 @@ describe("a search's results", () => {
     expect(markup).toContain("No pieces match these filters")
     expect(markup).toMatch(/href="\/search\?q=kantha"[^>]*>Clear all filters</)
     expect(markup).toMatch(/<h2[^>]*>Newest pieces<\/h2>/)
-    expect(markup.match(/<article\b/g)).toHaveLength(4)
+    expect(markup.match(/<article\b/g)).toHaveLength(5)
   })
 
   it("leaves the arrival badge off a batch's cards, and is not found past its last page", async () => {

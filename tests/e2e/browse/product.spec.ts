@@ -232,18 +232,18 @@ test("a product page shows the piece, its provenance, its price and its live sto
   // 28): the saree's row is Textiles, not the newer Kantha spectacle cases of
   // Home and living. The seed's Textiles are sarees and a bedspread, and a
   // batch's pieces come in the order they were entered (ADR 0116), so the
-  // bedspread may stand among them, where the old case had four sarees. Every
-  // one shows at every width, two across on a phone, where the old store
-  // showed two (ADR 0073), and four from 768px.
+  // bedspread may stand among them, where the old case had four sarees. A
+  // phone shows four, two across, where the old store showed two (ADR 0073),
+  // and one row of five shows from 1,024px (ADR 0181).
   const similarTitles = similar.getByRole("heading", { level: 3 })
-  await expect(similarTitles).toHaveCount(4)
-  await expectCardsPerRow(similar.getByRole("article"), isMobile ? 2 : 4)
+  await expect(similarTitles).toHaveCount(isMobile ? 4 : 5)
+  await expectCardsPerRow(similar.getByRole("article"), isMobile ? 2 : 5)
   for (const title of await similarTitles.all())
     await expect(title).toHaveText(/ (Saree|Bedspread)$/)
   // Similar pieces mix crafts and days, so each card keeps its craft and district (ADR-244).
   await expect(
     similar.getByRole("article").filter({ visible: true }).getByText(CRAFT_LINE)
-  ).toHaveCount(4)
+  ).toHaveCount(isMobile ? 4 : 5)
 
   // Product JSON-LD with one offer per variant, and the canonical without a variant.
   const offers = await offersOf(page)
@@ -1165,7 +1165,7 @@ test("from 1024 px the buy column stands beside the gallery, 24 px under the hea
 })
 
 /**
- * The four newest pieces in Home and living after the diary, in the stall's order: the diaries of
+ * The five newest pieces in Home and living after the diary, in the stall's order: the diaries of
  * the Kantha batch, the seed's newest, come first (ADR 0116).
  */
 const DIARY_SIMILAR = [
@@ -1173,9 +1173,10 @@ const DIARY_SIMILAR = [
   "Blue & Coral Chevron Diary",
   "Colourful Circle Pattern Diary",
   "Colourful Compass Pattern Diary",
+  "Cream & Brown Geometric Diary",
 ]
 
-test("Similar pieces close a piece's page with the newest others of its kind, two by two on a phone and four across from 768 px, every photograph lazy", async ({
+test("Similar pieces close a piece's page with the newest others of its kind, two by two on a phone and five across from 1,024 px, every photograph lazy", async ({
   page,
   isMobile,
 }) => {
@@ -1183,9 +1184,10 @@ test("Similar pieces close a piece's page with the newest others of its kind, tw
   const main = page.getByRole("main")
   const similar = main.getByRole("region", { name: "Similar pieces" })
   await expect(similar.getByRole("heading", { level: 2 })).toHaveText("Similar pieces")
-  // Every piece at every width: two by two on a phone, four across from 768 px (ADR 0073).
-  await expect(similar.getByRole("heading", { level: 3 })).toHaveText(DIARY_SIMILAR)
-  await expectCardsPerRow(similar.getByRole("article"), isMobile ? 2 : 4)
+  // Two by two on a phone, and one row of five from 1,024 px (ADR 0181).
+  const shown = isMobile ? 4 : 5
+  await expect(similar.getByRole("heading", { level: 3 })).toHaveText(DIARY_SIMILAR.slice(0, shown))
+  await expectCardsPerRow(similar.getByRole("article"), isMobile ? 2 : 5)
   // The row comes after the piece's story, below the first screen, so its photographs wait.
   const about = main.getByRole("region", { name: "About this piece" })
   const [story, row] = [(await about.boundingBox())!, (await similar.boundingBox())!]
@@ -1196,12 +1198,25 @@ test("Similar pieces close a piece's page with the newest others of its kind, tw
     await expect(photo).toHaveAttribute("loading", "lazy")
     await expect(photo).not.toHaveAttribute("fetchpriority")
   }
-  // Once the row is in view, every card loads its photograph.
+  // Once the row is in view, every card shown loads its photograph, and a hidden one never does.
   await similar.scrollIntoViewIfNeeded()
   const loaded = () =>
     photos.evaluateAll((all) => all.map((img) => (img as HTMLImageElement).naturalWidth > 0))
-  await expect.poll(loaded).toEqual([true, true, true, true])
+  await expect.poll(loaded).toEqual([true, true, true, true, !isMobile])
   if (!isMobile) {
+    // Three across from 640 px and four from 768 px, where the fifth has no place.
+    for (const [width, cards, perRow] of [
+      [767, 5, 3],
+      [768, 4, 4],
+      [1023, 4, 4],
+      [1024, 5, 5],
+      [1440, 5, 5],
+    ] as const) {
+      await page.setViewportSize({ width, height: 900 })
+      await expect(similar.getByRole("article")).toHaveCount(cards)
+      await expectCardsPerRow(similar.getByRole("article"), perRow)
+      await expectNoOverflow(page)
+    }
     // At 1440 × 900 the buy column stays in view while the gallery and the story scroll, and it
     // stops above the row: it never stands over a card.
     await page.setViewportSize({ width: 1440, height: 900 })
