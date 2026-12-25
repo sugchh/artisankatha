@@ -427,6 +427,10 @@ Admin is Medusa's own, and offers a few things that would put an order's money w
 
 - **"With Carry over promotions on …"**, in a claim or an exchange: switch it off again. The order keeps the prices that it was placed at.
 - **"This payment is for …, and order #… owes …"**, at Mark as paid: the order was edited, or marked as paid already, since you opened its page. Reload it: the button is there only while something is owed.
+- **"This piece is taxed at 18%, and the order's delivery at 5%"**, as you add a piece with Edit order, change its price or confirm the edit. The delivery was taxed at the highest rate in the order, and a dearer piece would make its invoice wrong. Have the shopper order it on its own. A piece at the same rate or a lower one goes in.
+- **"This piece isn't sold with cash on delivery"**, on a cash order: have the shopper order it on its own and pay online.
+- **"This piece has no GST rate class"**: open the piece under Products, pick its class in Listing details, and add it again.
+- **"This order was charged …, so a new piece would be taxed another way"**: you corrected the address into another state. Have the shopper order the piece on its own. This order isn't shipped either: see "… and its address is in … now" under "An order that Create shipment refuses" below.
 - **"The store makes no draft orders"**: have the shopper order in the shop. To write an order down for somebody on the phone, there is no way in Admin.
 - **"The store has no store credit"**, **"The store runs its workflows by itself"**, **"A payment is opened for exactly what the order still owes"**, **"… is captured whole"** and **"A parcel is cancelled, shipped or delivered on its order's page"** come only to a program that uses Admin's API. Use Admin's own buttons.
 
@@ -631,7 +635,7 @@ What the courier collects, plus what the store holds for the order, has to be wh
 
 An edited order's shipment starts afresh by itself, with a new invoice and as AK-…-2, when the first press had failed or you had cancelled the parcel. So does one whose address you corrected. An e-way bill made from the first invoice is no good for the new one: the press stops again, and you make another from the new invoice. Once its parcel is booked, cancel the parcel before you edit the order or its address: the courier goes on to where, and collects what, it was booked for.
 
-Edit order itself refuses a number with **"With 2 of them, each … would cost …, which is taxed at 18%"**. The added piece costs the full price, so each piece would cost more than ₹2,625, where a saree's GST goes from 5% to 18%, and the invoice would still say 5%. Leave the number as it was bought, and have the shopper order the other pieces in an order of their own. If Confirm says so, the edit was open already: cancel it.
+Edit order itself refuses a number with **"With 2 of them, each … would cost …, which is taxed at 18%"**. The added piece costs the full price, so each piece would cost more than ₹2,625, where a saree's GST goes from 5% to 18%, and the invoice would still say 5%. Leave the number as it was bought, and have the shopper order the other pieces in an order of their own. If Confirm says so, the edit was open already: cancel it. What it says of a new piece is under "What Admin offers and the store refuses" above.
 
 ### A parcel that no longer matches its order
 

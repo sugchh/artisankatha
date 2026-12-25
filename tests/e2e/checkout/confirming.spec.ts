@@ -17,6 +17,7 @@ import {
   fakeOrder,
   installCheckoutFakes,
   openedCheckouts,
+  payAtFake,
   payHeldCheckout,
   signedFieldsOf,
 } from "./fakes"
@@ -45,6 +46,7 @@ import { checkoutFrom, fillAddress, holdBar, openedOrders, payButton } from "./j
 
 const PIECE = "/products/forest-green-floral-diary"
 const PHONE_PIECE = "/products/mustard-blue-motif-diary"
+const UNHEARD_PIECE = "/products/black-cream-woven-tray"
 // The connection notice's title.
 const UNANSWERED = "We didn't hear back from the stall"
 
@@ -112,12 +114,15 @@ async function confirmOnBackend(
   expect(confirmed.ok(), await confirmed.text()).toBe(true)
 }
 
-/** Razorpay down, or back up, for the order's payments (the fake's outage control). */
-async function razorpayReads(orderId: string, reads: "down" | "up") {
+/**
+ * Razorpay down for the order's payments once `after` more reads of them were answered, or back up (the
+ * fake's outage control).
+ */
+async function razorpayReads(orderId: string, reads: "down" | "up", after = 0) {
   const response = await fetch(`${RAZORPAY_FAKE}/_fake/orders/${orderId}/outage`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ reads }),
+    body: JSON.stringify({ reads, after }),
   })
   expect(response.ok).toBe(true)
 }
@@ -339,6 +344,42 @@ test("a confirm the backend can't settle yet goes to the payment-confirming page
   } finally {
     await context.close()
   }
+})
+
+// The store's own (ADR 0196): the window closed at the bank, and Place order is pressed for the same bag.
+test("cash is refused while the store can't check for a payment, and a payment it finds goes to the payment-confirming page, which opens its order", async ({
+  page,
+}) => {
+  const context = page.context()
+  await installCheckoutFakes(context, "dismiss")
+  const email = await checkoutFrom(page, UNHEARD_PIECE)
+  await fillAddress(page)
+  const main = page.getByRole("main")
+  await payButton(page).click()
+  await expect.poll(async () => (await openedOrders(page)).length).toBe(1)
+  const [orderId = ""] = await openedOrders(page)
+  await payAtFake(orderId)
+
+  await razorpayReads(orderId, "down")
+  await main.getByRole("radio", { name: /^Cash on delivery/ }).check()
+  const place = main.getByRole("button", { name: "Place order" })
+  await place.click()
+  const refused = main.getByText(
+    "We can't check your last payment just now. Try again in a minute.",
+    { exact: true }
+  )
+  await expect(refused).toBeVisible()
+  await expect(page).toHaveURL(/\/checkout$/)
+  await expectAccessible(page)
+
+  // Razorpay says that the payment is there, and is gone again before the order is made.
+  await razorpayReads(orderId, "down", 1)
+  await place.click()
+  const attemptId = await expectConfirmingState(page)
+  await razorpayReads(orderId, "up")
+  await confirmOnBackend(context, attemptId, signedFieldsOf(orderId))
+  const number = await expectConfirmation(page, email)
+  await expectOneEmail(email, number)
 })
 
 test("once Checkout returns paid Pay says Confirming payment with the hold bar kept, and a confirm that gets no answer waits for the connection, then goes to the payment-confirming state, which opens the order", async ({

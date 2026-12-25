@@ -66,7 +66,7 @@ window.turnstile = {
 const signedFields = new Map<string, Readonly<Record<string, string>>>()
 
 /** Pays the order at the stack's Razorpay fake and answers Checkout's handler fields. */
-async function payAtFake(orderId: string) {
+export async function payAtFake(orderId: string) {
   const response = await fetch(`${RAZORPAY_FAKE}/_fake/orders/${orderId}/pay`, {
     method: "POST",
     headers: { "content-type": "application/json" },

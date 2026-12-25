@@ -44,7 +44,7 @@ import {
   type AddressChoice,
   type DeliveryLookupAnswer,
 } from "@/lib/checkout"
-import { orderPagePath } from "@/lib/confirming"
+import { confirmingPagePath, orderPagePath } from "@/lib/confirming"
 import { confirmAttempt, isBrowsersFault, startAttempt } from "@/lib/data/attempt"
 import { readCheckout, readPayments } from "@/lib/data/checkout"
 import { readDelivery } from "@/lib/data/delivery"
@@ -290,6 +290,15 @@ async function openOrder(orderId: string): Promise<never> {
   redirect(orderPagePath(orderId))
 }
 
+/**
+ * Opens what became of a payment that a press found (ADR 0196): its order, or the payment-confirming page
+ * while there is none yet, which keeps the bag until there is. Comes back when nobody has paid.
+ */
+async function openPaid({ attempt_id, order, paid }: PaymentAttemptDTO): Promise<void> {
+  if (order) await openOrder(order.id)
+  if (paid) redirect(confirmingPagePath(attempt_id))
+}
+
 /** A start of the bag's attempt: the attempt, or what the shopper reads for a refusal. */
 type Started = Readonly<{ attempt: PaymentAttemptDTO }> | Readonly<{ refusal: PressRefusal }>
 
@@ -335,9 +344,9 @@ async function start(
 }
 
 /**
- * Places a cash order in one request to the backend, and opens its page (ADR 0100). It asks
- * Cloudflare about the security check's token first (ADR 0135). Comes back with what the shopper
- * reads for a refusal.
+ * Places a cash order in one request to the backend, and opens its page (ADR 0100), or what became of
+ * the payment online that the bag has already (ADR 0196). It asks Cloudflare about the security check's
+ * token first (ADR 0135). Comes back with what the shopper reads for a refusal.
  */
 async function placeCashOrder(
   cartId: string,
@@ -347,7 +356,7 @@ async function placeCashOrder(
 ): Promise<PressRefusal> {
   const started = await start(cartId, body, as, check)
   if ("refusal" in started) return started.refusal
-  if (started.attempt.order) await openOrder(started.attempt.order.id)
+  await openPaid(started.attempt)
   // A cash start that answered no order: nothing is ordered, and the press can be tried again.
   reportFailure("checkout_cash_unplaced", new Error(started.attempt.status))
   return REFUSALS.order
@@ -518,8 +527,8 @@ async function pressed(formData: FormData): Promise<PaymentState> {
   const started = await start(bag.id, body, as, { pincode })
   if ("refusal" in started) return refuse(started.refusal)
   const { attempt } = started
-  // Razorpay's webhook made the order before this press (ADR 0103).
-  if (attempt.order) await openOrder(attempt.order.id)
+  // Paid before this press, whoever made the order: Razorpay's webhook (ADR 0103) or the press itself.
+  await openPaid(attempt)
   if (!attempt.razorpay) {
     reportFailure("checkout_start_unexpected", new Error(attempt.status))
     return refuse(REFUSALS.payment)
