@@ -195,6 +195,15 @@ describe("the Shop by type rail", () => {
     expect(html.match(/<img\b/g)).toHaveLength(1)
   })
 
+  it("draws every type's photograph at 4:5, as a card does, and All types in the same shape", () => {
+    const heads = items(draw()).map((item) => classOf(/<span[^>]*>/.exec(item)?.[0] ?? ""))
+
+    expect(heads).toHaveLength(NAMES.slice(0, 12).length + 1)
+    for (const head of heads) {
+      expect(head).toEqual(expect.arrayContaining(["h-17.5", "w-14", "md:h-20", "md:w-16"]))
+    }
+  })
+
   it("opens All types from a button, and holds none of the sheet's tiles in the page", () => {
     const html = draw()
     const button = html.match(/<button\b.*?<\/button>/)?.[0] ?? ""

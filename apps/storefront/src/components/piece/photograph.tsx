@@ -22,13 +22,13 @@ const WELL = "aspect-piece rounded-md bg-khadi"
 const LOOKS: Record<PhotoLook, string> = {
   // A card crops its photograph to the well.
   card: `${WELL} w-full object-cover`,
-  // A gallery's photograph fills its slide's square, cropped round its middle (ADR 0070).
+  // A gallery's photograph fills its slide's 4:5 box, cropped round its middle (ADR 0183).
   slide: "size-full rounded-md bg-khadi object-cover",
   // A thumbnail is cropped to 64 by 80 px, at the 12 px corner that sits inside its ring.
   thumbnail: "block h-20 w-16 rounded-thumb bg-khadi object-cover",
   // A bag line's is a thumbnail below 1,024 px, and 144 by 180 px at the 16 px corner from there.
   line: "block h-20 w-16 rounded-thumb bg-khadi object-cover lg:h-45 lg:w-36 lg:rounded-md",
-  // A tile of Shop by type fills its square. Marked, it sits in the tile's ring, whose 16 px corner
+  // A tile of Shop by type fills its 4:5 box. Marked, it sits in the tile's ring, whose 16 px corner
   // less the gap takes the 12 px one.
   tile: "block size-full rounded-md bg-khadi object-cover group-aria-[current=page]/tile:rounded-thumb",
   // A craft's row in the menu: a 40 px square at the 8 px corner, whatever the text's size, so the
