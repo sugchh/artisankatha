@@ -116,6 +116,7 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 - A cash or online payment whose capture lost its answer halfway is written on its order by the next try. Until now the order showed its whole amount as outstanding for good, and nobody was told.
 - Typing in the header's search no longer moves the page behind it. From 1,024 px wide, each letter had moved a scrolled page up a little.
 - Back returns to the place a shopper left after another search, a listing's next page or a phone's search screen. It had stopped short, or gone too far, whenever the page they left was shorter or held some of the same pieces.
+- A shopper who paid online, and whose browser closed before it could say so, gets to their order from the checkout. It looks for the payment as it opens, says "We're confirming your payment" and opens the order within moments. Pay and Place order look for it before anything else, also once the 10 minutes are over and while ordering is paused, and no cash on delivery order is placed beside a payment. Until now the checkout showed Pay again until Razorpay's message came or the store looked by itself, and Place order gave the payment back. While Razorpay can't be asked, Place order says "We can't check your last payment just now. Try again in a minute."
 
 ### Removed
 
