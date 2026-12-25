@@ -56,7 +56,7 @@ import type {
   SavedChoice,
 } from "@/lib/checkout"
 import { confirmingPagePath } from "@/lib/confirming"
-import { COD_CHECK_UNAVAILABLE } from "@/lib/copy"
+import { COD_CHECK_UNAVAILABLE, SECURITY_CHECK_UNAVAILABLE } from "@/lib/copy"
 import { PAY_HOLD_NOTE } from "@/lib/payment-hold"
 import type { Claim } from "@/lib/razorpay"
 
@@ -122,14 +122,16 @@ const heldFor = (held: Held, answer: PaymentState): ReadonlySet<Section> =>
 // payment-confirming page opens, at once or once the browser is online again.
 const CONFIRMING_WORDS = "Confirming your payment. Keep this page open."
 
+// Razorpay's window didn't open, before the other way to pay is named where the bag can have it.
+const BLOCKED = "The payment window didn't open, so nothing is ordered. Try again"
+
 // What the page says under the button, by where an online payment stands.
 const WORDS = {
   ready: null,
   opening: "Opening the payment window.",
   paying: "Pay in the window over this page. If it's gone, press Pay to open it again.",
   closed: "You closed the payment window, so nothing is ordered. Press Pay to open it again.",
-  blocked:
-    "The payment window didn't open, so nothing is ordered. Try again, or choose cash on delivery.",
+  blocked: `${BLOCKED}, or choose cash on delivery.`,
   confirming: CONFIRMING_WORDS,
   unconfirmed: CONFIRMING_WORDS,
   changed: `Your bag changed while you paid, so we're refunding that payment. It reaches your account within ${REFUND_WORKING_DAYS}. Check your bag, then pay again.`,
@@ -212,12 +214,16 @@ export type CheckoutFormProps = Readonly<{
   labels: Readonly<{ pay: string; place: string }> | null
   /** Why the bag can't be ordered, when the store knows more than that. */
   noOrder?: string | null
+  /** Beside why paying online is closed: why the bag can't be paid for in cash either (ADR 0204). */
+  noCash?: string | null
   /** The way to deliver and its fee, which the Delivery panel names, or null without one. */
   delivery: DeliveryWay | null
   /** The line under each way to pay, null for one the store's region doesn't offer, and cash's fee. */
   choices: PaymentChoices
   /** Why cash on delivery isn't offered before the PIN code is answered for the bag. */
   codBeforePin: string
+  /** A payment of the shopper's is open, maybe for another bag, so cash's reason doesn't send them to Pay. */
+  paymentOpen?: boolean
   /** Why nothing can be ordered just now, or null while ordering is open (ADR 0126). */
   pauseNotice: string | null
   /** What a press of the button agrees to, with its links, drawn by the server. */
@@ -247,7 +253,8 @@ export type CheckoutFormProps = Readonly<{
  * browser is online again. A payment the attempt can't take gives Pay back, with what happens to
  * the money. A shopper who comes back to the page by Back may have paid meanwhile, so Pay waits, as
  * "Checking payment", until the store has drawn the page again (ADR 0196). The hold's life, its end and
- * its dialog are use-payment-hold.tsx's.
+ * its dialog are use-payment-hold.tsx's. While neither way to pay is open, the page says why for each, in
+ * place of both (ADR 0204).
  */
 export function CheckoutForm({
   defaults,
@@ -257,9 +264,11 @@ export function CheckoutForm({
   account,
   labels,
   noOrder,
+  noCash,
   delivery,
   choices,
   codBeforePin,
+  paymentOpen = false,
   pauseNotice,
   agreement,
   turnstile,
@@ -303,8 +312,12 @@ export function CheckoutForm({
   // While paying online is closed (ADR 0195), cash on delivery is the only way, and it waits for its PIN
   // code's answer. Until then nothing can be pressed, and with cash refused too, nothing is left to choose.
   const onlyCash = choices.online !== null && Boolean(choices.onlineClosed)
-  const noCash = onlyCash && !(choices.cod !== null && view.cod.offered)
-  const noWayToPay = noCash && view.answer !== null
+  const cashOffered = choices.cod !== null && view.cod.offered
+  const noWayYet = onlyCash && !cashOffered
+  const noWayToPay = noWayYet && view.answer !== null
+  // Cash's reason sends the shopper to pay online only while they can (ADR 0204).
+  const codAlone = view.answer?.codAlone
+  const cod = paymentOpen && codAlone ? ({ offered: false, reason: codAlone } as const) : view.cod
   // The fields changed since the last answer: their sentences go, and the list goes with the first.
   const [editedSince, setEditedSince] = useState<{
     answer: PaymentState
@@ -352,7 +365,17 @@ export function CheckoutForm({
   const confirmingPage = confirming && started ? confirmingPagePath(started.attempt.id) : null
   useFocusOnAnswer(summary, listed)
   // A press that left no way to pay took its button away, so the focus goes to why.
-  useFocusOnAnswer(closedWords, noWayToPay ? refused : null)
+  useFocusOnAnswer(closedWords, noWayToPay || labels === null ? refused : null)
+
+  // The page is drawn again after a refused press, but what it knows of cash is as old as the PIN code's
+  // lookup. While cash is the only way left, the lookup runs again, so a page that the press left with no way
+  // to pay says so, as it does when it opens (ADR 0204).
+  const askCashAgain = useEffectEvent(() => {
+    if (onlyCash && cashOffered) askDelivery(pins.pin, "cod")
+  })
+  useEffect(() => {
+    if (refused && !refused.errors) askCashAgain()
+  }, [refused])
 
   // A phone folds a section the bag holds as the page opens and when a press of Pay is accepted.
   // Something to fix opens it, and so do Change and a press that found it open, until the next
@@ -488,8 +511,9 @@ export function CheckoutForm({
     setStep(online ? "opening" : "ready")
   }
 
+  const said = step === "blocked" && !cashOffered ? `${BLOCKED}.` : WORDS[step]
   const words =
-    (paying || started) && !(paymentHold.lapsed && WHILE_HELD.includes(step)) ? WORDS[step] : null
+    (paying || started) && !(paymentHold.lapsed && WHILE_HELD.includes(step)) ? said : null
   // The chosen way to pay decides which of the two the button says.
   const label = labels ? (
     <>
@@ -605,7 +629,7 @@ export function CheckoutForm({
           {noWayToPay ? null : (
             <PaymentSection
               choices={choices}
-              cod={view.cod}
+              cod={cod}
               way={way}
               onChoose={(provider) => {
                 // A choice made while Pay waits goes back to the one sent.
@@ -623,7 +647,9 @@ export function CheckoutForm({
                   <TurnstileWidget
                     siteKey={turnstile.siteKey}
                     action={turnstile.action}
-                    unavailable={COD_CHECK_UNAVAILABLE}
+                    unavailable={
+                      onlyCash || paymentOpen ? SECURITY_CHECK_UNAVAILABLE : COD_CHECK_UNAVAILABLE
+                    }
                   />
                 ) : null
               }
@@ -641,11 +667,11 @@ export function CheckoutForm({
                   </div>
                 ) : (
                   <p ref={closedWords} tabIndex={-1} className="mt-4">
-                    {choices.onlineClosed}
+                    {bothReasons(choices.onlineClosed, codAlone)}
                   </p>
                 )}
               </>
-            ) : noCash && !pauseNotice ? (
+            ) : noWayYet && !pauseNotice ? (
               // Cash on delivery's own line says that the PIN code decides it.
               <button
                 type="button"
@@ -722,12 +748,18 @@ export function CheckoutForm({
       ) : (
         <div>
           <h2 className="text-h3">Payment</h2>
-          <p className="mt-4">{noOrder ?? "We can't take an order for this bag just now."}</p>
+          <p ref={closedWords} tabIndex={-1} className="mt-4">
+            {bothReasons(noOrder ?? "We can't take an order for this bag just now.", noCash)}
+          </p>
         </div>
       )}
     </form>
   )
 }
+
+/** Why neither way to pay is open: paying online's words, then cash's, as their cards would stand. */
+const bothReasons = (...reasons: readonly (string | null | undefined)[]) =>
+  reasons.filter(Boolean).join(" ")
 
 /** The saved addresses as cards, each posting its id alone, then "A new address", which posts none. */
 function SavedAddressChoice({

@@ -1,6 +1,7 @@
 import {
   AddressInput,
   addressLines,
+  cashRefusedAlone,
   customerMessage,
   deliveryWindowSentence,
   formatINR,
@@ -246,6 +247,13 @@ export function codChoice(answer: PincodeDTO): CodChoice {
   }
 }
 
+/** Why it isn't, in words that send nobody to pay online, for a shopper who can't (ADR 0204). */
+function codAlone(answer: PincodeDTO): string | undefined {
+  if (notServed(answer)) return COD_NEEDS_SERVED_PIN
+  if (answer.cod_available) return undefined
+  return cashRefusedAlone(answer.cod_reason ?? "cod_unavailable_at_pincode")
+}
+
 /**
  * A PIN code's answer as the checkout's island shows it: the courier's state and district for the
  * fields, the Delivery panel's sentence and cash on delivery. The page writes it for a saved PIN
@@ -259,6 +267,11 @@ export type DeliveryLookupAnswer = Readonly<{
   serviceable: boolean
   delivery: DeliverySentence
   cod: CodChoice
+  /**
+   * Why cash isn't offered, without a word of paying online: the page chooses it while that is closed,
+   * which can change after the answer came.
+   */
+  codAlone?: string | undefined
 }>
 
 /** The island's answer for a PIN code, from the PIN code route's. */
@@ -271,15 +284,16 @@ export function lookupAnswer(pincode: string, answer: PincodeDTO): DeliveryLooku
     serviceable: !notServed(answer),
     delivery: deliverySentence(pincode, answer),
     cod: codChoice(answer),
+    codAlone: codAlone(answer),
   }
 }
 
 /**
  * Why cash on delivery isn't chosen yet before a PIN code is answered: the bag's own refusal,
- * which no PIN code changes, or else that the PIN code decides it.
+ * which no PIN code changes, or else that the PIN code decides it. The refusal sends the shopper to pay
+ * online only while they can (`canPayOnline`, ADR 0204).
  */
-export function codBeforePin(offer: CodOfferVerdict): string {
-  return offer.eligible
-    ? "Enter your PIN code to see if cash on delivery is available."
-    : customerMessage(offer.reason)
+export function codBeforePin(offer: CodOfferVerdict, canPayOnline = true): string {
+  if (offer.eligible) return "Enter your PIN code to see if cash on delivery is available."
+  return canPayOnline ? customerMessage(offer.reason) : cashRefusedAlone(offer.reason)
 }

@@ -3,6 +3,7 @@ import {
   COD_TURNSTILE_ACTION,
   STATE_CHOICES,
   RAZORPAY,
+  cashRefusedAlone,
   customerMessage,
   formatINR,
   isPayable,
@@ -75,9 +76,13 @@ export default async function CheckoutPage() {
   const canPay = due !== null && !isFree && waysToPay(payments, due).length > 0
   const offers = (id: string) => payments.some((payment) => payment.id === id)
   const cash = bagCashOffer(due ?? bag.subtotal, facts)
-  // Why the shopper can't pay online just now (ADR 0195). Without cash too, the bag can't be ordered.
+  // Why the shopper can't pay online just now (ADR 0195). Without cash too, the bag can't be ordered, and
+  // the page says why for each way to pay (ADR 0204).
   const onlineClosed = offers(RAZORPAY) ? onlineClosedWords(bag.count, closed, new Date()) : null
   const noOrder = offers(CASH_ON_DELIVERY) && cash.eligible ? null : onlineClosed
+  const noCash =
+    noOrder && offers(CASH_ON_DELIVERY) && !cash.eligible ? cashRefusedAlone(cash.reason) : null
+  const paymentOpen = closed?.reason === "payment_open"
   // Cash on delivery's security check, where the store has a site key (ADR 0135).
   const siteKey = env().public.turnstileSiteKey
   return (
@@ -123,6 +128,7 @@ export default async function CheckoutPage() {
           account={account}
           labels={canPay && !noOrder ? { pay: `Pay ${total}`, place: "Place order" } : null}
           noOrder={isFree ? customerMessage("nothing_to_pay") : noOrder}
+          noCash={isFree ? null : noCash}
           delivery={delivery ? { name: delivery.name, fee: formatFee(delivery.fee) } : null}
           choices={{
             online: offers(RAZORPAY) ? "A secure payment window opens over this page." : null,
@@ -130,7 +136,8 @@ export default async function CheckoutPage() {
             cod: offers(CASH_ON_DELIVERY) ? `Pay ${total} in cash when the parcel comes.` : null,
             codFee: "No extra fee",
           }}
-          codBeforePin={codBeforePin(cash)}
+          codBeforePin={codBeforePin(cash, !paymentOpen)}
+          paymentOpen={paymentOpen}
           pauseNotice={pauseNotice}
           agreement={<Agreement />}
           turnstile={siteKey ? { siteKey, action: COD_TURNSTILE_ACTION } : null}

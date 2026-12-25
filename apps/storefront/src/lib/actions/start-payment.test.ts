@@ -575,6 +575,20 @@ describe("startPayment and the payment hold", () => {
     expect(client.fetch).toHaveBeenCalledTimes(1)
   })
 
+  it("says a refused cash order's reason alone while a payment is open, which paying online may be refused for", async () => {
+    const pause = { reason: "holds_an_hour", opens_at: "2026-12-25T14:35:00.000Z" }
+    const open_payment = { ends_at: "2026-12-25T14:28:00.000Z" }
+    client.fetch
+      .mockRejectedValueOnce(refusal("cash_orders_open"))
+      .mockResolvedValueOnce({ closed: null, press: pause, open_payment })
+
+    expect(await startPayment(null, press({ ...PAY, payment_mode: "cod" }))).toMatchObject({
+      code: "cash_orders_open",
+      message:
+        "Up to 3 cash on delivery orders can be on their way to one account or mobile number.",
+    })
+  })
+
   // The store's own (ADR 0100): Medusa changes no bag that is an order, so a press whose twin placed it
   // meanwhile was refused on its way to the start, which would have answered the order.
   describe("of a bag that another press ordered", () => {
