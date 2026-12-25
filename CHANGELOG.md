@@ -24,6 +24,7 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 - A piece's photographs open over the whole screen, each as large as the screen holds it, where they stopped at 620 px. A click zooms one until it fills the screen, and a mouse drags it. A phone held on its side shows it as tall as the screen.
 - Edit order in Admin keeps a cash on delivery order to ₹5,000, as the checkout does. A piece, a number or a price that would take it past that is refused in words, as you make the edit and as you confirm it, and the shopper can order the rest online. An order that comes to more already can still be made smaller. An order paid online has no such limit.
 - Many shoppers can pay at the same time from one address, as the customers of a mobile carrier often share one. What one bag and one account may do stays the same.
+- Refund in Admin asks for a refund reason once nothing more is owed for the pieces that came back. The first press sends nothing and says why, and the next one for the same amount goes with a reason. When there is more than one thing to ask about a refund, Admin says all of it at once. A refund for goodwill on an order with no return goes at the first press.
 
 ### Fixed
 

@@ -5,6 +5,7 @@ import {
   largerByHand,
   madeByHandSince,
   neverSeen,
+  isSettledReturn,
   offerOf,
   owedNow,
   recordsAfter,
@@ -487,6 +488,34 @@ describe("refundsToFinish", () => {
     const looked = new Map([["order_1", new Date(DAY.getTime() + HOUR)]])
     const now = new Date(DAY.getTime() + 3 * HOUR)
     expect(refundsToFinish([owed, other], looked, now)).toEqual(["order_2", "order_1"])
+  })
+})
+
+describe("isSettledReturn", () => {
+  const line = (detail: object) => ({ detail })
+  const settled = (outstanding: number, ...lines: ReturnType<typeof line>[]) =>
+    isSettledReturn({ summary: { pending_difference: outstanding } }, lines)
+
+  it("is an order whose pieces came back, whole or damaged, and that owes its shopper nothing more", () => {
+    expect(settled(0, line({ return_received_quantity: 1 }))).toBe(true)
+    expect(settled(0, line({}), line({ return_dismissed_quantity: 1 }))).toBe(true)
+    // The shopper owes for a piece that an edit added.
+    expect(settled(1499, line({ return_received_quantity: 1 }))).toBe(true)
+  })
+
+  it("isn't one that still owes for them, but for less than a paisa of a refund's own rounding", () => {
+    expect(settled(-1499, line({ return_received_quantity: 1 }))).toBe(false)
+    expect(settled(-0.01, line({ return_received_quantity: 1 }))).toBe(false)
+    expect(settled(-0.0033, line({ return_received_quantity: 1 }))).toBe(true)
+  })
+
+  it("isn't one of which no piece came back: none asked back, one on its way, or one that a claim writes off", () => {
+    expect(settled(0, line({ return_requested_quantity: 1 }))).toBe(false)
+    expect(settled(0, line({ written_off_quantity: 1 }))).toBe(false)
+    expect(settled(0, line({ return_received_quantity: 0, return_dismissed_quantity: 0 }))).toBe(
+      false
+    )
+    expect(isSettledReturn({ summary: null }, [null, {}])).toBe(false)
   })
 })
 
