@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test"
 
 import { expectPageHeading } from "../browse/checks"
 import { freshMobile, signInCiShopper } from "../ci-shopper"
+import { EDGE_IP_HEADER, freshAddress } from "../stack/addresses"
 import {
   fakeOrder,
   installCheckoutFakes,
@@ -25,6 +26,9 @@ const PAID_UNHEARD = {
   Pay: "/products/royal-blue-geometric-spectacle-case",
   "Place order": "/products/yellow-brown-handled-woven-tray",
 } as const
+
+// An address of this file's own: without one, every case's presses of Pay count as one shopper's.
+test.use({ extraHTTPHeaders: { [EDGE_IP_HEADER]: freshAddress() } })
 
 test("a shopper pays online through the fake Razorpay, and the order is placed", async ({
   page,

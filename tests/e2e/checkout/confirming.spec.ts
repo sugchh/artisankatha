@@ -11,7 +11,14 @@ import {
 
 import { expectAccessible, expectNoOverflow, expectPageHeading } from "../browse/checks"
 import { newestText } from "../inbox"
-import { BACKEND, CLIENT_IP_HEADER, FAKES, KEY_FILE, freshAddress } from "../stack/addresses"
+import {
+  BACKEND,
+  CLIENT_IP_HEADER,
+  EDGE_IP_HEADER,
+  FAKES,
+  KEY_FILE,
+  freshAddress,
+} from "../stack/addresses"
 import {
   RAZORPAY_FAKE,
   fakeOrder,
@@ -52,6 +59,9 @@ const RETURNED_PIECE = "/products/blue-accent-oval-woven-tray"
 const SLOW_PIECE = "/products/openwork-woven-hat"
 // The connection notice's title.
 const UNANSWERED = "We didn't hear back from the stall"
+
+// An address of this file's own: without one, every case's presses of Pay count as one shopper's.
+test.use({ extraHTTPHeaders: { [EDGE_IP_HEADER]: freshAddress() } })
 
 /** An amount in paise as the store writes it: "₹849". */
 const rupees = (amount: number) => `₹${(amount / 100).toLocaleString("en-IN")}`
