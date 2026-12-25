@@ -12,9 +12,12 @@ const Closed = z.object({
 // for the checkout to say. `closed` is what it says before a press of Pay: a limit of a day, null while
 // none stands. `press` is what a press would be refused for just now, the pause after three unpaid holds
 // in an hour among them, for the words of one that was. With several, each is the one that ends last.
+// `open_payment` is the account's own payment online whose hold runs, whichever bag it is for: a press for
+// another bag is refused until it ends (ADR 0204).
 export const OnlinePaymentResponse = z.object({
   closed: Closed.nullable(),
   press: Closed.nullish(),
+  open_payment: z.object({ ends_at: z.iso.datetime() }).nullish(),
 })
 
 export type OnlinePaymentDTO = z.infer<typeof OnlinePaymentResponse>

@@ -2,6 +2,7 @@ import {
   holdAllowanceWait,
   holdLinesOf,
   isLiveHold,
+  openPayment,
   sumHoldLines,
   type AllowanceSource,
   type HoldSource,
@@ -41,6 +42,22 @@ describe("isLiveHold", () => {
     ] as const) {
       expect(isLiveHold(attempt({ status }), now)).toBe(false)
     }
+  })
+})
+
+describe("openPayment", () => {
+  const online = { ...attempt({}), provider: "razorpay" } as const
+  const later = { ...online, expires_at: new Date("2026-10-03T09:38:00.000Z") }
+
+  it("is the payment online whose hold runs, the one that ends last of several", () => {
+    expect(openPayment([], now)).toBeNull()
+    expect(openPayment([online], now)).toBe(online)
+    expect(openPayment([online, later, { ...online, expires_at: behind }], now)).toBe(later)
+    expect(openPayment([{ ...later, status: "expired" }, online], now)).toBe(online)
+  })
+
+  it("is never a cash order that is being placed", () => {
+    expect(openPayment([{ ...later, provider: "cod" }], now)).toBeNull()
   })
 })
 

@@ -751,7 +751,7 @@ medusaIntegrationTestRunner({
         expect(refusedEmail.status).toBe(429)
         expect(refusedEmail.data).toMatchObject({
           code: "rate_limited",
-          message: customerMessage("rate_limited"),
+          message: customerMessage("rate_limited", { reason: "payment_open" }),
         })
         expect(refusedEmail.headers["retry-after"]).toBeDefined()
 

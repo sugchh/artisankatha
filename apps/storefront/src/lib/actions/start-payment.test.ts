@@ -502,6 +502,42 @@ describe("startPayment and the payment hold", () => {
     })
   })
 
+  // The owner's words of 25 December 2026 (ADR 0204). The refusal comes with no time in it, as a limit's.
+  it("names a payment that is open for another bag, with the time its hold ends, at Pay and at Place order", async () => {
+    vi.useFakeTimers({ now: new Date("2026-12-25T14:28:00.000Z"), toFake: ["Date"] })
+    const open = new FetchError(
+      customerMessage("rate_limited", { reason: "payment_open" }),
+      "Too Many Requests",
+      429
+    )
+    const open_payment = { ends_at: "2026-12-25T14:34:12.000Z" }
+
+    for (const payment_mode of ["razorpay", "cod"]) {
+      client.fetch
+        .mockRejectedValueOnce(open)
+        .mockResolvedValueOnce({ closed: null, press: null, open_payment })
+      expect(await startPayment(null, press({ ...PAY, payment_mode }))).toEqual({
+        ok: false,
+        code: "rate_limited",
+        message: "You have another payment open. Finish it, or try again after 8:05 pm.",
+        fields: ADDRESS,
+      })
+      expect(client.fetch).toHaveBeenLastCalledWith(
+        "/store/customers/me/online-payment",
+        expect.objectContaining({ headers: { authorization: "Bearer a-token" } })
+      )
+    }
+
+    // The hold ended meanwhile, or nobody can say.
+    const unsaid = "You have another payment open. Finish it, or try again in 10 minutes."
+    client.fetch
+      .mockRejectedValueOnce(open)
+      .mockResolvedValueOnce({ closed: null, press: null, open_payment: null })
+    expect(await startPayment(null, press(PAY))).toMatchObject({ message: unsaid })
+    client.fetch.mockRejectedValueOnce(open).mockRejectedValueOnce(new Error("no answer"))
+    expect(await startPayment(null, press(PAY))).toMatchObject({ message: unsaid })
+  })
+
   it("answers too many pieces, and too many cash orders on their way, in the shared words", async () => {
     client.fetch.mockRejectedValueOnce(refusal("too_many_pieces"))
     expect(await startPayment(null, press(PAY))).toMatchObject({

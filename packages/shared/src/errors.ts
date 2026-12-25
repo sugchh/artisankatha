@@ -1,6 +1,6 @@
 import { BUSINESS } from "./business"
 import { formatINR } from "./money"
-import { CASH_ORDERS_RULE, ONLINE_CLOSED, ONLINE_PIECES_RULE } from "./pay-limits"
+import { CASH_ORDERS_RULE, ONLINE_CLOSED, ONLINE_PIECES_RULE, PAYMENT_OPEN } from "./pay-limits"
 import { PAYMENT_HOLD_MINUTES } from "./payment-attempt"
 
 const ONLINE_OPENS_IN_A_DAY = "You can pay online again once the first of those is a day old."
@@ -203,7 +203,8 @@ export function isErrorCode(value: unknown): value is ErrorCode {
 // The codes whose words turn on a detail: the shopper does something else for each answer, and the SDK's
 // error keeps only the words. Register's plain answer for an email whose account signs in with Google. A
 // bag at the checkout with a piece that is gone for good, in the owner's words (ADR 0194). A press of Pay
-// after three unpaid holds in an hour, whose storefront adds from when it can go through (ADR 0195).
+// after three unpaid holds in an hour, whose storefront adds from when it can go through (ADR 0195), and
+// one while the account's payment for another bag is open, whose storefront adds until when (ADR 0204).
 const WORDS_BY_DETAIL: readonly Readonly<{
   code: ErrorCode
   detail: "sign_in" | "reason"
@@ -229,6 +230,7 @@ const WORDS_BY_DETAIL: readonly Readonly<{
     is: "holds_an_hour",
     message: ONLINE_CLOSED.holds_an_hour,
   },
+  { code: "rate_limited", detail: "reason", is: "payment_open", message: PAYMENT_OPEN },
 ]
 
 /** The sentence a shopper reads for a code, which a detail of the refusal can pick. */

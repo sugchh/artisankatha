@@ -145,6 +145,7 @@ export {
   ONLINE_PIECES_RULE,
   fitsOneOnlineOrder,
   onlineClosedSentence,
+  paymentOpenSentence,
   type OnlineClosed,
   type OnlineClosedReason,
 } from "./pay-limits"
