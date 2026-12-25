@@ -19,7 +19,8 @@ import {
   type PaymentCollections,
 } from "./order-view"
 import { redisClient } from "./redis"
-import type { PaymentMoney } from "./refunds-owed"
+import { OWED_FIELDS, owedNow, type RefundSums, type ReturnLine } from "./refund-work"
+import { LEAST_REFUND_PAISE, type PaymentMoney } from "./refunds-owed"
 import { reportFailure } from "./report"
 
 // The operator's word of a parcel that is back in the warehouse while its shopper waits for the money
@@ -40,7 +41,12 @@ export type ReturnedOrder = PaymentCollections<
   OrderPayment & PaymentMoney & Readonly<{ provider_id: string }>
 > &
   OrderOfPayment &
-  Readonly<{ status: string; fulfillments?: readonly (FulfilmentRow | null)[] | null }>
+  RefundSums &
+  Readonly<{
+    status: string
+    items?: readonly (ReturnLine | null)[] | null
+    fulfillments?: readonly (FulfilmentRow | null)[] | null
+  }>
 
 const ORDER_FIELDS = [
   "id",
@@ -48,10 +54,16 @@ const ORDER_FIELDS = [
   ...PAYMENT_METHOD_FIELDS,
   "payment_collections.payments.captures.amount",
   "payment_collections.payments.refunds.amount",
+  ...OWED_FIELDS,
   ...PARCEL_FULFILMENT_FIELDS,
 ] as const
 
-/** What the shopper waits for of an order whose parcel is back in the warehouse, in paise. */
+/**
+ * What the shopper waits for of an order with a parcel back in the warehouse, in paise. Once all of its
+ * parcels are back, that is all that the payment has left, the delivery included, as the order's page says.
+ * Beside a parcel that isn't, it is what Medusa says is owed, which counts the pieces once they are received.
+ * Less than Razorpay's least refund can't go back.
+ */
 export function owedForReturned(
   order: ReturnedOrder,
   shipments: readonly ParcelShipmentRow[]
@@ -61,7 +73,10 @@ export function owedForReturned(
     parcel && !parcel.canceled_at ? [parcel] : []
   )
   const back = parcels.filter((parcel) => shipmentOf(shipments, parcel)?.stage === "rto")
-  return back.length > 0 && back.length === parcels.length ? leftToGiveBack(order) : paise(0)
+  if (back.length === 0) return paise(0)
+  if (back.length === parcels.length) return leftToGiveBack(order)
+  const owed = owedNow(order, order.items ?? [])
+  return owed < LEAST_REFUND_PAISE ? paise(0) : owed
 }
 
 /** Tells of each order whose turn it is and whose shopper waits. */

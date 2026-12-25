@@ -310,6 +310,34 @@ medusaIntegrationTestRunner({
         expect((await operator.moneyOf(orderId)).recorded).toEqual([])
       })
 
+      /** The shipment of a second parcel, on its way: Create shipment books one alone, so it is written here. */
+      const besideIt = async (orderId: string) => {
+        const fulfillments = container.resolve(Modules.FULFILLMENT)
+        const awb = `9${orderId.slice(-11)}`
+        const tracking_url = `https://shiprocket.co/tracking/${awb}`
+        const label_url = "https://shiprocket.co/label/1"
+        const { id } = await fulfillments.createFulfillment({
+          ...{ location_id: fixture.warehouse_id, provider_id: "shiprocket_shiprocket" },
+          ...{ delivery_address: {}, items: [], order: {} },
+          labels: [{ tracking_number: awb, tracking_url, label_url }],
+          additional_data: {
+            shipment: {
+              ...{ sr_order_ref: orderId, sr_order_id: "1", sr_shipment_id: "1" },
+              ...{ awb, tracking_url, label_url },
+            },
+          },
+        })
+        await fulfillments.updateFulfillment(id, { shipped_at: new Date() })
+        await container.resolve(ContainerRegistrationKeys.LINK).create({
+          [Modules.ORDER]: { order_id: orderId },
+          [Modules.FULFILLMENT]: { fulfillment_id: id },
+        })
+        const row = await container
+          .resolve<LogisticsModuleService>(LOGISTICS_MODULE)
+          .createShipments({ order_id: orderId, fulfillment_id: id, sr_order_ref: orderId, awb })
+        return row.id
+      }
+
       // ADR 0206: the courier couldn't deliver, and the parcel turned round.
       describe("as its shopper reads it", () => {
         const placedBy = { cod: () => desk.placedCod(), online: () => desk.placedPrepaid() }
@@ -411,34 +439,6 @@ medusaIntegrationTestRunner({
           expect(await stageOf(id)).toBe("returned")
         })
 
-        /** The shipment of a second parcel, on its way: Create shipment books one alone, so it is written here. */
-        const besideIt = async (orderId: string) => {
-          const fulfillments = container.resolve(Modules.FULFILLMENT)
-          const awb = `9${orderId.slice(-11)}`
-          const tracking_url = `https://shiprocket.co/tracking/${awb}`
-          const label_url = "https://shiprocket.co/label/1"
-          const { id } = await fulfillments.createFulfillment({
-            ...{ location_id: fixture.warehouse_id, provider_id: "shiprocket_shiprocket" },
-            ...{ delivery_address: {}, items: [], order: {} },
-            labels: [{ tracking_number: awb, tracking_url, label_url }],
-            additional_data: {
-              shipment: {
-                ...{ sr_order_ref: orderId, sr_order_id: "1", sr_shipment_id: "1" },
-                ...{ awb, tracking_url, label_url },
-              },
-            },
-          })
-          await fulfillments.updateFulfillment(id, { shipped_at: new Date() })
-          await container.resolve(ContainerRegistrationKeys.LINK).create({
-            [Modules.ORDER]: { order_id: orderId },
-            [Modules.FULFILLMENT]: { fulfillment_id: id },
-          })
-          const row = await container
-            .resolve<LogisticsModuleService>(LOGISTICS_MODULE)
-            .createShipments({ order_id: orderId, fulfillment_id: id, sr_order_ref: orderId, awb })
-          return row.id
-        }
-
         it("leaves the order where its other parcel is: still on its way, or coming back while only one is back", async () => {
           const { id, awb } = await onItsWay()
           const newer = await besideIt(id)
@@ -503,6 +503,39 @@ medusaIntegrationTestRunner({
           expect(await toldAfter(id, 31 * DAY)).toEqual([still("₹99")])
           expect((await operator.refund(id, 99)).status).toBe(200)
           expect(await toldAfter(id, DAY)).toHaveLength(1)
+        })
+
+        it("is told for the pieces that came back alone while another parcel of the order isn't back, from when they are received until their own price has gone", async () => {
+          const partBack = async () => {
+            const { id } = await cameBack("online", 2)
+            await besideIt(id)
+            return id
+          }
+          const receiveOne = async (id: string) => received((await pressReceive(id)).id, 1)
+          const [id, givenBefore] = [await partBack(), await partBack()]
+          expect((await operator.refund(givenBefore, 1499)).status).toBe(200)
+          expect(await toldAfter(id, MINUTE)).toEqual([])
+
+          await receiveOne(id)
+          await receiveOne(givenBefore)
+          expect(await toldAfter(id, DAY)).toEqual([still("₹1,499")])
+          // Admin offers the price of this one a second time, and nothing of it is owed.
+          expect(await toldAfter(givenBefore, 0)).toEqual([])
+
+          expect((await operator.refund(id, 1499)).status).toBe(200)
+          expect(await toldAfter(id, DAY)).toHaveLength(1)
+        })
+
+        it("is never told of a cash order, though the store recorded its cash at a Delivered that was wrong", async () => {
+          const { id } = await cameBack("cod")
+          const recorded = await desk.placedCod()
+          const { awb } = await desk.shipped(recorded)
+          for (const status of ["PICKED UP", "DELIVERED", "RTO DELIVERED"]) {
+            await desk.scanned(awb, status)
+          }
+          expect((await operator.moneyOf(recorded)).recorded).toEqual(["capture 1598"])
+          expect(await toldAfter(id, DAY)).toEqual([])
+          expect(await toldAfter(recorded, 0)).toEqual([])
         })
       })
     })

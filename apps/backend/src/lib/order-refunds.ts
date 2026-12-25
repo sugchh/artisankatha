@@ -54,6 +54,7 @@ import { PAID_FOR_ORDER_FIELDS, payingPayments } from "./order-view"
 import { redisClient } from "./redis"
 import {
   ANSWER_WITHIN_MS,
+  OWED_FIELDS,
   creditedTwice,
   isCancelled,
   isMarkedAsPaid,
@@ -586,8 +587,7 @@ async function refuseNotOwed(
 ): Promise<Paise> {
   const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
     entity: "order",
-    // With its totals, as Admin reads what it offers (`offerOf`).
-    fields: ["total", "summary.*", "credit_lines.amount", "items.return_requested_total"],
+    fields: [...OWED_FIELDS],
     filters: { id: order.id },
   })
   // Typed by hand, so the code reads the same with or without Medusa's generated types.
