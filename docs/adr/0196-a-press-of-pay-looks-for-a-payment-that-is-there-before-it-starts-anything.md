@@ -54,7 +54,7 @@ The store hears that a shopper paid from their browser, from Razorpay's event, o
 The checkout's side came after it, the same day:
 
 - `paid-unheard.spec.ts` has the read: a payment that is there, once the hold is over, while ordering is paused and while its order can't be made yet; a slow Razorpay and one that is away; and a bag that nobody paid for. `confirming.spec.ts` has the reload, Back, and the slow Razorpay in a browser.
-- REAL_TRIAL
+- On the real Razorpay in test mode, 25 December 2026, four payments were made in its own window, and the store told nothing. Then the checkout was reloaded, or opened in a new tab. With the backend's connection to Razorpay open, both said "We're confirming your payment" and then opened the order, and neither showed Pay. The machine of the trial is far from Razorpay, and with no open connection an ask took it 1.3 s, longer than the page waits. Then Pay showed, the order was made a moment later by itself, and the press opened it. Each time there was one order, and Razorpay had one payment captured. The server stands in Mumbai, much nearer.
 
 ## Considered options
 
