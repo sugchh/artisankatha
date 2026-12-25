@@ -22,7 +22,7 @@ The owner asked for all of it to be closed, and chose the three limits and their
 An operator's session could go round the store's rules by two of Medusa's routes. Each refuses in words (`lib/shut-routes.ts`).
 
 - **No workflow is run by hand, and no step of one ended** (`/admin/workflows-executions`). Any could be, by its name, such as the one that gives store credit, which ADR 0191 refuses. Reading what ran stays.
-- **No draft order is made, and none becomes an order.** One that did had no payment and could have no address, so it never shipped, and its pieces stayed reserved. Medusa's page for drafts stays in Admin, and shows the words. A draft from before can be deleted.
+- **No draft order is made, and none becomes an order.** One that did had no payment and could have no address, so it never shipped, and its pieces stayed reserved. Medusa's page for drafts stays in Admin, and shows the words. A draft from before can be deleted, and nothing in it changed (ADR 0208).
 
 ## The three limits
 

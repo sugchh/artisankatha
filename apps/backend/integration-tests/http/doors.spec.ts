@@ -241,6 +241,30 @@ medusaIntegrationTestRunner({
         expect((await api.get(path, { headers })).data.draft_order.status).toBe("draft")
         expect((await api.delete(path, { headers })).status).toBe(200)
       })
+
+      it("change nothing on a draft from before: no piece, no delivery and no address", async () => {
+        const query = container.resolve(ContainerRegistrationKeys.QUERY)
+        const { data: regions } = await query.graph({ entity: "region", fields: ["id"] })
+        const { data: options } = await query.graph({ entity: "shipping_option", fields: ["id"] })
+        const address = { country_code: "in", province: "in-wb", postal_code: KOLKATA }
+        const draft = { region_id: regions[0]!.id, email: "asha@example.com" }
+        const id = await draftOrder(container, { ...draft, shipping_address: address })
+        const path = `/admin/draft-orders/${id}`
+        const refused = {
+          status: 400,
+          said:
+            "Nothing was saved. The store makes no order of a draft, since nobody has paid for it. " +
+            "Delete the draft, and have the shopper order in the shop, online or in cash.",
+        }
+
+        expect([
+          await pressed(`${path}/edit`),
+          await pressed(`${path}/edit/items`, { items: [{ variant_id: NOBODYS, quantity: 1 }] }),
+          await pressed(`${path}/edit/shipping-methods`, { shipping_option_id: options[0]!.id }),
+          await pressed(path, { shipping_address: { ...address, province: "in-mh" } }),
+        ]).toEqual([refused, refused, refused, refused])
+        expect((await api.get(path, { headers })).status).toBe(200)
+      })
     })
   },
 })
