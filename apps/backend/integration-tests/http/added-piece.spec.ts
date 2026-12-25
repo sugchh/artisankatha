@@ -1,5 +1,5 @@
 import type { MedusaContainer } from "@medusajs/framework/types"
-import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
+import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { updateOrderEditAddItemWorkflow } from "@medusajs/medusa/core-flows"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
@@ -89,6 +89,13 @@ medusaIntegrationTestRunner({
       /** The tax lines of the piece that the edit added, as Admin's page shows the order ahead. */
       const taxedAt = ({ data }: { data: any }): string[] =>
         data.order_preview.items.at(-1).tax_lines.map(({ code, rate }: any) => `${code} ${rate}`)
+      /** Each line's tax in the order as it stands, or as its open edit would leave it. */
+      const taxOf = async (orderId: string, how: "/preview" | "?fields=*items.tax_lines") => {
+        const { data } = await api.get(`/admin/orders/${orderId}${how}`, { headers: admin })
+        return data.order.items.flatMap(({ tax_lines }: any) =>
+          tax_lines.map(({ code, rate }: any) => `${code} ${rate}`)
+        )
+      }
       /** The order as its open edit would leave it: what it comes to, and each line's pieces and price. */
       const ahead = async (orderId: string) => {
         const { data } = await api.get(`/admin/orders/${orderId}/preview`, { headers: admin })
@@ -174,6 +181,27 @@ medusaIntegrationTestRunner({
         })
       })
 
+      it("is taxed for its last price at Confirm, whatever a backend that died or a Confirm that failed left", async () => {
+        const dear = await desk.piece({ price: 2999, gst: "apparel_threshold" })
+        const orderId = await desk.placedPrepaid({ lines: [{ piece: dear }], pin: "400001" })
+        const edit = await editOf(orderId)
+        const added = actionOf(await edit.add(dear))
+        // Medusa's own write of the price, and nothing after it: the tax is still that of ₹2,999.
+        await updateOrderEditAddItemWorkflow(container).run({
+          input: { order_id: orderId, action_id: added, data: { unit_price: 2000 } },
+        })
+        const failing = jest
+          .spyOn(container.resolve(Modules.ORDER), "confirmOrderChange")
+          .mockRejectedValueOnce(new Error("Connection terminated unexpectedly"))
+
+        expect((await edit.confirm()).status).toBe(500)
+        failing.mockRestore()
+        expect(await taxOf(orderId, "/preview")).toEqual(["IGST 18", "IGST 18"])
+
+        expect((await edit.confirm()).status).toBe(200)
+        expect(await taxOf(orderId, "?fields=*items.tax_lines")).toEqual(["IGST 18", "IGST 5"])
+      })
+
       describe("whose GST rate is higher than the order's delivery", () => {
         const HIGHER = {
           status: 400,
@@ -228,6 +256,23 @@ medusaIntegrationTestRunner({
           expect((await edit.confirm()).status).toBe(200)
           expect((await operator.moneyOf(orderId)).total).toBe(2798)
         })
+      })
+
+      it("costs what the edit says with GST in it, and never less than nothing", async () => {
+        const orderId = await desk.placedCod()
+        const edit = await editOf(orderId)
+        // One that the shop has no price for, so nothing of Medusa's says that a price includes GST.
+        const piece = await desk.piece({ gst: "flat_5" })
+        const variant = `/admin/products/${piece.product_id}/variants/${piece.variant_id}`
+        await operator.pressed(variant, { prices: [] })
+
+        const added = actionOf(await edit.add(piece, { unit_price: 1000 }))
+
+        expect(await ahead(orderId)).toEqual([2598, [1, 1499], [1, 1000]])
+        const REFUSED = { status: 400, said: "A piece can't cost less than ₹0. Nothing was saved." }
+        expect(answerOf(await edit.add(piece, { unit_price: -1 }))).toEqual(REFUSED)
+        expect(answerOf(await edit.change(added, { unit_price: -1 }))).toEqual(REFUSED)
+        expect(await ahead(orderId)).toEqual([2598, [1, 1499], [1, 1000]])
       })
 
       it("is refused in words without a GST rate class, and nothing changes", async () => {

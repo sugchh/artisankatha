@@ -66,6 +66,12 @@ export function rateClassOf({ gst_rate_class }: PieceFacts): GstRateClass {
   )
 }
 
+/** What a piece costs that an edit adds, in paise. Medusa takes a price under nought too. */
+export function addedPricePaise(unit_price: BigNumberInput): Paise {
+  const price = paiseOf(unit_price)
+  return price < 0 ? refuse("A piece can't cost less than ₹0. Nothing was saved.") : price
+}
+
 /** The tax lines of a piece that joins an order. One that can't is refused in the operator's words. */
 export function taxOfAddedPiece(piece: AddedPiece, order: JoinedOrder): readonly GstTaxLine[] {
   const rateClass = rateClassOf(piece)
@@ -177,7 +183,7 @@ export async function settleAddedPieces(
     ),
   ])
   const wrong = added.flatMap(({ id, product_id, unit_price, tax_lines = [] }) => {
-    const piece = { ...factsOf(product_id), price_paise: paiseOf(unit_price) }
+    const piece = { ...factsOf(product_id), price_paise: addedPricePaise(unit_price) }
     const right = taxOfAddedPiece(piece, order)
     const now = taxLinesOf(tax_lines)
     const isRight =
