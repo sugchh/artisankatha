@@ -38,7 +38,7 @@ The store's account had no order to track on 25 December 2026, so no real parcel
 
 Considered:
 
-- Taking the AWB from the webhook alone. Rejected: the webhook isn't signed, and nothing else moves a parcel on its word alone (ADR 0143).
+- Taking the AWB from the webhook alone. Rejected: the webhook isn't signed, and the store takes neither a delivery nor a return on its word alone (ADR 0143).
 - Matching by the store's reference, `order_id`. Rejected: the old store's orders are numbered alike (ADR 0192), and Shiprocket's id is one order's for ever.
 - Asking Shiprocket for every open parcel's AWB in the follow-up job. Rejected: the first scan says it, and until then nothing has happened that the shopper or the operator waits for.
 - Making a new label by itself. Not asked for: whoever changes the courier prints the label there.
