@@ -5,6 +5,8 @@ import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { config } from "../config/env"
 import { CHECKOUT_MODULE } from "../modules/checkout"
 import type CheckoutModuleService from "../modules/checkout/service"
+import { shipmentOf } from "../modules/logistics/shipping"
+import { wayBackOf } from "../modules/logistics/tracking"
 import { markFollowUpFailedWorkflow } from "../workflows/checkout/mark-follow-up-failed"
 import { readCancelling } from "./cancelling-orders"
 import { now } from "./clock"
@@ -17,6 +19,7 @@ import {
   followUpsOwed,
   halfMadeIn,
   type FollowUpOrder,
+  type FollowUpParcel,
   type FollowUpRows,
   type Owed,
   type OwedEmail,
@@ -29,7 +32,7 @@ import {
   notifyOrderShipped,
   notifyRefunds,
 } from "./order-notifications"
-import { PAID_FOR_ORDER_FIELDS } from "./order-view"
+import { PAID_FOR_ORDER_FIELDS, readOrderShipments } from "./order-view"
 import { notifyLateRefund } from "./payment-notifications"
 import { finishEveryRefund } from "./refund-job"
 import { reportFailure } from "./report"
@@ -194,9 +197,10 @@ function tried(key: string, job: Promise<unknown>): Promise<FollowUpTry> {
  * Reads what happened in the last 3 days and asks the rule what of it is owed. The reads are the
  * same few however many orders there are, and none of them answers an order that nothing happened
  * to since: the days' refunds, returns, and parcels that left or arrived; the orders of all three
- * with those placed or cancelled; which of the days' orders have a piece that isn't reserved; their
- * attempts with those whose refund Razorpay took; the tax documents of the ones refunded, returned
- * or cancelled; and the emails' rows.
+ * with those placed or cancelled; which of the days' orders have a piece that isn't reserved; the
+ * shipments of those whose parcel left, which say whether it comes back; their attempts with those
+ * whose refund Razorpay took; the tax documents of the ones refunded, returned or cancelled; and the
+ * emails' rows.
  */
 async function readOwed(container: MedusaContainer, at: Date) {
   if (config.phase !== "run") throw new Error("no follow-ups in the build phase")
@@ -252,6 +256,7 @@ async function readOwed(container: MedusaContainer, at: Date) {
       "fulfillments.id",
       "fulfillments.shipped_at",
       "fulfillments.delivered_at",
+      "fulfillments.data",
       "fulfillments.marked_shipped_by",
       "fulfillments.labels.tracking_number",
       "fulfillments.labels.tracking_url",
@@ -267,11 +272,28 @@ async function readOwed(container: MedusaContainer, at: Date) {
   const found = (data as unknown as FollowUpOrder[]).filter(({ id }) => !cancelling.has(id))
   // An older order's reports and confirmation are over, so nothing asks what of it is reserved.
   const placed = found.filter(({ created_at }) => new Date(created_at) >= recent.$gte)
-  const unreserved = await readUnreserved(
-    container,
-    placed.map(({ id }) => id)
-  )
-  const orders = found.map((order) => ({ ...order, unreserved: unreserved.has(order.id) }))
+  const sent = found.filter(({ fulfillments }) => fulfillments?.some((one) => one?.shipped_at))
+  const [unreserved, shipments] = await Promise.all([
+    readUnreserved(
+      container,
+      placed.map(({ id }) => id)
+    ),
+    readOrderShipments(
+      container,
+      sent.map(({ id }) => id)
+    ),
+  ])
+  const comesBack = (parcel: FollowUpParcel) => {
+    const shipment = shipmentOf(shipments, parcel)
+    return shipment !== null && wayBackOf(shipment, parcel) !== null
+  }
+  const orders = found.map((order) => ({
+    ...order,
+    unreserved: unreserved.has(order.id),
+    fulfillments: order.fulfillments?.map(
+      (parcel) => parcel && { ...parcel, comes_back: comesBack(parcel) }
+    ),
+  }))
 
   const cancelled = orders.filter(
     ({ canceled_at }) => canceled_at && new Date(canceled_at) >= recent.$gte
