@@ -6,9 +6,16 @@ import { expect, type Locator, type Page } from "@playwright/test"
 // the page's one heading after a client navigation; and for the journeys
 // with a bar, the room the page keeps for it.
 
-const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]
+export const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]
 
 export async function expectAccessible(page: Page) {
+  await waitForStillPage(page)
+  const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
+  expect(results.violations).toEqual([])
+}
+
+/** Waits until axe can read the page: all of it streamed in, with its title and its fades over. */
+export async function waitForStillPage(page: Page) {
   await waitForStreamedSections(page)
   // After a client-side navigation the page's metadata streams in beside its
   // content and can land a frame after it; axe scanning in between finds no
@@ -25,8 +32,6 @@ export async function expectAccessible(page: Page) {
       )
     await Promise.allSettled(ending.map((run) => run.finished))
   })
-  const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
-  expect(results.violations).toEqual([])
 }
 
 export async function expectNoOverflow(page: Page) {
@@ -45,8 +50,8 @@ export async function expectNoOverflow(page: Page) {
 export const CRAFT_LINE = /^(Kantha|Dokra|Sabai|Pattachitra|Chhau mask making), \p{L}/u
 
 // A grid of piece cards (05 §4.1, ADR-243, ADR-263): two across below 640 px,
-// three from 640 px and four from 1024 px, beside the facet panel too, and a
-// post's pieces two or three from 640 px by their count (ADR-282). Counts the
+// three from 640 px and five from 1024 px, four beside the facet panel (ADR
+// 0176), and a post's pieces two or three from 640 px by their count (ADR-282). Counts the
 // shown cards on each row, a row the cards whose top is its first one's.
 export async function cardsOnEachRow(cards: Locator) {
   const shown = cards.filter({ visible: true })
@@ -150,13 +155,11 @@ export async function expectBrandCard(page: Page) {
 // After a client navigation Next keeps the page left mounted but hidden
 // (Cache Components, ADR-115). A loaded machine can read the DOM in the
 // moment both pages' headings are there, and a locator that finds two
-// throws at once (release run 37320873368). The count waits for the one
-// heading, then its text is read, so a page that really shows two still
-// fails.
+// throws at once (release run 37320873368). A list of one text waits for
+// the one heading and its text together, so neither is read from the page
+// that is leaving, and a page that really shows two still fails.
 export async function expectPageHeading(scope: Page | Locator, text: string | RegExp) {
-  const heading = scope.getByRole("heading", { level: 1 })
-  await expect(heading).toHaveCount(1)
-  await expect(heading).toHaveText(text)
+  await expect(scope.getByRole("heading", { level: 1 })).toHaveText([text])
 }
 
 /**

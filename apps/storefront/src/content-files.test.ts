@@ -8,7 +8,8 @@ import { AboutStatements, CraftContent, parseContent } from "./lib/content"
 
 // The content files themselves, read as the pages read them (lib/content.ts), so a file that breaks
 // a rule fails here and not on a shopper's page. The old repo's cases for the crafts' files, word
-// for word; the last of them is the store's own. Then its cases for Help and About.
+// for word; the last of them is the store's own. Then its cases for Help and for about.md, which
+// holds the home's statements alone since the operator edits About (ADR 0175).
 
 const CONTENT = new URL("../content/", import.meta.url)
 
@@ -114,10 +115,10 @@ describe("help.md", () => {
 })
 
 describe("about.md", () => {
-  it("holds the page's words around the catalogue and nothing the page does not show", () => {
-    expect(Object.keys(read("about").fields).sort()).toEqual(
-      ["title", "lead", "last_updated", "crafts_line", "sourcing", "photography", "packing"].sort()
-    )
+  it("holds the home's three statements, and none of About's words", () => {
+    const { fields, body } = read("about")
+    expect(Object.keys(fields).sort()).toEqual(["sourcing", "photography", "packing"].sort())
+    expect(body).toBe("")
   })
 
   it("carries the three How the stall works statements, each with its title and a confirmed source", () => {
@@ -129,10 +130,8 @@ describe("about.md", () => {
     ])
     for (const statement of statements) {
       expect(statement.source).toMatch(/^Confirmed by the owner on /)
-      // No statement claims that every piece is made by hand, in
-      // either of its wordings.
-      const words = `${statement.title} ${statement.statement} ${statement.in_full ?? ""}`
-      expect(words).not.toMatch(/hand/i)
+      // No statement claims that every piece is made by hand.
+      expect(`${statement.title} ${statement.statement}`).not.toMatch(/hand/i)
     }
   })
 })

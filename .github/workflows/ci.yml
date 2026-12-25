@@ -244,9 +244,9 @@ jobs:
         run: npm run test:lhci
 
   # The image check (ADR 0162): one command builds the three images a release builds, starts the
-  # store from them behind Caddy, and runs the Caddy cases against it. It starts its own Postgres
-  # and Redis, makes a value for each secret as it runs, and pushes no image, so the job signs in to
-  # no registry.
+  # store from them behind Caddy, and runs the Caddy cases and Admin's against it. It starts its own
+  # Postgres and Redis, makes a value for each secret as it runs, and pushes no image, so the job
+  # signs in to no registry.
   images:
     needs: scope
     if: needs.scope.outputs.images != 'false'
@@ -267,7 +267,7 @@ jobs:
       - name: Install
         run: npm ci
 
-      # The Caddy cases' Chromium, by the lockfile's Playwright.
+      # The cases' Chromium, by the lockfile's Playwright.
       - name: Install the browser
         run: npx --no-install playwright install --with-deps chromium
 

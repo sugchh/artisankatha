@@ -281,7 +281,7 @@ describe("newest first over shaped pieces", () => {
   it("offers the similar pieces in creation order, not by handle", () => {
     const yellow = seeded[0]!
     expect(productDto(yellow, seeded).similar.map((card) => card.handle)).toEqual(
-      newestFirst.slice(0, 4)
+      newestFirst.slice(0, 5)
     )
   })
 

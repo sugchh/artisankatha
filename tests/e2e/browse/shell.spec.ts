@@ -783,7 +783,7 @@ const BLOG_POST = "/blog/kantha-began-with-worn-out-saris"
 // Each page's own content at 150 and 200 %, at 768 and 1024 px on the
 // desktop run and at 360 and 390 px on the phone's (#275, ADR-190): a long
 // word in a heading or a craft's name breaks, the plate's actions wrap, a
-// phone's toolbar pills and craft tiles take a row each, a fact's value goes
+// phone's toolbar pills take a row each, a fact's value goes
 // under its term, a card's side padding on a phone stays near its default,
 // and Help's channel cards drop to fewer across. The basket's title
 // holds "Multicolour", wider than a phone in text-h1 at 200 %. A policy's
@@ -1082,7 +1082,7 @@ test.skip("slice 70: a missing path shows the not-found page inside the shell, w
 
 // The store's own case until slice 70's above: the not-found page's ways on that this store has
 // today. The sticker joins with its slice.
-test("a missing path offers New in, Crafts of India and Help, the kinds on a phone and the four newest pieces, whose photographs no other page asks for", async ({
+test("a missing path offers New in, Crafts of India and Help, the kinds on a phone and the newest pieces, whose photographs no other page asks for", async ({
   page,
   isMobile,
 }) => {
@@ -1100,14 +1100,14 @@ test("a missing path offers New in, Crafts of India and Help, the kinds on a pho
   if (isMobile) await expectTargets(kinds.getByRole("link"), NAV.slice(1, 5))
   else await expect(kinds).toBeHidden()
 
-  // Every piece at every width, two by two on a phone (ADR 0073), and no link of its own: New in
-  // above already leads to the newest pieces.
+  // Two by two on a phone and one row of five from 1,024 px (ADR 0181), and no link of its own: New
+  // in above already leads to the newest pieces.
   const justIn = main.getByRole("region", { name: "Just in at the stall" })
-  await expect(justIn.getByRole("heading", { level: 3 })).toHaveCount(4)
-  await expectCardsPerRow(justIn.getByRole("article"), isMobile ? 2 : 4)
+  await expect(justIn.getByRole("heading", { level: 3 })).toHaveCount(isMobile ? 4 : 5)
+  await expectCardsPerRow(justIn.getByRole("article"), isMobile ? 2 : 5)
   await expect(justIn.getByRole("link", { name: "See everything new" })).toHaveCount(0)
-  // The first two cards load their photographs at once, at low priority. The other two wait: on a
-  // phone they are below the first screen.
+  // The first two cards load their photographs at once, at low priority. The others wait: on a
+  // phone they are below the first screen, and the fifth, which a phone hides, is never fetched.
   const photos = justIn.locator("img")
   for (const [index, photo] of (await photos.all()).entries()) {
     await expect(photo).toHaveAttribute("loading", index < 2 ? "eager" : "lazy")
@@ -1117,7 +1117,7 @@ test("a missing path offers New in, Crafts of India and Help, the kinds on a pho
   await justIn.scrollIntoViewIfNeeded()
   const loaded = () =>
     photos.evaluateAll((all) => all.map((img) => (img as HTMLImageElement).naturalWidth > 0))
-  await expect.poll(loaded).toEqual([true, true, true, true])
+  await expect.poll(loaded).toEqual([true, true, true, true, !isMobile])
   await expectNoOverflow(page)
   await expectAccessible(page)
 

@@ -195,6 +195,12 @@
 /* While a sheet or a dialog is open: the phone's buy bar fades out under it (buy-bar.tsx). */
 @custom-variant overlay-open (html:has([data-slot=sheet-content][data-open], [data-slot=dialog-content][data-open]) &);
 
+/* The lightbox on a screen wider than tall, a phone held sideways included: its controls stand in the
+   sides that a photograph as tall as the screen leaves empty. On any other, or where the browser's
+   text is too large for the sides, they stand over and under the photograph (gallery-viewer.tsx; ADR
+   0182). */
+@custom-variant beside (@media (min-width: 35rem) and (min-height: 20rem) and (min-aspect-ratio: 6/5));
+
 /* The header's top row out of view: the page last scrolled down, the header's end has left the
    screen, and no control in the row has the keyboard's focus (shell-islands.tsx; ADR 0158). Chrome and
    Edge answer the first two themselves, the root the page's way and the row's pin whether it sticks.
@@ -321,6 +327,12 @@
     html:has([data-checkout]:not([style*="display: none"])) {
       --header-row-needs: 44em;
     }
+  }
+  /* The header's search field stands in the room kept for the row, so while a shopper types there the
+     browser would take the caret for hidden and scroll the page up at each letter (ADR 0178). The 1em
+     stays: with enlarged text the row isn't pinned, and a letter brings the field back under it. */
+  html:has(body > header input:focus) {
+    scroll-padding-top: 1em;
   }
   /* A toast never covers the end of the page: the body keeps its room while it shows. */
   body {

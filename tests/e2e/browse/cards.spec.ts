@@ -4,8 +4,8 @@ import { waitForStreamedSections } from "./checks"
 
 // The store's own check of the piece cards, beside the old listing journey (ADR 0052). A row of
 // cards can be compared at a glance only when its prices share one line, also where a name takes
-// two lines. The seed's six names wrap that way at each of these widths: two, three and four
-// cards across.
+// two lines. The seed's six names wrap that way at each of these widths: two, three and five
+// cards across (ADR 0176).
 
 for (const width of [360, 640, 1024] as const) {
   test(`at ${width} px the prices of a row share one line, whichever names take two`, async ({

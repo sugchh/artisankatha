@@ -18,6 +18,7 @@ import { CraftPills } from "@/components/editorial/craft-pills"
 import { CraftTiles } from "@/components/editorial/craft-tiles"
 import { SearchField } from "@/components/layout/search-field"
 import { SearchForm } from "@/components/layout/shell-islands"
+import { KeepPlace } from "@/components/listing/keep-place"
 import { ListingForm, type WholeListing } from "@/components/listing/listing-page"
 import { TypeRail } from "@/components/listing/type-rail"
 import type { TileType } from "@/components/listing/type-tile"
@@ -132,6 +133,7 @@ export function SearchStart({
       data-search-start=""
       className="max-md:fixed max-md:inset-0 max-md:z-10 max-md:overflow-y-auto max-md:overscroll-contain max-md:bg-cotton"
     >
+      <KeepPlace />
       <TypeRail types={types} marked={null} className="max-md:hidden" />
       <div className={`${pageContainer} pt-3 md:pt-4 md:pb-12 lg:pt-6`}>
         <h1 className="text-h1 max-md:sr-only">{SEARCH_THE_STALL}</h1>
@@ -227,6 +229,7 @@ export function SearchNoMatch({
 }) {
   return (
     <div className={pageFrame}>
+      <KeepPlace key={randomUUID()} />
       <SearchPageForm term={term} />
       <div className="mt-8 lg:mt-12">
         <ChalkAside state="searchNoMatch" />

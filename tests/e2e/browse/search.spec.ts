@@ -12,6 +12,7 @@ import {
   headerRow,
   sortButton,
   waitForHydration,
+  waitForStillPage,
 } from "./checks"
 import { expectLoader, holdPages, loader, watchPrefetches } from "../loader"
 
@@ -203,8 +204,8 @@ test("results show the count and the term, the crafts found, Sort and the end pa
   await expect(main.getByText("All from Dokra.", { exact: true })).toBeVisible()
   await expect(sortButton(main)).toBeVisible()
   await expect(cards(page)).toHaveCount(total)
-  // Four across at 1280 px and two on a phone.
-  await expectCardsPerRow(cards(page), Math.min(total, isMobile ? 2 : 4))
+  // Five across at 1280 px (ADR 0176) and two on a phone.
+  await expectCardsPerRow(cards(page), Math.min(total, isMobile ? 2 : 5))
   await expect(main.getByText('That\'s every piece for "Dhokra"', { exact: true })).toBeVisible()
   await expect(main.getByRole("link", { name: "See all crafts" })).toHaveAttribute(
     "href",
@@ -214,6 +215,18 @@ test("results show the count and the term, the crafts found, Sort and the end pa
   await expect(main.getByText(/^Free delivery/)).toHaveCount(0)
   await expectNoOverflow(page)
   await expectAccessible(page)
+})
+
+// Under twelve pieces no facet panel stands beside the cards, so the widest screen keeps five in a
+// row (ADR 0176).
+test("results with no facet panel stay five across at 1440 px", async ({ page, isMobile }) => {
+  test.skip(isMobile, "the wide rows are a desktop check")
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto("/search?q=Dhokra")
+  expect(await pieceCount(page)).toBeLessThan(12)
+  await expect(page.locator("[data-facet-panel]")).toHaveCount(0)
+  await expectCardsPerRow(cards(page), 5)
+  await expectNoOverflow(page)
 })
 
 test("results keep the term through the listing's sort", async ({ page }) => {
@@ -284,6 +297,53 @@ test("a query with no match shows the aside, what search covers with the stall's
   await expectNoindex(page)
   await expectNoOverflow(page)
   await expectAccessible(page)
+})
+
+// The craft tiles, which the home drew too until ADR 0177: from 768 px, where the pills give way to
+// them, three across, 20 px apart, and five from 1024 px (ADR-258, ADR-264).
+for (const [width, perRow, gutter] of [
+  [768, 3, 20],
+  [1023, 3, 20],
+  [1024, 5, 24],
+] as const) {
+  test(`the craft tiles are ${perRow} across at ${width} px`, async ({ page, isMobile }) => {
+    test.skip(isMobile, "the wide rows are a desktop check")
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto("/search?q=ajrak")
+    const tiles = browseByCraft(page).getByRole("listitem").filter({ visible: true })
+    await expect(tiles.getByRole("heading", { level: 3 })).toHaveText([
+      "Kantha",
+      "Sabai",
+      "Pattachitra",
+      "Dokra",
+      "Chhau mask making",
+    ])
+    await expectCardsPerRow(tiles, perRow)
+    const [first, second] = await Promise.all([0, 1].map((index) => tiles.nth(index).boundingBox()))
+    expect(Math.round(second!.x - (first!.x + first!.width))).toBe(gutter)
+    // The approved design sets the count on a line of its own (Issue 263).
+    for (const tile of await tiles.all())
+      await expect(tile.getByRole("paragraph")).toHaveText(
+        /^\p{L}[\p{L} ]+, West Bengal\d+ pieces?$/u
+      )
+    await expectNoOverflow(page)
+  })
+}
+
+test("the craft tiles are reachable by keyboard, one stop each, and lead to the craft", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "the tab order across the tiles is a desktop check")
+  await page.goto("/search?q=ajrak")
+  const tiles = browseByCraft(page).getByRole("listitem").filter({ visible: true })
+  const first = tiles.first().getByRole("link")
+  await first.focus()
+  await expect(first).toBeFocused()
+  await page.keyboard.press("Tab")
+  await expect(tiles.nth(1).getByRole("link")).toBeFocused()
+  await page.keyboard.press("Enter")
+  await expect(page).toHaveURL(/\/crafts\/sabai$/)
 })
 
 test("a misspelt craft offers the craft it probably meant", async ({ page }) => {
@@ -369,6 +429,7 @@ test("a search finds a piece by its kind, its material and its state, and a craf
 
 test("the filters keep the term, and an emptied search shows its newest pieces", async ({
   page,
+  isMobile,
 }) => {
   await page.goto("/search?q=kantha")
   const main = page.getByRole("main")
@@ -388,7 +449,7 @@ test("the filters keep the term, and an emptied search shows its newest pieces",
   await page.goto("/search?q=kantha&type=basket")
   await expectPageHeading(main, "0 pieces for kantha")
   await expect(main.getByRole("heading", { name: "Newest pieces" })).toBeVisible()
-  await expect(main.getByRole("article")).toHaveCount(4)
+  await expect(main.getByRole("article")).toHaveCount(isMobile ? 4 : 5)
   await expectNoOverflow(page)
 })
 
@@ -710,8 +771,6 @@ test("a search from an address the store has no page for shows its results at th
   await expectPageHeading(page.getByRole("main"), NOT_FOUND_HEADING)
 })
 
-// A place that the results reach too: the browser goes back to it while they can still be on the
-// page, and stops at the end of a shorter one. A listing's second page does the same.
 for (const [from, heading] of [
   ["/shop", "All pieces"],
   ["/search?q=kantha", /^\d+ pieces for kantha$/],
@@ -733,6 +792,117 @@ for (const [from, heading] of [
     await expect.poll(async () => Math.abs((await scrolled(page)) - 1400)).toBeLessThan(80)
   })
 }
+
+// The browser goes back to the place before the old results are drawn again, so the page being left
+// decided where Back landed (ADR 0179). Ten pieces for "Dhokra" end 1,169 px down and cut the place
+// off. Kantha's sarees are in both lists, and the browser followed one of them 426 px too far.
+const KANTHA = /^\d+ pieces for kantha$/
+for (const [left, term, results] of [
+  ["shorter results", "Dhokra", /for Dhokra$/],
+  ["results that share its pieces", "saree", /for saree$/],
+  ["a search with no match", "ajrak", /matches ajrak$/],
+] as const) {
+  for (const card of [16, 23]) {
+    test(`Back from ${left} returns to the ${card + 1}th piece`, async ({ page, isMobile }) => {
+      test.skip(isMobile, "below 1,024 px the header's search is an icon")
+      await page.goto("/search?q=kantha")
+      await expectPageHeading(page.getByRole("main"), KANTHA)
+      await waitForHydration(headerField(page))
+      await headerField(page).fill(term)
+      await cards(page)
+        .nth(card)
+        .evaluate((piece) => piece.scrollIntoView())
+      const place = await scrolled(page)
+      await page.keyboard.press("Enter")
+      await expectPageHeading(page.getByRole("main"), results)
+      await page.waitForLoadState("networkidle")
+      await page.goBack()
+      await expectPageHeading(page.getByRole("main"), KANTHA)
+      await waitForStillPage(page)
+      expect(await scrolled(page)).toBe(place)
+    })
+  }
+}
+
+test("Back from a search's second page returns to the foot of the first", async ({ page }) => {
+  await page.goto("/search?q=kantha")
+  await expectPageHeading(page.getByRole("main"), KANTHA)
+  await waitForHydration(pageField(page))
+  const second = page.getByRole("main").getByRole("link", { name: /^Next/ })
+  await second.scrollIntoViewIfNeeded()
+  const place = await scrolled(page)
+  await second.click()
+  await expect(page).toHaveURL(/page=2$/)
+  await expect.poll(() => scrolled(page)).toBeLessThan(place)
+  await page.waitForLoadState("networkidle")
+  await page.goBack()
+  await expect(second).toBeVisible()
+  await waitForStillPage(page)
+  expect(await scrolled(page)).toBe(place)
+})
+
+test("Back from a phone's search screen returns to the place in the results", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(!isMobile, "from 1,024 px the header's own field searches")
+  await page.goto("/search?q=kantha")
+  await expectPageHeading(page.getByRole("main"), KANTHA)
+  await waitForHydration(pageField(page))
+  await page.evaluate(() => window.scrollTo(0, 3000))
+  await page.evaluate(() => window.scrollTo(0, 2900))
+  const icon = page.getByRole("banner").getByRole("link", { name: "Search" })
+  await expect(icon).toBeInViewport()
+  // By touch itself: a locator's own tap first brings the icon to the middle of the screen.
+  const box = (await icon.boundingBox())!
+  await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2)
+  await expectSearchStart(page, isMobile)
+  await page.waitForLoadState("networkidle")
+  await page.goBack()
+  await expectPageHeading(page.getByRole("main"), KANTHA)
+  await waitForStillPage(page)
+  expect(await scrolled(page)).toBe(2900)
+})
+
+// Until the old results are drawn the page has more room than it needs (keep-place.tsx). Some presses
+// draw no others: Forward straight after Back, and Back over "Skip to content". The room goes there too.
+test("a page of results still ends at its footer after a quick Back and Forward, and after Back from Skip to content", async ({
+  page,
+}) => {
+  const expectPageEndsAtFooter = () =>
+    expect
+      .poll(() =>
+        page.evaluate(() => {
+          const footer = document.querySelector("body > footer")!.getBoundingClientRect()
+          return document.documentElement.scrollHeight - (footer.bottom + window.scrollY)
+        })
+      )
+      .toBeLessThan(2)
+  await page.goto("/search?q=kantha")
+  await expectPageHeading(page.getByRole("main"), KANTHA)
+  await waitForHydration(pageField(page))
+  await expectPageEndsAtFooter()
+  await pageField(page).fill("Dhokra")
+  await pageField(page).press("Enter")
+  await expectResults(page, "Dhokra")
+  await page.waitForLoadState("networkidle")
+
+  // Forward as soon as Back has moved the address, before the old results are drawn.
+  await page.evaluate(() => {
+    window.addEventListener("popstate", () => history.forward(), { once: true, capture: true })
+    history.back()
+  })
+  await expect(page).toHaveURL(/\?q=Dhokra$/)
+  await expectResults(page, "Dhokra")
+  await expectPageEndsAtFooter()
+
+  await page.getByRole("link", { name: "Skip to content" }).focus()
+  await page.keyboard.press("Enter")
+  await expect(page).toHaveURL(/#content$/)
+  await page.goBack()
+  await expect(page).not.toHaveURL(/#content$/)
+  await expectPageEndsAtFooter()
+})
 
 test("a field that had the focus before the store's scripts ran shows the loader at once too", async ({
   page,

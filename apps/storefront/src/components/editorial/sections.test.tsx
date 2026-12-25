@@ -8,13 +8,14 @@ import type { CraftRow } from "@/lib/crafts"
 import type { HomePlate } from "@/lib/home"
 import type { Piece } from "@/lib/piece"
 
-import { CraftTilesSection } from "./craft-tiles"
+import { CraftTiles } from "./craft-tiles"
 import { JustInRow, JustInSection } from "./just-in"
 import { Plate } from "./plate"
 
 // The home's sections as the server draws them: the plate, with the newest arrival batch or in the
-// store's own words, "Just in at the stall", and the craft tiles. What each shows is worked out
-// before they draw (lib/home.test.ts), so each case hands a section its own. The old store's
+// store's own words, and "Just in at the stall"; and the craft tiles, which left the home for the
+// search page (ADR 0177). What each shows is worked out before they draw (lib/home.test.ts), so each
+// case hands a section its own. The old store's
 // sections.test.tsx, as far as this store's sections go: its crafts page and craft's page are
 // tested beside their pages, its type rail is Shop by type (type-rail.test.tsx), and "How the stall
 // works" waits for slice 46.
@@ -53,17 +54,18 @@ const SIX = [1, 2, 3, 4, 5, 6].map(piece)
 
 const STORE: HomePlate = { kind: "store" }
 
-/** The plate of a Kantha batch whose three photographs are the second, fourth and ninth pieces'. */
+/** The plate of a Kantha batch whose photographs are the second, fourth, ninth and tenth pieces'. */
 const BATCH: HomePlate = {
   kind: "batch",
   batch: "arrived-kantha",
   heading: "Kantha, unpacked on 11\u00a0December",
   lead: "35 pieces, from a craft of Birbhum, West Bengal.",
-  photos: [2, 4, 9].map((n) => ({
+  photos: [2, 4, 9, 10].map((n) => ({
     url: `http://localhost:9000/static/piece-${n}.webp`,
     alt: `Piece ${n} from the front`,
   })),
   craft: null,
+  line: "kantha",
 }
 
 /** Just in as the server draws it, by default as the first section with a photograph. */
@@ -88,7 +90,7 @@ describe("the plate", () => {
     expect(html).not.toContain("hi-Latn")
   })
 
-  it("heads it with the newest batch: the aside, the batch's words, See the new batch and its three photographs", () => {
+  it("heads it with the newest batch: the aside, the batch's words, See the new batch and its four photographs", () => {
     const html = renderToStaticMarkup(<Plate plate={BATCH} />)
 
     expect(html).toMatch(/<p lang="hi-Latn"[^>]*>Ek dum fresh!<\/p>/)
@@ -100,13 +102,14 @@ describe("the plate", () => {
     ])
     expect(html).toContain(">See the new batch</a>")
     const images = tags(html, "img")
-    expect(images).toHaveLength(3)
+    expect(images).toHaveLength(4)
     expect(images[0]).toContain('alt="Piece 2 from the front"')
-    // The lead is the home's largest paint: fetched first. The pair loads at once, as it is seen.
+    // The first is the home's largest paint: fetched first. The next two load at once, as they are
+    // seen, and the fourth waits, since a phone hides it and never fetches it.
     expect(images[0]).toMatch(/loading="eager" fetchPriority="high"/)
-    for (const image of images.slice(1)) expect(image).toMatch(/loading="eager"(?!.*fetchPriority)/)
-    // Each photograph whole in its well from 768 to 1,023 px, and cropped to its box elsewhere.
-    for (const image of images) expect(image).toMatch(/object-cover md:max-lg:object-contain/)
+    for (const image of images.slice(1, 3))
+      expect(image).toMatch(/loading="eager"(?!.*fetchPriority)/)
+    expect(images[3]).toMatch(/loading="lazy"(?!.*fetchPriority)/)
   })
 })
 
@@ -137,16 +140,21 @@ describe("Just in at the stall", () => {
     expect(tags(html, "h2")).toHaveLength(1)
   })
 
-  it("is four across from 768 px, and shows the fifth and sixth only from 640 to 767 px, where its rows are three across", () => {
+  it("is four across from 768 px and five from 1,024 px, and hides the cards its rows have no place for (ADR 0176)", () => {
     const html = justIn()
     const items = tags(html, "li")
 
     expect(items).toHaveLength(6)
     for (const item of items.slice(0, 4)) expect(item).not.toContain("hidden")
-    for (const item of items.slice(4)) expect(item).toMatch(/max-sm:hidden md:hidden/)
-    expect(html).toMatch(/<ul role="list" class="[^"]*sm:grid-cols-3 [^"]*md:grid-cols-4/)
+    // The fifth shows where the rows are three across, and from 1,024 px where the row is five.
+    expect(items[4]).toMatch(/max-sm:hidden md:max-lg:hidden/)
+    // The sixth shows only where the rows are three across.
+    expect(items[5]).toMatch(/max-sm:hidden md:hidden/)
+    expect(html).toMatch(
+      /<ul role="list" class="[^"]*sm:grid-cols-3 [^"]*md:grid-cols-4 [^"]*lg:grid-cols-5/
+    )
     expect(html).toContain(
-      'sizes="(min-width: 90rem) 310px, (min-width: 48rem) 22vw, (min-width: 40rem) 30vw, 44vw"'
+      'sizes="(min-width: 90rem) 243px, (min-width: 64rem) calc(20vw - 35px), (min-width: 48rem) 22vw, (min-width: 40rem) 30vw, 44vw"'
     )
   })
 
@@ -177,6 +185,7 @@ describe("Just in at the stall", () => {
     for (const image of images.slice(2, 4))
       expect(image).toMatch(/loading="eager"(?!.*fetchPriority)/)
     // The fifth and sixth are hidden on a phone, and a hidden photograph that waits is never fetched.
+    // On a laptop the fifth is in the first row, and is fetched once the page is laid out.
     for (const image of images.slice(4)) expect(image).toContain('loading="lazy"')
   })
 
@@ -200,29 +209,32 @@ describe("Just in at the stall", () => {
 describe("Just in as one row, under a page that already leads to the newest pieces", () => {
   const row = (pieces: Piece[]) => renderToStaticMarkup(<JustInRow pieces={pieces} />)
 
-  it("draws the four newest named by its h2, every one at every width, with no link of its own", () => {
-    const html = row(SIX.slice(0, 4))
+  it("draws the five newest named by its h2, five across from 1,024 px, with no link of its own", () => {
+    const html = row(SIX.slice(0, 5))
 
     expect(html).toMatch(/^<section aria-labelledby="just-in-heading"/)
     expect(html).toMatch(/<h2 id="just-in-heading"[^>]*>Just in at the stall<\/h2>/)
-    expect(tags(html, "h3")).toHaveLength(4)
+    expect(tags(html, "h3")).toHaveLength(5)
     expect(html).not.toContain("See everything new")
     expect(html).not.toContain("Kantha, Birbhum")
-    // Two across on a phone, three from 640 px, four from 768 px: no card hides (ADR 0073).
-    expect(tags(html, "li").join(" ")).not.toContain("hidden")
+    // Laid out as the home's: four show at every width, and the fifth where its row has a place for
+    // it (ADR 0181).
+    const items = tags(html, "li")
+    expect(items.slice(0, 4).join(" ")).not.toContain("hidden")
+    expect(items[4]).toMatch(/max-sm:hidden md:max-lg:hidden/)
     expect(html).toMatch(
-      /<ul role="list" class="grid grid-cols-2 [^"]*sm:grid-cols-3 [^"]*md:grid-cols-4/
+      /<ul role="list" class="grid grid-cols-2 [^"]*sm:grid-cols-3 [^"]*md:grid-cols-4 lg:grid-cols-5/
     )
     expect(html).toContain(
-      'sizes="(min-width: 90rem) 310px, (min-width: 48rem) 22vw, (min-width: 40rem) 30vw, 44vw"'
+      'sizes="(min-width: 90rem) 243px, (min-width: 64rem) calc(20vw - 35px), (min-width: 48rem) 22vw, (min-width: 40rem) 30vw, 44vw"'
     )
   })
 
-  it("loads the first two cards' photographs at once at low priority, and lets the other two wait", () => {
-    const html = row(SIX.slice(0, 4))
+  it("loads the first two cards' photographs at once at low priority, and lets the others wait", () => {
+    const html = row(SIX.slice(0, 5))
     const images = tags(html, "img")
 
-    expect(images).toHaveLength(4)
+    expect(images).toHaveLength(5)
     for (const image of images.slice(0, 2))
       expect(image).toMatch(/loading="eager" fetchPriority="low"/)
     for (const image of images.slice(2)) expect(image).toMatch(/loading="lazy"(?!.*fetchPriority)/)
@@ -251,16 +263,11 @@ describe("the craft tiles", () => {
     craft("pattachitra", "Paschim Medinipur", 11),
     craft("chhau-mask-making", "Purulia", 1),
   ]
-  /** The photograph the home chose for each, which needn't be the craft's newest. */
-  const photos = new Map(FIVE.map(({ craft }) => [craft.handle, photo(craft.handle)]))
-  const tiles = (rows: readonly CraftRow[] = FIVE) =>
-    renderToStaticMarkup(<CraftTilesSection rows={rows} photos={photos} />)
+  const tiles = () => renderToStaticMarkup(<CraftTiles rows={FIVE} />)
 
-  it("name each craft in the rows' order under Crafts of India, one link a craft, in English alone", () => {
+  it("name each craft in the rows' order, one link a craft, in English alone", () => {
     const html = tiles()
 
-    expect(html).toMatch(/^<section aria-labelledby="crafts-heading"/)
-    expect(html).toMatch(/<h2 id="crafts-heading"[^>]*>Crafts of India<\/h2>/)
     expect(
       [...html.matchAll(/<h3[^>]*><a href="([^"]*)"[^>]*>([^<]*)</g)].map(([, ...a]) => a)
     ).toEqual([
@@ -287,9 +294,8 @@ describe("the craft tiles", () => {
     const images = tags(html, "img")
 
     expect(images).toHaveLength(5)
-    // The one the home chose, so no photograph shows twice on it.
-    expect(images[0]).toContain('src="https://media.localhost/kantha.webp"')
-    // They stand under the plate and Just in, so each waits until it nears the screen.
+    expect(images[0]).toContain('src="https://media.localhost/kantha-newest.webp"')
+    // They stand under what the page says first, so each waits until it nears the screen.
     for (const image of images) {
       expect(image).toContain('alt=""')
       expect(image).toMatch(/loading="lazy"(?!.*fetchPriority)/)
@@ -306,10 +312,5 @@ describe("the craft tiles", () => {
     expect(row).toEqual(
       expect.arrayContaining(["sm:grid-cols-3", "sm:gap-x-5", "lg:grid-cols-5", "lg:gap-x-6"])
     )
-  })
-
-  it("aren't on the home while fewer than two crafts have pieces: one tile is no row of crafts", () => {
-    expect(tiles(FIVE.slice(0, 1))).toBe("")
-    expect(tiles([])).toBe("")
   })
 })

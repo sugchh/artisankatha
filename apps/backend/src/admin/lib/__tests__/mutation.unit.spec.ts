@@ -1,6 +1,7 @@
+import Medusa from "@medusajs/js-sdk"
 import { MutationObserver, QueryClient, onlineManager } from "@tanstack/react-query"
 
-import { OFFLINE_MESSAGE, adminMutation } from "../mutation"
+import { OFFLINE_MESSAGE, adminMutation, reasonOf } from "../mutation"
 
 // The old store's test, whole. Every custom Admin action's mutation (ADR 0113), run as the
 // dashboard runs it: on a mounted QueryClient, which React Query's online manager tells when the
@@ -80,5 +81,60 @@ describe("a custom Admin action", () => {
     )
     expect(send).toHaveBeenCalledTimes(1)
     expect(observer.getCurrentResult().status).toBe("error")
+  })
+})
+
+// The errors are the SDK's own, from an answer such as the backend, Caddy or a lost connection
+// gives. Over HTTP/2, as on the live store, an answer has no status text.
+describe("why an Admin action failed", () => {
+  const OTHERWISE = "The page didn't save."
+  const reasonFor = async (answer: () => Promise<Response>) => {
+    const spy = jest.spyOn(globalThis, "fetch").mockImplementation(answer)
+    const { client } = new Medusa({ baseUrl: "http://localhost:9000", auth: { type: "session" } })
+    try {
+      const error = await client.fetch("/admin/pages/about", { method: "POST" }).then(
+        () => new Error("it went through"),
+        (error: Error) => error
+      )
+      return reasonOf(error, OTHERWISE)
+    } finally {
+      spy.mockRestore()
+    }
+  }
+
+  it("is the route's own sentence", async () => {
+    const message = "Greeting is empty."
+    for (const statusText of ["Bad Request", ""]) {
+      expect(
+        await reasonFor(async () => Response.json({ message }, { status: 400, statusText }))
+      ).toBe(message)
+    }
+  })
+
+  // Medusa's own answer once the operator's session is over, on this machine and on the live store.
+  it("is that the sign-in has ended, and what to do, when Medusa doesn't know the operator", async () => {
+    for (const statusText of ["Unauthorized", ""]) {
+      expect(
+        await reasonFor(async () =>
+          Response.json({ message: "Unauthorized" }, { status: 401, statusText })
+        )
+      ).toBe("Your sign-in to Admin has ended. Sign in again in another tab, then try again here.")
+    }
+  })
+
+  it("is the action's own when the answer says nothing the operator can read", async () => {
+    for (const answer of [
+      new Response("", { status: 502, statusText: "" }),
+      new Response("<h1>Bad gateway</h1>", { status: 502, statusText: "Bad Gateway" }),
+      new Response("<h1>Sign in</h1>", { status: 200 }),
+    ]) {
+      expect(await reasonFor(async () => answer)).toBe(OTHERWISE)
+    }
+  })
+
+  it("is the action's own when no answer came, and the offline message when nothing was sent", async () => {
+    const lost = () => Promise.reject(new TypeError("Failed to fetch"))
+    expect(await reasonFor(lost)).toBe(OTHERWISE)
+    expect(reasonOf(new Error(OFFLINE_MESSAGE), OTHERWISE)).toBe(OFFLINE_MESSAGE)
   })
 })

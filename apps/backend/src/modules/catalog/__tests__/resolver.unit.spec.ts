@@ -833,7 +833,7 @@ describe("similarTo and productDto", () => {
     ])
   })
 
-  it("fills the row from the craft only when the category runs out, newest first, four at most", () => {
+  it("fills the row from the craft only when the category runs out, newest first, five at most", () => {
     const ivory = pieceAt("ivory-saree", "2026-09-29T10:00:00Z")
     const row = [
       ivory,
@@ -852,16 +852,18 @@ describe("similarTo and productDto", () => {
       pieceAt("black-saree", "2026-09-21T10:00:00Z"),
       pieceAt("peach-saree", "2026-09-20T10:00:00Z"),
       pieceAt("sabai-mat", "2026-09-19T10:00:00Z", { craft: "sabai", type: "Mat" }),
+      pieceAt("cream-saree", "2026-09-18T10:00:00Z"),
+      pieceAt("oldest-saree", "2026-09-17T10:00:00Z"),
     ]
     expect(similarTo(ivory, row).map((similar) => similar.card.handle)).toEqual([
       "green-saree",
       "black-saree",
       "peach-saree",
       "sabai-mat",
+      "cream-saree",
     ])
-    const fewer = row.filter(
-      (candidate) => !["peach-saree", "sabai-mat"].includes(candidate.card.handle)
-    )
+    const older = ["peach-saree", "sabai-mat", "cream-saree", "oldest-saree"]
+    const fewer = row.filter((candidate) => !older.includes(candidate.card.handle))
     expect(similarTo(ivory, fewer).map((similar) => similar.card.handle)).toEqual([
       "green-saree",
       "black-saree",

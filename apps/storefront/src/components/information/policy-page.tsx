@@ -7,6 +7,7 @@ import { PolicyMenu } from "@/components/information/policy-menu"
 import { LandOnPart } from "@/components/layout/land-on-part"
 import { CRUMBS, POLICY_LINKS } from "@/components/layout/navigation"
 import { PageBreadcrumb } from "@/components/layout/page-breadcrumb"
+import { plainText } from "@/lib/business-settings"
 import { readPolicyContent, type PolicyKind } from "@/lib/content"
 import { informationMetadata } from "@/lib/information-metadata"
 import { pageFrame } from "@/lib/layout"
@@ -20,8 +21,9 @@ import { pageFrame } from "@/lib/layout"
 
 /** A policy's title and description for a search engine, from its file, at its own address. */
 export async function policyMetadata(kind: PolicyKind): Promise<Metadata> {
+  const { title, lead } = await readPolicyContent(kind)
   return informationMetadata(
-    await readPolicyContent(kind),
+    { title, lead: plainText(lead) },
     String(POLICY_LINKS[kind].href.pathname)
   )
 }
@@ -36,7 +38,7 @@ export async function PolicyPage({ kind }: { kind: PolicyKind }) {
         <PolicyMenu current={POLICY_LINKS[kind]} />
         <article className="mt-8 min-w-0 lg:mt-0 lg:max-w-measure lg:grow lg:basis-96">
           <h1 className="text-h1 text-kajal">{title}</h1>
-          <Lead text={lead} />
+          <Lead text={plainText(lead)} />
           <p className="mt-3 text-small text-dust">Last updated {formatFullDate(last_updated)}</p>
           <div className="mt-10">
             <Markdown body={body} />

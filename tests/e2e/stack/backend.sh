@@ -70,8 +70,8 @@ mkdir -p "$(dirname "$KEY_FILE")"
 docker compose exec -T postgres psql -U postgres -d artisankatha_e2e -At \
   -c "select token from api_key where type = 'publishable' and revoked_at is null order by created_at limit 1" \
   > "$KEY_FILE"
-# The operator that the revalidate journey signs in as: Playwright passes the address and the
-# password (admin-api.ts). The speed budget's stack passes none, and needs no operator.
+# The operator that the tests sign in as: Playwright passes the address and the password
+# (admin-api.ts), and so does the speed budget (tests/lhci/run.sh).
 if [ -n "${OPERATOR_EMAIL:-}" ]; then
   npx --no-install medusa user --email "$OPERATOR_EMAIL" --password "$OPERATOR_PASSWORD"
 fi

@@ -2,7 +2,7 @@ import { readdirSync } from "node:fs"
 import { readFile } from "node:fs/promises"
 import path from "node:path"
 
-import { BUSINESS } from "@artisankatha/shared"
+import { ABOUT_RELEASE_WORDS, BUSINESS } from "@artisankatha/shared"
 import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -16,7 +16,6 @@ import {
   InfoPageContent,
   faqQuestions,
   parseContent,
-  readAboutContent,
   readContent,
   readCraftContent,
   readHelpContent,
@@ -255,23 +254,6 @@ describe("AboutStatements", () => {
     ])
   })
 
-  it("keeps the fuller wording a statement has for About, under the same source", () => {
-    const photography = JSON.stringify({
-      title: "Photographed as it is",
-      statement: "We take every photograph ourselves.",
-      in_full: "We take every photograph ourselves. Nothing is from a stock library.",
-      source: SOURCE,
-    })
-    const [, read] = AboutStatements.parse({ ...fields, photography })
-    expect(read).toEqual({
-      key: "photography",
-      title: "Photographed as it is",
-      statement: "We take every photograph ourselves.",
-      in_full: "We take every photograph ourselves. Nothing is from a stock library.",
-      source: SOURCE,
-    })
-  })
-
   it("refuses a statement without a title or a source, or a missing statement", () => {
     const noTitle = JSON.stringify({ statement: "S.", source: SOURCE })
     expect(() => AboutStatements.parse({ ...fields, sourcing: noTitle })).toThrow(/title/)
@@ -410,12 +392,6 @@ describe("the information pages' files", () => {
     expect((await readPolicyContent("terms")).body).toMatch(/18 or over/)
   })
 
-  it("reads About, whose owner's words say who runs the stall", async () => {
-    const about = await readAboutContent()
-    expect(about.title).toBe("About the stall")
-    expect(plainText(about.owner ?? "")).toMatch(/^ArtisanKatha is a project of Nanritam\./)
-  })
-
   // The store's own, for the old store's Issues 416 and 417.
   it("says by when a damaged, wrong or late piece is reported, and when a parcel is late", async () => {
     const { body } = await readPolicyContent("delivery-and-returns")
@@ -442,7 +418,7 @@ describe("the information pages' files", () => {
     const kinds = ["delivery-and-returns", "cash-on-delivery", "terms", "grievance"] as const
     const policies = await Promise.all(kinds.map((kind) => readPolicyContent(kind)))
     const words = plainText(
-      [(await readContent("about")).body, ...policies.map(({ body }) => body)].join("\n")
+      [ABOUT_RELEASE_WORDS.owner_text, ...policies.map(({ body }) => body)].join("\n")
     )
     expect(words).toContain(
       "SPECTRA, under Nanritam, sells you the pieces and writes your invoice."

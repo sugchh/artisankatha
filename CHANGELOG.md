@@ -4,6 +4,14 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 
 ## [Unreleased]
 
+### Changed
+
+- From 1,024 px wide, the shop, each kind of piece, a craft's pieces, a search's results and the home's "Just in at the stall" show five pieces in a row where they showed four, so the photographs are smaller. On a screen of 1,440 px or more, a listing with its filters beside it stays at four.
+- The rows of pieces show five from 1,024 px too, at the same size: Similar pieces, "Just in at the stall" on the empty bag and the "Page not found" page, and the newest pieces under filters that match nothing. A phone still shows four.
+- A piece's page shows Similar pieces when it has even one. It had needed three.
+- Every photograph of a piece has one shape, 4:5, a little taller than wide. A piece's own page and Shop by type showed squares. On a computer a piece's photograph fills its half of the page. View larger still shows it whole. The photographs of the crafts keep their shapes.
+- A piece's photographs open over the whole screen, each as large as the screen holds it, where they stopped at 620 px. A click zooms one until it fills the screen, and a mouse drags it. A phone held on its side shows it as tall as the screen.
+
 ### Fixed
 
 - A restart of the backend, as every release makes, no longer forgets what it still had to do. An order's emails, a credit note or a cash payment that waited when it stopped goes through once it starts again, and an email it is sending gets a minute to finish. A script such as `issue-invoice` now waits while the backend works on the same thing, where it could fail before.
@@ -12,6 +20,12 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 - An order's email that a crash lost before anything could send it, or that failed all its tries, now goes by itself. Every five minutes a job looks at the orders placed, shipped, cancelled and refunded in the last 3 days, and sends each email still owed: one that nothing sent within about 15 minutes, and one that failed once an hour from 3 hours on. Sentry names the order and the email each time one fails. An order cancelled before its confirmation went gets the cancelled email alone, and the job sends no shipped email for a parcel that has been delivered, or for one you mark as shipped yourself in Admin.
 - A credit note that was never issued, a cancelled order's invoice that still stands, and a delivered order's cash that still reads as unpaid are now put right by the same job, from 3 hours on, once an hour for 3 days, and Sentry names the order each time one fails. A payment online that a crash left off its order, which Admin shows as Captured beside the whole amount outstanding, is recorded by itself within about 15 minutes, and `capture_not_recorded` names the order each time that fails. The job also tells you of an order the store was making when it crashed, `half_made_order`: one with no payment recorded, or a leftover copy of an order. It changes neither. `deploy/README.md` says how to repair each. A payment that still reads Captured beside an outstanding amount once the job's 3 days are over has a script now, `finish-capture`.
 - A refund that Razorpay refused, and that you make again with `refund-attempt`, now sends the shopper the email that says why the payment couldn't become an order and when the money arrives. Until now that email never went, since the script ended before it was sent.
+- Typing in the header's search no longer moves the page behind it. From 1,024 px wide, each letter had moved a scrolled page up a little.
+- Back returns to the place a shopper left after another search, a listing's next page or a phone's search screen. It had stopped short, or gone too far, whenever the page they left was shorter or held some of the same pieces.
+
+### Removed
+
+- The home no longer has a Crafts of India section. The crafts are still a press away: Crafts of India stays in the header, the menu and the footer, and a search that finds nothing still shows them.
 
 ## [0.4.0] - 2026-12-22
 

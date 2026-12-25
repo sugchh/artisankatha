@@ -18,8 +18,8 @@ export const CATALOG_FACET_VALUES_MAX = 20
 
 /**
  * The most photographs one craft or item type brings with it: the home shows each photograph once,
- * nine of them before its craft tiles, so ten let a tile pass over all nine and still show a piece
- * of its own.
+ * and its plate and Just in show ten at most before Shop by type chooses. A type's tile that finds
+ * all ten shown repeats its newest (ADR 0177).
  */
 export const CATALOG_FACET_PHOTOS = 10
 

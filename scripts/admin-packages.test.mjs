@@ -4,8 +4,9 @@ import { test } from "node:test"
 
 // Admin's widgets run inside Medusa's dashboard and share its packages (ADR 0113). React Query is
 // the sharpest case: a widget's useQuery finds the dashboard's QueryClient only while one copy of
-// React Query exists. So the backend names each package its widgets import at the version the
-// dashboard pins, and the lockfile holds one copy of each, at the root.
+// React Query exists. The About editor's useBlocker finds the dashboard's router the same way (ADR
+// 0175). So the backend names each package its widgets import at the version the dashboard pins, and
+// the lockfile holds one copy of each, at the root.
 const read = (file) => JSON.parse(readFileSync(new URL(`../${file}`, import.meta.url), "utf8"))
 const backend = read("apps/backend/package.json")
 const lock = read("package-lock.json")
@@ -16,6 +17,7 @@ const SHARED_WITH_THE_DASHBOARD = [
   "@medusajs/js-sdk",
   "@medusajs/ui",
   "@tanstack/react-query",
+  "react-router-dom",
 ]
 
 test("the backend names each package its widgets share with the dashboard, at the dashboard's version", () => {

@@ -133,8 +133,8 @@ describe("CatalogCard and CatalogResult", () => {
     }
     const parse = (next: unknown) => CatalogResult.shape.facets.safeParse(next)
     expect(parse(facets).success).toBe(true)
-    // Enough for the home's craft tiles to pass over the plate's three and
-    // Just in's six (#234).
+    // As many as the home's plate and Just in show before Shop by type chooses
+    // (#234, ADR 0177).
     expect(CATALOG_FACET_PHOTOS).toBe(10)
     const most = Array.from({ length: 10 }, (_, index) => photo(index))
     expect(parse({ ...facets, craft: [{ ...facets.craft[0], images: most }] }).success).toBe(true)

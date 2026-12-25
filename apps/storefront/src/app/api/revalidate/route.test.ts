@@ -30,12 +30,13 @@ describe("POST /api/revalidate", () => {
   })
 
   it("expires every tag the backend names, so the next request reads afresh", async () => {
-    const response = await post({ tags: ["catalog", "settings"] })
+    const response = await post({ tags: ["catalog", "settings", "about"] })
 
     expect(response.status).toBe(204)
     expect(revalidateTag.mock.calls).toEqual([
       ["catalog", { expire: 0 }],
       ["settings", { expire: 0 }],
+      ["about", { expire: 0 }],
     ])
   })
 

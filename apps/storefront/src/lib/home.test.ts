@@ -11,8 +11,9 @@ import { JUST_IN_PIECES, PLATE_PHOTOS, chooseHomePhotos, selectPlate } from "./h
 // store: a batch's title names its crafts (ADR 0116); a piece's place is the owner's word, with no
 // confirmation to wait for (ADR 0112), so the case of the confirmed districts is gone; and "How the
 // stall works" comes with slice 46. The type rail is Shop by type, the shop's own row (ADR 0121).
+// The craft tiles left the home, and the cases of their photographs with them (ADR 0177).
 
-/** A craft of the home, as lib/crafts.ts lists it, with the photographs its tile could show. */
+/** A craft with pieces for sale, as lib/crafts.ts lists it. */
 const row = (handle: CraftHandle, place: string, count: number, photos: string[]): CraftRow => ({
   craft: craftByHandle(handle),
   count,
@@ -46,10 +47,11 @@ describe("selectPlate", () => {
       batch: "arrived-kantha",
       heading: "Kantha, unpacked on 4\u{a0}October",
       lead: "35 pieces, from a craft of Birbhum, West Bengal.",
-      photos: [photo("saree"), photo("diary"), photo("bedspread")],
+      photos: [photo("saree"), photo("diary"), photo("bedspread"), photo("case")],
       craft: null,
+      line: "kantha",
     })
-    expect(PLATE_PHOTOS).toBe(3)
+    expect(PLATE_PHOTOS).toBe(4)
   })
 
   it("adds the way into the craft only when the craft holds pieces beyond the batch", () => {
@@ -95,8 +97,19 @@ describe("selectPlate", () => {
       cards: [card({ handle: "case", image: photo("spectacle-case") }), ...kanthaPieces],
     })
     expect(selectPlate(store, typed, crafts)).toMatchObject({
-      photos: [photo("saree"), photo("spectacle-case"), photo("diary")],
+      photos: [photo("saree"), photo("spectacle-case"), photo("diary"), photo("bedspread")],
     })
+  })
+
+  it("draws the batch's own craft's line, and none of a craft's for a batch of two or a craft without a page", () => {
+    const of = (...handles: string[]) =>
+      catalogue({
+        ...answer,
+        facets: { ...answer.facets, craft: handles.map((handle) => craftValue(handle, 3)) },
+      })
+    expect(selectPlate(store, of("dokra"), crafts)).toMatchObject({ line: "dokra" })
+    expect(selectPlate(store, of("kantha", "dokra"), crafts)).toMatchObject({ line: null })
+    expect(selectPlate(store, of("no-such-craft"), crafts)).toMatchObject({ line: null })
   })
 
   it("offers no craft link for a craft that has no page, and names no place for it", () => {
@@ -117,8 +130,11 @@ describe("selectPlate", () => {
         ],
       })
     expect(selectPlate(store, bare("b"), crafts)).toMatchObject({ photos: [photo("b")] })
-    // The trio has no shape for two (ADR 0116).
+    // The thread has no way round two (ADR 0169). It joins three, a phone's own number.
     expect(selectPlate(store, bare("b", "c"), crafts)).toMatchObject({ photos: [photo("b")] })
+    expect(selectPlate(store, bare("b", "c", "d"), crafts)).toMatchObject({
+      photos: [photo("b"), photo("c"), photo("d")],
+    })
   })
 
   it("counts the batch's pieces that can still be bought, not its sold ones", () => {
@@ -168,7 +184,6 @@ describe("chooseHomePhotos", () => {
     key,
     images: handles.slice(0, CATALOG_FACET_PHOTOS).map(photo),
   })
-  const crafts = [candidates("kantha", kanthaHandles), candidates("sabai", ["tray-0", "basket-0"])]
   const types = [
     candidates("saree", sarees),
     candidates("spectacle-case", cases),
@@ -180,25 +195,20 @@ describe("chooseHomePhotos", () => {
   // The plate shows the batch's range, its lead the LCP image.
   const plate = [photo("saree-0"), photo("case-0"), photo("diary-0")]
 
-  it("shows each photograph once in the order of importance: the plate's, Just in's, the craft tiles' and the type rail's", () => {
-    expect(selectPlate(stall, kanthaBatch, [kantha(19)])).toMatchObject({ photos: plate })
-    const chosen = chooseHomePhotos({ plate, cards: stall.cards, crafts, types })
+  it("shows each photograph once in the order of importance: the plate's, Just in's and the type rail's", () => {
+    expect(selectPlate(stall, kanthaBatch, [kantha(19)])).toMatchObject({
+      photos: [...plate, photo("case-1")],
+    })
+    const chosen = chooseHomePhotos({ plate, cards: stall.cards, types })
     // Just in passes over the plate's spectacle case to the next six.
     expect(chosen.justIn.map((piece) => piece.handle)).toEqual(cases.slice(1, 7))
-    // Kantha's tile takes its first photograph neither section shows.
-    expect(chosen.crafts).toEqual(
-      new Map([
-        ["kantha", photo("case-7")],
-        ["sabai", photo("tray-0")],
-      ])
-    )
-    // Every spectacle case is on the page by the type rail, and the tray on Sabai's tile, so those
-    // two tiles show their newest again rather than an empty well; every other type shows a
-    // photograph of its own.
+    // Each type's tile takes its first photograph that neither section shows. A type carries as many
+    // as the two can show between them (ADR 0177).
+    expect(CATALOG_FACET_PHOTOS).toBe(PLATE_PHOTOS + JUST_IN_PIECES)
     expect(chosen.types).toEqual(
       new Map([
         ["saree", photo("saree-1")],
-        ["spectacle-case", photo("case-0")],
+        ["spectacle-case", photo("case-7")],
         ["diary", photo("diary-1")],
         ["basket", photo("basket-0")],
         ["tray", photo("tray-0")],
@@ -206,15 +216,9 @@ describe("chooseHomePhotos", () => {
     )
   })
 
-  it("is given enough photographs for a craft tile to pass over the plate's and Just in's", () => {
-    // The contract carries a value's photographs to this bound, which is what lets Kantha's tile
-    // above find its eighth spectacle case.
-    expect(CATALOG_FACET_PHOTOS).toBe(PLATE_PHOTOS + JUST_IN_PIECES + 1)
-  })
-
   it("fills Just in with pieces the plate shows rather than show fewer, after every other", () => {
     const few = ["saree-0", "case-0", "diary-0", "saree-1"].map(pieceCard)
-    const chosen = chooseHomePhotos({ plate, cards: few, crafts: [], types: [] })
+    const chosen = chooseHomePhotos({ plate, cards: few, types: [] })
     expect(chosen.justIn.map((piece) => piece.handle)).toEqual([
       "saree-1",
       "saree-0",
@@ -226,42 +230,25 @@ describe("chooseHomePhotos", () => {
 
   it("keeps the newest six for Just in when the plate shows the store's own words", () => {
     const cards = named("piece", 8).map(pieceCard)
-    expect(chooseHomePhotos({ plate: [], cards, crafts: [], types: [] }).justIn).toEqual(
-      cards.slice(0, 6)
-    )
+    expect(chooseHomePhotos({ plate: [], cards, types: [] }).justIn).toEqual(cards.slice(0, 6))
   })
 
-  it("still shows a craft's one listed piece on its tile when Just in shows it too", () => {
+  it("still shows a type's one listed piece on its tile when Just in shows it too", () => {
     const cards = ["saree-0", "dokra-owl"].map(pieceCard)
     const chosen = chooseHomePhotos({
       plate: [],
       cards,
-      crafts: [candidates("dokra", ["dokra-owl"])],
-      types: [],
+      types: [candidates("figurine", ["dokra-owl"])],
     })
-    expect(chosen.crafts.get("dokra")).toEqual(photo("dokra-owl"))
+    expect(chosen.types.get("figurine")).toEqual(photo("dokra-owl"))
   })
 
-  it("shows a craft's only photograph, such as its craft file's hero, and leaves the well empty only with none", () => {
-    const hero = photo("kantha-making")
+  it("leaves a type's well empty only when it has no photograph", () => {
     const chosen = chooseHomePhotos({
       plate,
       cards: stall.cards,
-      crafts: [
-        { key: "kantha", images: [hero] },
-        { key: "dokra", images: [] },
-      ],
       types: [{ key: "hat", images: [] }, ...types],
     })
-    expect(chosen.crafts).toEqual(
-      new Map([
-        ["kantha", hero],
-        ["dokra", null],
-      ])
-    )
-    // The hero is no piece's photograph, so the rail's spectacle case keeps the one Kantha's tile
-    // would have shown.
-    expect(chosen.types.get("spectacle-case")).toEqual(photo("case-7"))
     expect(chosen.types.get("hat")).toBeNull()
   })
 })

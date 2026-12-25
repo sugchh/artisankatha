@@ -51,13 +51,22 @@ describe("readHome", () => {
     expect(statements.map(({ key }) => key)).toEqual(["sourcing", "photography", "packing"])
   })
 
+  it("draws no section of crafts, which have a page of their own (ADR 0177)", async () => {
+    expect(Object.keys(await readHome()).toSorted()).toEqual([
+      "justIn",
+      "plate",
+      "statements",
+      "types",
+    ])
+  })
+
   it("reads the stall's first page and its newest batch's, two entries the shop shares, and nothing else", async () => {
     await readHome()
     expect(read.mock.calls).toEqual([[{}], [{ batch: "arrived-kantha" }]])
   })
 
-  it("hands the plate its batch and its craft, and Just in and each craft's tile what the plate doesn't show", async () => {
-    const { plate, justIn, crafts, craftPhotos } = await readHome()
+  it("hands the plate its batch and its craft, and Just in what the plate doesn't show", async () => {
+    const { plate, justIn } = await readHome()
 
     // Two photographs, so the plate shows the first alone.
     expect(plate).toMatchObject({
@@ -67,14 +76,6 @@ describe("readHome", () => {
       craft: { handle: "kantha", name: "Kantha", count: 3 },
     })
     expect(justIn.map(({ handle }) => handle)).toEqual(["saree", "owl", "tray", "stole"])
-    expect(crafts.map(({ craft }) => craft.handle)).toEqual(["kantha", "dokra"])
-    // Kantha's tile passes over the stole and the saree. The stall has no other Dokra to show.
-    expect(craftPhotos).toEqual(
-      new Map([
-        ["kantha", photo("old-diary")],
-        ["dokra", photo("owl")],
-      ])
-    )
   })
 
   it("hands Shop by type every item type in the catalogue's order, each with a photograph no section before it shows", async () => {

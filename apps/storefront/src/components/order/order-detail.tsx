@@ -54,7 +54,10 @@ import {
 /** The head's photographs turn -5, 3 and -2 degrees, the second a little lower. */
 const TILTS = ["-rotate-5", "translate-y-4 rotate-3", "-rotate-2"] as const
 
-/** Up to three of the pieces' photographs, leaning beside the head from 1,024 px. */
+/**
+ * Up to three of the pieces' photographs, each 4:5 inside its frame, leaning beside the head from
+ * 1,024 px.
+ */
 function Collage({ items }: { items: readonly OrderViewItemDTO[] }) {
   const photos = items.flatMap((item) => (item.image ? [item.image] : [])).slice(0, TILTS.length)
   if (photos.length === 0) return null
@@ -65,7 +68,7 @@ function Collage({ items }: { items: readonly OrderViewItemDTO[] }) {
       {photos.map((photo, index) => (
         <span
           key={index}
-          className={`block h-[190px] w-[150px] shrink-0 overflow-hidden rounded-tile border-4 border-cotton bg-khadi ${index > 0 ? "-ml-6" : ""} ${TILTS[index]}`}
+          className={`block h-[188px] w-[152px] shrink-0 overflow-hidden rounded-tile border-4 border-cotton bg-khadi ${index > 0 ? "-ml-6" : ""} ${TILTS[index]}`}
         >
           <Photograph src={photo.url} width={144} fetch="lazy" look="fill" />
         </span>

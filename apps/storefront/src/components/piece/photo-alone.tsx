@@ -20,7 +20,7 @@ export function PhotoAlone({
   /** The photograph's words: its address and alt text for the lightbox, and its caption. */
   photo: GalleryPhoto
   title: string
-  /** The photograph as the server draws it in its square. */
+  /** The photograph as the server draws it in its 4:5 box. */
   children: ReactNode
 }) {
   const { viewLarger, photo: photoButton, lightbox } = useLightbox([photo], title)

@@ -16,9 +16,11 @@ updates:
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
-      # Admin's widgets share the dashboard's React Query, so its version moves only with Medusa's
-      # (ADR 0113). scripts/admin-packages.test.mjs fails if the two ever differ.
+      # Admin's widgets share the dashboard's React Query, and the About editor its React Router, so
+      # their versions move only with Medusa's (ADRs 0113 and 0175). scripts/admin-packages.test.mjs
+      # fails if one ever differs.
       - dependency-name: "@tanstack/react-query"
+      - dependency-name: "react-router-dom"
     groups:
       medusa:
         patterns: ["@medusajs/*"]
