@@ -254,8 +254,8 @@ medusaIntegrationTestRunner({
             "before",
             press
           )
-          const [{ awb: old }] = (await desk.shipmentsOf(id)) as [{ awb: string }]
-          const awb = await givenAnotherAwb(old)
+          const [row] = await desk.shipmentsOf(id)
+          const awb = await givenAnotherAwb(row!.awb!)
           await desk.scanned(awb, "PICKUP SCHEDULED")
 
           const labels = jest.spyOn(shiprocketClient(), "generateLabel")
