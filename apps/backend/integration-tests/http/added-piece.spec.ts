@@ -16,7 +16,8 @@ import { standInShiprocket } from "../helpers/shiprocket"
 jest.setTimeout(300_000)
 
 // Another piece in an order (ADR 0208), on the booted backend: what Edit order takes in and what it
-// refuses, by the piece's GST rate, and what the courier collects and the invoice says of it then.
+// refuses, by the piece's GST rate, and what the courier collects and the invoice says of it then. And
+// what no other change of an order takes: a new piece, or another delivery.
 
 const razorpay = standInRazorpay()
 standInShiprocket()
@@ -29,6 +30,7 @@ medusaIntegrationTestRunner({
       let desk: PackingDesk
       let operator: ReturnType<typeof operatorOf>
       let admin: Record<string, string>
+      let warehouseId: string
 
       beforeAll(async () => {
         container = getContainer()
@@ -42,6 +44,7 @@ medusaIntegrationTestRunner({
         const regionId = regions[0]!.id
         const place = orderPlacer({ api, headers: storefront, regionId, razorpay })
         const fixture = await catalogFixture(container)
+        warehouseId = fixture.warehouse_id
         desk = packingDesk({ api, container, admin, storefront, fixture, place })
       })
 
@@ -318,6 +321,99 @@ medusaIntegrationTestRunner({
         })
         expect(await ahead(cash)).toEqual([1598, [1, 1499]])
         expect((await (await editOf(online)).add(prepaidOnly)).status).toBe(200)
+      })
+
+      it("is refused in words on a claim and on an exchange, and nothing changes", async () => {
+        const orderId = await desk.placedPrepaid()
+        await desk.scanned((await desk.shipped(orderId)).awb, "DELIVERED")
+        const { variant_id } = await desk.piece()
+
+        for (const [path, body] of [
+          ["/admin/claims", { type: "replace" }],
+          ["/admin/exchanges", {}],
+        ] as const) {
+          const opened = await operator.pressed(path, { order_id: orderId, ...body })
+          const made = `${path}/${(opened.claim ?? opened.exchange).id}`
+          const items = [{ variant_id, quantity: 1 }]
+
+          expect(answerOf(await operator.press(`${made}/outbound/items`, { items }))).toEqual({
+            status: 400,
+            said:
+              "The store can't send a new piece on a claim or an exchange. Take the return, and " +
+              "have the shopper order again.",
+          })
+          expect(await ahead(orderId)).toEqual([1598, [1, 1499]])
+          await api.delete(`${made}/request`, { headers: admin })
+        }
+      })
+
+      describe("another delivery", () => {
+        const REFUSED = {
+          status: 400,
+          said:
+            "Nothing was saved. The store charges delivery once, as the shopper orders, and can't add " +
+            "another to an order. Leave it out, and go on.",
+        }
+        /** An order that arrived, and Medusa's body for another delivery of it. */
+        const delivered = async () => {
+          const orderId = await desk.placedPrepaid()
+          await desk.scanned((await desk.shipped(orderId)).awb, "DELIVERED")
+          const { data } = await container
+            .resolve(ContainerRegistrationKeys.QUERY)
+            .graph({ entity: "shipping_option", fields: ["id"] })
+          return { orderId, delivery: { shipping_option_id: data[0]!.id } }
+        }
+
+        it("is refused in words on an edit, a claim and an exchange, there and back, and nothing changes", async () => {
+          const { orderId, delivery } = await delivered()
+          const answers: Record<string, unknown> = {}
+
+          await operator.pressed("/admin/order-edits", { order_id: orderId })
+          const edit = `/admin/order-edits/${orderId}`
+          answers["edit"] = answerOf(await operator.press(`${edit}/shipping-method`, delivery))
+          await api.delete(edit, { headers: admin })
+          for (const [kind, body] of [
+            ["claim", { type: "refund" }],
+            ["exchange", {}],
+          ] as const) {
+            const path = `/admin/${kind}s`
+            const opened = await operator.pressed(path, { order_id: orderId, ...body })
+            for (const way of ["inbound", "outbound"]) {
+              const pressed = `${path}/${opened[kind].id}/${way}/shipping-method`
+              answers[`${kind} ${way}`] = answerOf(await operator.press(pressed, delivery))
+            }
+            expect(await ahead(orderId)).toEqual([1598, [1, 1499]])
+            await api.delete(`${path}/${opened[kind].id}/request`, { headers: admin })
+          }
+
+          expect(answers).toEqual({
+            edit: REFUSED,
+            "claim inbound": REFUSED,
+            "claim outbound": REFUSED,
+            "exchange inbound": REFUSED,
+            "exchange outbound": REFUSED,
+          })
+        })
+
+        it("is refused in words on a return, which goes on without it", async () => {
+          const { orderId, delivery } = await delivered()
+          const { order } = (await api.get(`/admin/orders/${orderId}`, { headers: admin })).data
+          const items = [{ id: order.items[0].id, quantity: 1 }]
+          const body = { order_id: orderId, location_id: warehouseId }
+          const made = `/admin/returns/${(await operator.pressed("/admin/returns", body)).return.id}`
+          await operator.pressed(`${made}/request-items`, { items })
+
+          expect(answerOf(await operator.press(`${made}/shipping-method`, delivery))).toEqual(
+            REFUSED
+          )
+
+          await operator.pressed(`${made}/request`)
+          await operator.pressed(`${made}/receive`)
+          await operator.pressed(`${made}/receive-items`, { items })
+          await operator.pressed(`${made}/receive/confirm`)
+          // The delivery's ₹99 alone stays of the ₹1,598, and the piece's price is owed back.
+          expect(await operator.moneyOf(orderId)).toMatchObject({ total: 99, outstanding: -1499 })
+        })
       })
     })
   },

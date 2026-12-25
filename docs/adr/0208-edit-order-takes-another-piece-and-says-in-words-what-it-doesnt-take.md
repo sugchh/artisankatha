@@ -23,6 +23,14 @@ Each is refused as the piece is added, as its number or price changes, and once 
 - **A piece that isn't sold with cash on delivery, in a cash order.** The courier would collect cash for it all the same. The words say to order it on its own and pay online. This one is said before the rate, since its advice covers both.
 - An order that was charged no GST, or has no address in India. No invoice could be written for it.
 
+## Edit order alone takes a piece, and nothing takes a delivery
+
+Medusa has other ways to put something in an order that stands, and each shares its order tax workflow. The store has shut their routes (`lib/shut-routes.ts`), so each is refused before anything is saved, whoever calls it.
+
+- **A claim and an exchange take no new piece**, since the store ships neither: "The store can't send a new piece on a claim or an exchange. Take the return, and have the shopper order again." The pieces that come back on one are taken as before.
+- **An edit, a return, a claim and an exchange take no other delivery**, there or back. The store charges delivery once, at the checkout, and nothing for the pickup of a piece that comes back. Medusa taxes such a delivery by itself, without the pieces whose rate it follows, so the store's GST provider has no rate for it. A return goes through without one.
+- **A draft order from before ADR 0195 takes nothing**: no piece, no delivery and no other address. It can be deleted, as before.
+
 ## How it is built
 
 - `lib/added-piece.ts` has the rule and its words. `settleAddedPieces` reads the open edit as Medusa's preview shows it, refuses, and puts the tax lines right. It is one step, `settle-added-pieces`, of three workflows: `add-pieces`, `change-added-piece` and `confirm-order-edit`. When one of them fails after it, the step gives the old tax lines back.
@@ -34,10 +42,13 @@ Each is refused as the piece is added, as its number or price changes, and once 
 - Tax the delivery again at the higher rate, so that any piece goes in. Rejected: the delivery's GST is part of what was charged as the order was placed, and an edit changes none of that.
 - Judge the piece in the tax hook alone, and leave Medusa's routes as they are. Rejected: Medusa asks the hook once, before the edit's own price is written, and never again.
 - Leave the choice of a piece not sold with cash to the operator. Rejected: the shop refuses the same bag at the checkout.
+- Tax another delivery at the order's highest rate, and let it in. Rejected: nothing would ship by it, and the shopper would owe it, or get so much less back.
+- Hide Admin's own forms for a claim and an exchange. Rejected: a claim whose piece only comes back goes through one of them.
 
 ## Consequences
 
 - An order paid online waits for the rest of its money, as when a number goes up: the page says "Not paid yet", and Create shipment refuses it until the rest is marked as paid (ADR 0192).
-- Medusa's claim and exchange share that tax workflow, so they take a new piece now too, though the store ships neither.
+- Admin's claim and exchange forms keep their Outbound part, and show the words as the operator saves a piece there. The claim or the exchange stays open until it is cancelled.
+- Admin offers Return shipping in a form only once somebody has made a return option under Locations & Shipping, which the store's setup doesn't. A claim and an exchange then show the words. **Create return shows none**, which is Medusa's own: the option stays in its field, at ₹0.00, and the return goes through without it.
 - A piece without its HSN code or item type goes in, and Create shipment names it, as for any other piece.
 - Look at the two routes when Medusa is upgraded, with those of ADRs 0191 and 0194.
