@@ -26,6 +26,14 @@ export async function readPressClosed(as: Bearer): Promise<OnlineClosed | null> 
   return answer?.press ?? answer?.closed ?? null
 }
 
+/**
+ * Until when a payment of the shopper's own is open, an ISO time, for the words of a press for another bag
+ * (ADR 0204). Null when none is, and when nobody answers for it.
+ */
+export async function readPaymentOpenUntil(as: Bearer): Promise<string | null> {
+  return (await readOnlinePayment(as))?.open_payment?.ends_at ?? null
+}
+
 async function readOnlinePayment(as?: Bearer): Promise<OnlinePaymentDTO | null> {
   const headers = as ?? (await sessionHeaders())
   if (!headers) return null

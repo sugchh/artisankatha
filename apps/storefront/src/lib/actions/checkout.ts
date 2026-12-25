@@ -8,6 +8,7 @@ import {
   customerMessage,
   isIndianPin,
   onlineClosedSentence,
+  paymentOpenSentence,
   toPaise,
   type ErrorCode,
   type PaymentAttemptBody,
@@ -48,14 +49,14 @@ import { confirmingPagePath, orderPagePath } from "@/lib/confirming"
 import { confirmAttempt, isBrowsersFault, startAttempt } from "@/lib/data/attempt"
 import { readCheckout, readPayments } from "@/lib/data/checkout"
 import { readDelivery } from "@/lib/data/delivery"
-import { readPressClosed } from "@/lib/data/online-payment"
+import { readPaymentOpenUntil, readPressClosed } from "@/lib/data/online-payment"
 import {
   invalidPin,
   pinLookupFailure,
   readPincode,
   type PinLookupFailure,
 } from "@/lib/data/pincode"
-import { clearCartId, readSessionToken } from "@/lib/medusa/cookies"
+import { clearCartId, readSessionToken, writePayingAttempt } from "@/lib/medusa/cookies"
 import { isMedusaId, isRateLimited, isUnauthorized, refusalCode } from "@/lib/medusa/request"
 import { medusa } from "@/lib/medusa/sdk"
 import { onlineClosedWords } from "@/lib/pay-limits"
@@ -266,6 +267,19 @@ async function closedSentence(
   return onlineClosedSentence(closed, new Date(), isPause && (await takesCash(cartId, pincode)))
 }
 
+/** How the backend words a payment that is open for another bag, which names no time. */
+const PAYMENT_OPEN = customerMessage("rate_limited", { reason: "payment_open" })
+
+/**
+ * What a press says while the account has a payment open for another bag, such as on another device (ADR
+ * 0204): until when, which the store is asked for. The refusal's own words stand when nobody answers, and
+ * when the hold ended meanwhile.
+ */
+async function openSentence(as: Bearer): Promise<string> {
+  const until = await readPaymentOpenUntil(as)
+  return until ? paymentOpenSentence(until, new Date()) : PAYMENT_OPEN
+}
+
 /**
  * Whether the checkout offers cash on delivery for the bag at a PIN code now, as its card does: by the
  * store's ways to pay, the pieces and their total, the courier and the account's cash orders. No while
@@ -319,8 +333,10 @@ async function start(
     return { attempt: await startAttempt(cartId, body, as, turnstileToken) }
   } catch (error) {
     const code = refusalCode(error)
+    const said = error instanceof FetchError ? error.message : null
+    if (code && said === PAYMENT_OPEN) return { refusal: { code, message: await openSentence(as) } }
     // The account is at a limit of its day, or has left three holds of the last hour unpaid (ADR 0195).
-    const isPause = error instanceof FetchError && error.message === HOLDS_AN_HOUR
+    const isPause = said === HOLDS_AN_HOUR
     if (code === "unpaid_limit" || code === "payments_back_limit" || (code && isPause)) {
       const refused = isPause ? HOLDS_AN_HOUR : customerMessage(code)
       const message = await closedSentence(refused, { cartId, pincode, as })
@@ -534,6 +550,8 @@ async function pressed(formData: FormData): Promise<PaymentState> {
     reportFailure("checkout_start_unexpected", new Error(attempt.status))
     return refuse(REFUSALS.payment)
   }
+  // Sign in names the payment, should the shopper be signed out before it is an order (ADR 0204).
+  await writePayingAttempt(attempt.attempt_id)
   const prefill = { name: customer.name, email: customer.email, contact: parsed.data.phone }
   return {
     ok: true,

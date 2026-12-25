@@ -12,6 +12,7 @@ import {
   confirmingSteps,
   endedNotice,
   headingOf,
+  payingCookie,
   titleOf,
 } from "./confirming"
 
@@ -170,5 +171,22 @@ describe("the words while the payment is confirmed (05 §8.10; boards 4.15, 6.17
       },
     ])
     expect(confirmingSteps(null)[2]!.detail).toBe("With its number, and a copy by email")
+  })
+})
+
+// The store's own (ADR 0204).
+describe("the cookie of a payment that Pay started", () => {
+  it("is hidden from scripts, stays on this site and lasts an hour", () => {
+    expect(payingCookie("http://localhost:3000")).toEqual({
+      name: "ak_paying",
+      options: { httpOnly: true, sameSite: "lax", secure: false, path: "/", maxAge: 3_600 },
+    })
+  })
+
+  it("is Secure, under the __Host- prefix, on an https site", () => {
+    const { name, options } = payingCookie("https://store.example")
+
+    expect(name).toBe("__Host-ak_paying")
+    expect(options.secure).toBe(true)
   })
 })

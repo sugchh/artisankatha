@@ -1,8 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
+import { payingCookie } from "@/lib/confirming"
 import { orderCookie } from "@/lib/order"
 
-import { clearOrderToken, clearSession, readOrderToken, writeOrderToken } from "./cookies"
+import {
+  clearOrderToken,
+  clearSession,
+  readOrderToken,
+  readPayingAttempt,
+  writeOrderToken,
+  writePayingAttempt,
+  writeSessionToken,
+} from "./cookies"
 
 // The order cookie's reads and drops (ADR 0145): the link's exchange keeps the token of the order
 // email's link the shopper opened, or drops it for a token the backend refused; the order link's
@@ -64,6 +73,27 @@ describe("clearSession", () => {
       ["__Host-ak_register", "", 0],
       ["__Host-ak_email", "", 0],
       ["__Host-ak_reset", "", 0],
+    ])
+  })
+})
+
+// The store's own (ADR 0204): the case above has every cookie that Sign out drops, and this isn't one.
+describe("the payment that Pay started", () => {
+  const { name, options } = payingCookie("https://artisankatha.com")
+
+  it("is kept as the attempt's id alone, and read back", async () => {
+    expect(await readPayingAttempt()).toBeUndefined()
+    await writePayingAttempt("pa_1")
+    expect(jar.set).toHaveBeenCalledWith(name, "pa_1", options)
+    jar.values.set(name, "pa_1")
+    expect(await readPayingAttempt()).toBe("pa_1")
+  })
+
+  it("ends with a sign-in, whichever way it came", async () => {
+    await writeSessionToken("a.customer.token")
+    expect(jar.set.mock.calls.map(([set, value, { maxAge }]) => [set, value, maxAge])).toEqual([
+      ["__Host-ak_jwt", "a.customer.token", 30 * 24 * 60 * 60],
+      [name, "", 0],
     ])
   })
 })

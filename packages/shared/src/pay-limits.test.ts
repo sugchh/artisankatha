@@ -3,7 +3,12 @@ import { describe, expect, it } from "vitest"
 import { BUSINESS } from "./business"
 import { ERROR_CODES, customerMessage } from "./errors"
 import { OnlinePaymentResponse } from "./contracts/online-payment"
-import { fitsOneOnlineOrder, onlineClosedSentence, opensAgain } from "./pay-limits"
+import {
+  fitsOneOnlineOrder,
+  onlineClosedSentence,
+  opensAgain,
+  paymentOpenSentence,
+} from "./pay-limits"
 
 // The store's own (ADR 0195): how much an account can hold, order in cash and have given back at one
 // time, and what a shopper reads who meets one of the three.
@@ -102,6 +107,19 @@ describe("onlineClosedSentence", () => {
   })
 })
 
+// The owner's words of 25 December 2026, for a press while a payment for another bag is open (ADR 0204).
+describe("paymentOpenSentence", () => {
+  // 7:58 pm in India.
+  const now = new Date("2026-12-25T14:28:00.000Z")
+
+  it("says until when the other payment is open, in India and never a minute too early", () => {
+    const at805 = "You have another payment open. Finish it, or try again after 8:05 pm."
+    expect(paymentOpenSentence("2026-12-25T14:35:00.000Z", now)).toBe(at805)
+    expect(paymentOpenSentence("2026-12-25T14:34:00.001Z", now)).toBe(at805)
+    expect(paymentOpenSentence("2026-12-25T14:35:00.001Z", now)).toContain("after 8:06 pm.")
+  })
+})
+
 describe("OnlinePaymentResponse", () => {
   it("is open, or closed with why and until when", () => {
     const closed = { reason: "unpaid_limit", opens_at: "2026-12-24T03:30:00.000Z" }
@@ -115,5 +133,12 @@ describe("OnlinePaymentResponse", () => {
   it("says beside it what a press of Pay would be refused for", () => {
     const press = { reason: "holds_an_hour", opens_at: "2026-12-23T14:35:00.000Z" }
     expect(OnlinePaymentResponse.parse({ closed: null, press })).toEqual({ closed: null, press })
+  })
+
+  it("says until when a payment of the account is open, or that none is", () => {
+    const open = { closed: null, open_payment: { ends_at: "2026-12-25T14:35:00.000Z" } }
+    expect(OnlinePaymentResponse.parse(open)).toEqual(open)
+    const none = { closed: null, open_payment: null }
+    expect(OnlinePaymentResponse.parse(none)).toEqual(none)
   })
 })

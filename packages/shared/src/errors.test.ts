@@ -76,6 +76,12 @@ describe("error codes", () => {
     )
   })
 
+  it("names a payment that is open for another bag, though nobody can say until when", () => {
+    const open = "You have another payment open. Finish it, or try again in 10 minutes."
+    expect(customerMessage("rate_limited", { reason: "payment_open" })).toBe(open)
+    expect(errorCodeOf(429, open)).toBe("rate_limited")
+  })
+
   // The store's own case (ADR 0100). The old store answers every reason as cod_not_available, with
   // the reason in details that the SDK drops (the old store's Issue 368). Here each reason is a
   // code, so its sentence reaches the page.

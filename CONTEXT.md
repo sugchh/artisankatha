@@ -381,7 +381,7 @@ The operator's dispatch of one order through the courier: invoice issued, courie
 _Avoid_: Fulfilment when the whole courier process is meant, consignment, dispatch record
 
 **AWB**:
-The courier's number for one parcel, which Shiprocket assigns when the courier is booked. The shopper sees it under On its way, with the courier's tracking page.
+The courier's number for one parcel, which Shiprocket assigns when the courier is booked. A parcel that another courier takes over gets a new one, which the store follows from its first scan on (ADR 0207). The shopper sees it under On its way, with the courier's tracking page.
 _Avoid_: Tracking ID, waybill, e-way bill
 
 **Pickup location**:

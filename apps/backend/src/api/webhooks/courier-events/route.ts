@@ -1,4 +1,4 @@
-import type { CourierEventBodyOutput } from "@artisankatha/shared"
+import { CourierEventOrder, type CourierEventBodyOutput } from "@artisankatha/shared"
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 
@@ -22,6 +22,9 @@ export async function POST(req: MedusaRequest<CourierEventBodyOutput>, res: Medu
       cause
     )
   if (!awb || !label) failed(`The courier event names no ${awb ? "status" : "AWB"}`)
-  else await takeScan(req.scope, { awb, label, timestamp }).catch(failed)
+  else {
+    const order = CourierEventOrder.parse(req.body)
+    await takeScan(req.scope, { awb, label, timestamp, order }).catch(failed)
+  }
   res.sendStatus(200)
 }
