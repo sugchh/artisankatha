@@ -127,6 +127,7 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 - Sentry tells you once a day of an order paid online whose parcel is back in the warehouse and whose money isn't back with the shopper, `returned_not_refunded`, with the amount that is still to go. It goes on until all of it has gone, the delivery included. When another parcel of the order isn't back, it tells you of the price of the pieces that you received. `deploy/README.md` says what to do.
 - A parcel that you give to another courier in Shiprocket goes on being followed. The store takes its new AWB at the new courier's first scan, once Shiprocket says the same. The order then moves on to delivered, a cash order's money is recorded, and the shopper's page and email link to the new tracking page. Until now the order stood still from then on. Admin no longer links to the label with the old AWB: print the new one in Shiprocket.
 - Sentry tells you of a scan of one of the store's parcels that no order of the store takes, `scan_unmatched`, once for each AWB. `deploy/README.md` says what to do.
+- An online payment that the store can't make an order of goes back within an hour once three days have passed since its 10 minutes, and its pieces are on sale again. What Razorpay itself says of a payment decides whether it makes an order.
 
 ### Removed
 

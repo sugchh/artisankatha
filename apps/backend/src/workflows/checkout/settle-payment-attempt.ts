@@ -53,6 +53,8 @@ export type SettlePaymentAttemptInput = Readonly<{
   place_cod_order: boolean
   /** Whether an attempt that is closed is looked at too, for money that came to it (ADR 0190). */
   closed_too?: boolean
+  /** Whether a try that makes no order leaves the pieces held for its time: the job's alone (ADR 0210). */
+  keeps_hold?: boolean
 }>
 
 export const settlePaymentAttemptWorkflow = createWorkflow(

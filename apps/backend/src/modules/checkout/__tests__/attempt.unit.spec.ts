@@ -3,6 +3,7 @@ import type { ErrorCode } from "@artisankatha/shared"
 import {
   ORDER_NOT_MADE,
   attemptAnswer,
+  deadlineAfterTry,
   ranOutUnpaid,
   refundReasonOf,
   settleOutcome,
@@ -164,6 +165,42 @@ describe("settle's outcome", () => {
       refusal: null,
       refund: false,
     })
+  })
+})
+
+// ADR 0210: a hold isn't kept for a payment that no order came of.
+describe("the deadline after a try that made no order", () => {
+  const made = new Date("2026-10-05T04:00:00.000Z")
+  const at = (time: string) => new Date(`2026-10-05T${time}.000Z`)
+  const after = (stood: string, tried: string) =>
+    deadlineAfterTry({ created_at: made, expires_at: at(stood) }, at(tried))
+
+  it("is two minutes after the try, and two minutes past the first deadline at the most", () => {
+    expect(after("04:10:00", "04:05:00")).toEqual(at("04:10:00"))
+    expect(after("04:10:00", "04:09:00")).toEqual(at("04:11:00"))
+    expect(after("04:11:00", "04:10:30")).toEqual(at("04:12:00"))
+    expect(after("04:12:00", "04:11:59")).toEqual(at("04:12:00"))
+  })
+
+  it("is over already once the try came later than that", () => {
+    expect(after("04:12:00", "04:12:01")).toEqual(at("04:12:00"))
+    expect(after("04:10:00", "09:00:00")).toEqual(at("04:12:00"))
+  })
+
+  it("stays where a visit of the job's left it", () => {
+    expect(after("05:10:00", "05:03:00")).toEqual(at("05:10:00"))
+  })
+
+  it("is written with the failure, and with an order whose money isn't taken", () => {
+    const deadline_after = at("04:12:00")
+    const late = { ...plan("razorpay", true), deadline_after } as SettlePlan
+    const held: ReacquireResult = { ok: true, promise: null }
+    const made: CompletionResult = { ok: true, order_id: "order_01" }
+    const refused = { ok: false, message: "Razorpay refused the request (capture)" } as const
+    const kept = { expires_at: deadline_after }
+    expect(settleOutcome(late, held, failed("Razorpay is away"), AT).columns).toMatchObject(kept)
+    expect(settleOutcome(late, held, made, AT, refused).columns).toMatchObject(kept)
+    expect(settleOutcome(late, held, made, AT).columns).not.toHaveProperty("expires_at")
   })
 })
 
@@ -330,6 +367,17 @@ describe("the end of an attempt's 72 hours", () => {
     expect(settleWindowEnd({ expires_at: deadline, created_at: made, late: false })).toEqual(end)
     const moved = new Date("2026-10-07T12:00:00.000Z")
     expect(settleWindowEnd({ expires_at: moved, created_at: made, late: true })).toEqual(end)
+  })
+
+  it("counts from it too while an attempt is settling, whose tries move the deadline", () => {
+    const moved = new Date("2026-10-05T04:12:00.000Z")
+    const settling = {
+      expires_at: moved,
+      created_at: made,
+      late: false,
+      status: "settling",
+    } as const
+    expect(settleWindowEnd(settling)).toEqual(end)
   })
 
   it("never comes later than 72 hours after the deadline that stands", () => {

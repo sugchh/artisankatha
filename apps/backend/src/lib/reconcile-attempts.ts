@@ -104,7 +104,7 @@ export async function reconcilePaymentAttempts(
     // An attempt that had ended is looked at once, and its time says that it was.
     if (action === "look" && !done) continue
     await markAttemptReconciledWorkflow(container)
-      .run({ input: { ...input, may_end: done } })
+      .run({ input: { ...input, at, may_end: done } })
       .catch(failed)
   }
   return visits
@@ -112,7 +112,8 @@ export async function reconcilePaymentAttempts(
 
 /**
  * What the visit does before it ends. Settle places no cash order: a cash attempt still holding is
- * a placement that stopped, which the end of the visit gives up. A refund Razorpay has no answer
+ * a placement that stopped, which the end of the visit gives up. A late payment's pieces stay held for the
+ * ten minutes that settle takes them for, though it makes no order (ADR 0210). A refund Razorpay has no answer
  * for is made again from `refund_pending` alone, never from `refund_failed`, which is the
  * operator's. Answers whether the visit may end the attempt: not while Razorpay couldn't be asked
  * about it for the last time.
@@ -125,7 +126,7 @@ async function visit(
   switch (action) {
     case "settle":
       await settlePaymentAttemptWorkflow(container).run({
-        input: { ...input, place_cod_order: false },
+        input: { ...input, place_cod_order: false, keeps_hold: true },
       })
       return true
     // Its shopper has read that the order was placed, in cash too.
