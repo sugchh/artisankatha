@@ -417,12 +417,16 @@ export const REFUND_ATTEMPT_STATUSES: readonly PaymentAttemptStatus[] = [
  * The answer of the attempt routes: the attempt, Razorpay's fields while a prepaid attempt is live
  * and has its Razorpay order, the order once the attempt became one (ADR 0137), and why its payment
  * goes back once it does (ADR 0190). An attempt that is settling is becoming an order, and one that
- * ended has nothing to pay, so neither opens Razorpay's window.
+ * ended has nothing to pay, so neither opens Razorpay's window. Nor does one that whoever asked found
+ * `paid` (ADR 0196), whatever its status: the answer says so until there is the order.
  */
-export function attemptAnswer(attempt: AttemptSource): PaymentAttemptDTO {
+export function attemptAnswer(
+  attempt: AttemptSource,
+  { paid = false }: Readonly<{ paid?: boolean }> = {}
+): PaymentAttemptDTO {
   const amount = paise(attempt.amount_paise)
   const orderId =
-    attempt.provider === "razorpay" && attempt.status === "active"
+    attempt.provider === "razorpay" && attempt.status === "active" && !paid
       ? attempt.razorpay_order_id
       : null
   const keyId = orderId ? razorpayAccount()?.keyId : undefined
@@ -438,6 +442,7 @@ export function attemptAnswer(attempt: AttemptSource): PaymentAttemptDTO {
     razorpay:
       orderId && keyId ? { key_id: keyId, order_id: orderId, amount, currency: "INR" } : null,
     order: attempt.order_id ? { id: attempt.order_id } : null,
+    ...(paid && !attempt.order_id && { paid }),
     ...(REFUND_ATTEMPT_STATUSES.includes(attempt.status) && {
       refund_reason: refundReasonOf(attempt.last_error),
     }),

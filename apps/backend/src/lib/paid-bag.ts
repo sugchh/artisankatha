@@ -1,0 +1,81 @@
+import { attemptMaySettle, type PaymentProvider } from "@artisankatha/shared"
+import type { MedusaContainer } from "@medusajs/framework/types"
+import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
+
+import { CHECKOUT_MODULE } from "../modules/checkout"
+import { settleableAt, type PaymentAttemptRow } from "../modules/checkout/attempt"
+import { holdsSessionOf, readAttemptCart } from "../modules/checkout/cart"
+import { findGatewayPayments } from "../modules/checkout/gateway"
+import type CheckoutModuleService from "../modules/checkout/service"
+import { settlePaymentAttemptWorkflow } from "../workflows/checkout/settle-payment-attempt"
+import { now } from "./clock"
+import { Refusal } from "./errors"
+import { reportFailure } from "./report"
+
+// Whether a bag is paid for already, before anybody asks its shopper to pay (ADR 0196). A browser that
+// closed at the bank tells the store nothing, and Razorpay's own event can be late or lost, so the store
+// asks Razorpay itself.
+
+/** The one attempt that a bag's payment online would come from, and whether that payment is there. */
+export type BagPayment = Readonly<{
+  attempt: PaymentAttemptRow
+  /** Whether Razorpay holds a payment for it, or "unread" while Razorpay can't be asked. */
+  paid: boolean | "unread"
+}>
+
+/**
+ * What is known of a bag's payment online, or null when it has none to look for: no attempt that a payment
+ * can still settle, or none whose payment session the bag holds. A payment for a bag that has changed since
+ * can't become its order, and goes back as it is found (ADR 0190). A bag that is an order already is the
+ * start's to answer. Razorpay isn't asked about an attempt that is settling, since only a payment makes it
+ * that. A read: it settles nothing.
+ */
+export async function readBagPayment(
+  container: MedusaContainer,
+  cart_id: string
+): Promise<BagPayment | null> {
+  const at = now()
+  const attempts = await container
+    .resolve<CheckoutModuleService>(CHECKOUT_MODULE)
+    .listPaymentAttempts({ cart_id, provider: "razorpay" })
+  const open = attempts.filter((attempt) => settleableAt(attempt, at))
+  if (open.length === 0) return null
+  const cart = await readAttemptCart(container.resolve(ContainerRegistrationKeys.QUERY), cart_id)
+  if (cart.completed) return null
+  const attempt = open.find((one) => holdsSessionOf(one, cart.payment_session_ids))
+  if (!attempt) return null
+  if (attempt.status === "settling") return { attempt, paid: true }
+  const payments = await findGatewayPayments(attempt)
+  return { attempt, paid: payments === "unavailable" ? "unread" : payments.length > 0 }
+}
+
+/**
+ * What a press of Pay or Place order does before all else: it settles the payment that is there already,
+ * and answers its attempt, with the order or while that can't be made yet. Null lets the press go on: nobody
+ * has paid, or the payment is on its way back, since the bag isn't what it was for any more.
+ *
+ * While Razorpay can't be asked, Place order is refused, so that no cash order stands beside a payment, and
+ * Pay goes on. It never takes the bag's lock itself: settle takes the attempt's first (lib/locks.ts).
+ */
+export async function settlePaidBag(
+  container: MedusaContainer,
+  cart_id: string,
+  provider: PaymentProvider
+): Promise<PaymentAttemptRow | null> {
+  const payment = await readBagPayment(container, cart_id)
+  if (payment?.paid === "unread" && provider === "cod") throw new Refusal("payment_unchecked")
+  if (payment?.paid !== true) return null
+  const attempt_id = payment.attempt.id
+  try {
+    const { result } = await settlePaymentAttemptWorkflow(container).run({
+      input: { attempt_id, place_cod_order: true },
+    })
+    const { attempt } = result
+    return attempt.order_id || attemptMaySettle(attempt) ? attempt : null
+  } catch (error) {
+    // The payment is there all the same, and the job settles it at its next visit.
+    const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
+    reportFailure(logger, "settle_failed", { attempt_id }, error)
+    return payment.attempt
+  }
+}
