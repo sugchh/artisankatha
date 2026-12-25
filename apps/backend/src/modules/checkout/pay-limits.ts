@@ -9,9 +9,9 @@ import {
   type AllowanceSource,
 } from "./holds"
 
-// The limits on one account (ADR 0195), over its payment attempts of the last day and its cash orders on
-// their way. The numbers are the business record's. The reads, the refusals and the operator's word are
-// lib/pay-limits.ts's.
+// The limits on one shopper (ADR 0195), over their payment attempts of the last day and their cash orders
+// on their way. The numbers are the business record's. The reads, among them which accounts are one
+// shopper's (ADR 0210), the refusals and the operator's word are lib/pay-limits.ts's.
 
 const DAY_MINUTES = 24 * 60
 
@@ -117,7 +117,7 @@ export type LimitKind = "unpaid_holds" | "payments_back" | "cash_orders"
 export type LimitFacts = Readonly<{
   provider: PaymentProvider
   attempts: readonly LimitSource[]
-  /** The cash orders on their way to the account, or to its mobile number: the more of the two. */
+  /** The cash orders on their way to the shopper, or to their mobile number: the more of the two. */
   cash_orders: number
 }>
 

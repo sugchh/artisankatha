@@ -377,7 +377,7 @@ Sentry's plan takes 5,000 a month, so each server sends only so many (ADR 0150).
 
 ### An account at its limit
 
-One account can hold, order in cash and get back only so much at one time (ADR 0195). `limit_reached` comes with the press that fills a limit, once a day for each account and each `kind`. The account isn't stopped yet: the next press is, and its shopper reads why, from when it goes again, and what else they can do. Each account has an issue of its own for each limit, so an open one never hides the next account. More than 12 in a day are in the log alone.
+One account can hold, order in cash and get back only so much at one time (ADR 0195). `limit_reached` comes with the press that fills a limit, once a day for each mailbox and each `kind`. The account isn't stopped yet: the next press is, and its shopper reads why, from when it goes again, and what else they can do. Each account has an issue of its own for each limit, so an open one never hides the next account. More than 12 in a day are in the log alone.
 
 | `kind`          | What the account did                                                                                     | What it can still do                                            |
 | --------------- | -------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
@@ -387,11 +387,12 @@ One account can hold, order in cash and get back only so much at one time (ADR 0
 | `parcels_back`  | Orders in cash again, after 3 or more of its cash parcels, or its number's, came back in 90 days.        | Everything: it is at no limit.                                  |
 
 - **Most are honest.** Six unpaid holds are most often a bank or a UPI app that says no: look the account's payments up in Razorpay, which gives a reason for each that failed. Write to the shopper, and offer cash on delivery if the bag is up to ₹5,000.
-- **`cash_orders` and `parcels_back` say how many cash parcels came back** to the warehouse in the last 90 days, of the account or to its number, whichever is more. The courier is paid both ways for each. With several, ask on the confirming call why, before you press Create shipment, and cancel the order if you don't trust it. `parcels_back` comes at most once a week for each account.
+- **`cash_orders` and `parcels_back` say how many cash parcels came back** to the warehouse in the last 90 days, of the account or to its number, whichever is more. The courier is paid both ways for each. With several, ask on the confirming call why, before you press Create shipment, and cancel the order if you don't trust it. `parcels_back` comes at most once a week for each mailbox.
+- **Accounts of one mailbox count together** (ADR 0210): emails that differ only in a part from a `+` on, or at Gmail in their dots. The report then names every account of the mailbox, so look at the orders and payments of each. The one in `customer_id` is the one that pressed.
 - **For cash orders, look at the three in Admin.** Cancel one that the shopper didn't mean, or whose number doesn't answer or says that it isn't theirs. It stops counting at once. So does one that you mark as delivered. A parcel that the courier lost counts for as long as its order stands: when it can't be cancelled any more, use the group below.
 - **Many accounts in a few hours**, with new email addresses and the same pieces, are no shoppers. Pause ordering if they keep the shop's pieces off sale, and go through it with an agent.
 
-To let an honest shopper through, put them into the customer group **No payment limits**: in Admin, Customers, then Customer Groups, and make the group once, under exactly that name. The three limits stop counting for them from their next press. Take them out again once their orders are placed. An online order of more than 10 pieces, and a payment online after 3 in one hour that nobody paid, are refused to them too. Cash on delivery stays open.
+To let an honest shopper through, put them into the customer group **No payment limits**: in Admin, Customers, then Customer Groups, and make the group once, under exactly that name. The three limits stop counting for them from their next press, and for that account alone: another account of the same mailbox needs the group too. Take them out again once their orders are placed. An online order of more than 10 pieces, and a payment online after 3 in one hour that nobody paid, are refused to them too. Cash on delivery stays open.
 
 ### Refunds
 

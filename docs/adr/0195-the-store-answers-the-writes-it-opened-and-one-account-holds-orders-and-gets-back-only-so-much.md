@@ -44,8 +44,8 @@ Why each is there:
 How they are counted:
 
 - From the rows, never from a counter: the account's payment attempts of the last 24 hours, and its orders. So a restart, an emptied Redis or another browser changes nothing. The arithmetic is `modules/checkout/pay-limits.ts`, and the reads are `lib/pay-limits.ts`.
-- By the account, which signing in proves. A cash order counts for its mobile number too, in one form however it was written, since the courier and the operator go by it. ADR 0137 left the number out of the hold allowance, because anybody can type somebody else's. That still holds for paying online, which no number closes. For cash the owner chose to count it: the operator confirms each cash order on that number, so orders that somebody else placed to it are found and cancelled, and stop counting.
-- Under the lock that the hold allowance takes, and for cash one of the number beside it, taken in one go (ADR 0167). So of two presses at the same moment one is counted before the other, and both can't be the third.
+- By the mailbox of the account's own email, which signing in proves (ADR 0210). Below, "the account" is every account of that mailbox, except for the three holds an hour and the one hold at a time, which stay by account. A cash order counts for its mobile number too, in one form however it was written, since the courier and the operator go by it. ADR 0137 left the number out of the hold allowance, because anybody can type somebody else's. That still holds for paying online, which no number closes. For cash the owner chose to count it: the operator confirms each cash order on that number, so orders that somebody else placed to it are found and cancelled, and stop counting.
+- Under the lock that the hold allowance takes, the mailbox's, and for cash one of the number beside it, taken in one go (ADR 0167). So of two presses at the same moment one is counted before the other, and both can't be the third.
 - The number that was counted is the number the order gets. The start and the order are two steps, and the bag's address can be written between them. So the content hash of a cash order holds its mobile number (ADR 0137), and one that changed meanwhile makes no order. A payment online holds none, so correcting a typo in the number never sends one back.
 - At a new press alone, before anything is held, charged or asked of Razorpay. A payment that is made, or whose window is open, is settled as always, and a second press on the same bag answers the hold it has.
 - A payment that went back counts only when the bag wasn't what was paid for any more. One that the store caused never does: a piece that was gone or taken off the shop, a price that rose after the hold, or an order that couldn't be made. Nor does one whose bag is as it was in all but its total, when the hold was over: the press after it, or the bag's page as it opened, brought the bag to today's prices (ADR 0194), and the shopper then paid in the first window. While the hold runs, another total is the shopper's own doing, such as a code taken off, and counts. An unpaid hold counts whether it ran out or a changed bag replaced it, as the hour's do.
@@ -60,7 +60,7 @@ How they are counted:
 
 **The operator reads how many cash parcels came back**, too, since one that is back is no longer on its way. The report of `cash_orders` says how many came back in the last 90 days, the account's or its number's, whichever is more. An account at no limit is told of with its next cash order once 3 came back, as `parcels_back`, at most once a week. Neither stops a shopper or shows them anything: the operator's confirming call decides.
 
-**An honest shopper is let through** by putting them into the customer group "No payment limits" in Admin (`deploy/README.md`). The three of the account then stop counting for them. The ten pieces and the three holds an hour stay. The shop has no route that writes a group.
+**An honest shopper is let through** by putting them into the customer group "No payment limits" in Admin (`deploy/README.md`). The three of the account then stop counting for them, and for no other account of their mailbox (ADR 0210). The ten pieces and the three holds an hour stay. The shop has no route that writes a group.
 
 ## The speed of a payment that goes back
 
@@ -95,7 +95,7 @@ A lower number would need one of two things. The store could refuse a payment wh
 - An order of more than ten pieces paid online becomes two. Each has its own delivery: of a bag of eleven that went free, the eleventh piece alone costs ₹99 to deliver when it is under ₹1,500.
 - Three people who have their cash orders sent to one number, such as an office's or a mother's, close cash to a fourth.
 - A cash order to a number that isn't the shopper's counts for that number until the operator cancels it, which the confirming call finds. Paying online stays open to the number's owner.
-- Each account has a count of its own. Two accounts whose bags hold one piece in turn have twelve holds a day between them, and the operator is told of both.
+- Each mailbox has a count of its own (ADR 0210). Two shoppers whose bags hold one piece in turn have twelve holds a day between them, and the operator is told of both.
 - A payment whose bank answers after its ten minutes, when the shopper had pressed Pay again, goes back as one of a changed bag, and counts. Three in a day would close paying online.
 - A cash order whose parcel the courier lost stays on its way until somebody ends it. The guide says how.
 - This replaces ADR 0098's line that the payment sessions under a payment collection stay as Medusa has them, and, for cash orders alone, ADR 0137's that no typed number is counted and that the three holds an hour refuse them.

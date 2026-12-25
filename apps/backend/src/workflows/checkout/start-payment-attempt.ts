@@ -37,8 +37,8 @@ import { supersedeAttemptsStep } from "./steps/supersede-attempts"
 // the bag read again, the pieces are held under the inventory keys, the attempt's id and the frozen
 // delivery promise go into the cart's metadata (which Medusa's completion copies onto the order), and
 // the payment session is made: Razorpay's order for paying online, the store's cash provider for cash.
-// The limits, the allowance and the hold run under the account's own lock, so two carts of one account
-// starting at once wait in turn, and a cash order under its mobile number's too (ADR 0195).
+// The limits, the allowance and the hold run under the lock of the account's mailbox (ADR 0210), so two
+// carts of one shopper starting at once wait in turn. A cash order takes its mobile number's too (ADR 0195).
 // Each write is undone when a later step fails, so a start that fails leaves no hold behind. Medusa's
 // own cart workflows run as steps here, and skip their own lock under the one this holds.
 //
