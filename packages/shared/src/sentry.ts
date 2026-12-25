@@ -117,6 +117,7 @@ export const STORE_LABELS = [
   "cod_capture_failed",
   "capture_not_recorded",
   "delivered_then_returned",
+  "returned_not_refunded",
   "half_made_order",
   "order_gone",
   "checkout_confirm_failed",

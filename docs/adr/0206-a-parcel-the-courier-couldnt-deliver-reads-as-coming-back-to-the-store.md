@@ -48,6 +48,15 @@ An exact list (`RETURN_LABELS`, `modules/logistics/tracking.ts`), and no word in
 - **Paid online:** the refund comes after the reason. The operator starts it, so until then the page says "We'll refund ₹1,650 to the account you paid from.", with what is left of the payment, the delivery included. When a part went back before, the amount is what is still to come. Once all of it has gone, it says "We've started a refund of ₹1,650 back to the account you paid from. It should reach you within 5 to 7 working days." Each refund keeps its own line under the total.
 - **"Your order is on its way" isn't sent late.** When the email couldn't go at first, neither the event's later tries nor the follow-up job sends it for a parcel that comes back.
 
+## What the operator is told
+
+- **An order paid online whose parcel is back and whose money isn't is told once a day** (`returned_not_refunded`), for as long as that is so. The follow-up job tells it, the first time within five minutes of the courier's last scan. Its other work ends 3 or 30 days after what it is about, and this has no end: the shopper's page goes on saying that the money comes.
+- **Once every parcel of the order is back,** it is told while ₹1 or more of the payment is left, the delivery included. The amount is the one that the shopper reads.
+- **While another parcel of the order isn't back,** it is told while Medusa says that ₹1 or more is owed. Medusa counts the pieces that came back once they are received, so this begins with Receive the parcel, and ends when their own price has gone. What Admin offers a second time isn't owed, as at a press of Refund (ADR 0191).
+- A cash order is never told. A cancelled one isn't either: the job gives its money back, and tells when that fails (ADR 0191).
+- **Each report is an issue of its own in Sentry, by the order and the day in India,** so each one sends an email. Sentry sends one as an issue opens, and none for the next report of an issue that is still open.
+- **The job looks at each order with a parcel back once a day, whatever it finds,** since such orders are only ever more. When it last looked is in Redis. So pieces that are received just after a look are told a day later at the latest, and a Redis that was emptied costs a second report of the day, in the same issue.
+
 ## Considered options
 
 - A stage worked out from the courier's last label alone. Rejected: "IN TRANSIT" after "RTO INITIATED" would put the parcel on its way to the shopper again.
@@ -55,11 +64,13 @@ An exact list (`RETURN_LABELS`, `modules/logistics/tracking.ts`), and no word in
 - Shiprocket's numbers in place of its labels, as its documents advise. Rejected, as in ADR 0143: the same number means one thing in `current_status_id` and another in `shipment_status_id`, and the tracking read's rows needn't have one.
 - Filling in `returning_at` for old shipments in the migration. Rejected: the label says it at each read, and the list then stands in one place.
 - An email to the shopper when the parcel turns round. Not asked for. The page says it.
+- The operator told by the parcels of the last 3 days, as of everything else the job looks at. Rejected: the shopper would wait for good once nobody acted on the first emails.
 
 ## Consequences
 
 - An order's stage has two more values in the shared contract. The storefront and the backend of one release go out together, since an older storefront can't read them.
 - A label that Shiprocket adds later starts no way back until it joins the list. Order operations shows it as the courier wrote it.
-- Money of an order paid online that the operator had marked as paid (ADR 0191) isn't in the sentence about the refund: it goes back by UPI, by hand.
+- Money of an order paid online that the operator had marked as paid (ADR 0191) isn't in the sentence about the refund, nor in the operator's report once every parcel is back: it goes back by UPI, by hand.
+- A refund made in Razorpay's dashboard is told as still to go until a press of Refund in Admin finds it (ADR 0191).
 - This replaces, in ADR 0143, that every label but the four families is only stored, and that the shopper reads the courier's status whatever it is; and, in ADR 0101, that the stage comes from the newest fulfilment.
-- The cases are in `parcel-back.spec.ts` ("as its shopper reads it"), `follow-ups.spec.ts` and the browser's `order.spec.ts`; the edges of the list and of the time in `tracking.unit.spec.ts`, and of the words in the storefront's `order.test.ts`. One old case of `courier.spec.ts` had pinned the returned parcel as on its way with the courier's label, and now has it as back.
+- The cases are in `parcel-back.spec.ts` ("as its shopper reads it", and for the operator "whose money hasn't gone back"), `follow-ups.spec.ts` and the browser's `order.spec.ts`; the edges of the list and of the time in `tracking.unit.spec.ts`, of the words in the storefront's `order.test.ts`, of what is owed in `returned-not-refunded.unit.spec.ts`, and of the issues in `report.unit.spec.ts`. One old case of `courier.spec.ts` had pinned the returned parcel as on its way with the courier's label, and now has it as back.

@@ -55,6 +55,7 @@ import { redisClient } from "./redis"
 import { MEANT_FOR_MS, noteDoubts, refuseUnmeant, type Doubt } from "./refund-meant"
 import {
   ANSWER_WITHIN_MS,
+  OWED_FIELDS,
   creditedTwice,
   isCancelled,
   isMarkedAsPaid,
@@ -604,9 +605,8 @@ async function weighOwed(
 ): Promise<Readonly<{ doubts: readonly Doubt[]; counted: Paise }>> {
   const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
     entity: "order",
-    // With its totals, as Admin reads what it offers (`offerOf`).
     fields: [
-      ...["total", "summary.*", "credit_lines.amount", "items.return_requested_total"],
+      ...OWED_FIELDS,
       ...["items.detail.return_received_quantity", "items.detail.return_dismissed_quantity"],
     ],
     filters: { id: order.id },

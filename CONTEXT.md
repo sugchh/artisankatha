@@ -287,8 +287,12 @@ A claim of 10 minutes on the pieces a payment attempt pays for, which other shop
 _Avoid_: Reservation, timer, sold stock while a payment is open
 
 **Payment limits**:
-What one account can hold, order in cash and get back at one time: the pieces of an order paid online, the unpaid holds of a day, the payments of a day that went back for a changed bag, and the cash orders on their way. An account at its limit still has the other way to pay (ADR 0195).
+What one shopper can hold, order in cash and get back at one time: the pieces of an order paid online, the unpaid holds of a day, the payments of a day that went back for a changed bag, and the cash orders on their way. They count one mailbox, whichever of its accounts pays (ADR 0210). A shopper at a limit still has the other way to pay (ADR 0195).
 _Avoid_: Ban, block, fraud check, rate limit (that counts tries, whoever makes them)
+
+**Mailbox**:
+Where an account's own email arrives, which the payment limits take for one shopper: the email in lower case, without the part from the first `+` on, and at Gmail, whose other name is googlemail.com, without its dots. It is worked out each time and stored nowhere. Signing in and every email go by the address as the shopper gave it (ADR 0210).
+_Avoid_: Email address (one mailbox can have several), inbox, duplicate account, linked account
 
 **Cash order on its way**:
 A cash order that is placed and neither delivered, back at the warehouse nor cancelled, whether its parcel has left or not.
@@ -311,7 +315,7 @@ The store's own job, every two minutes, that finishes what the shopper's browser
 _Avoid_: Cron, payment sync, payment scan
 
 **Follow-up job**:
-The store's own job, every five minutes, that does the follow-ups an order is still owed, for 3 days after each thing that happened to it. It reports a half-made order and repairs none (ADR 0164). It also looks after an order's refunds, for 30 days: it gives back what a cancelled order kept, and sends again what Razorpay failed (ADR 0191). The reconciler is another job: it finishes payments, an order that a dead backend was making among them, and this one what comes after them.
+The store's own job, every five minutes, that does the follow-ups an order is still owed, for 3 days after each thing that happened to it. It reports a half-made order and repairs none (ADR 0164). It also looks after an order's refunds, for 30 days: it gives back what a cancelled order kept, and sends again what Razorpay failed (ADR 0191). It tells the operator once a day of an order whose parcel is back and whose money isn't, for as long as that is so (ADR 0206). The reconciler is another job: it finishes payments, an order that a dead backend was making among them, and this one what comes after them.
 _Avoid_: Cron, email retry, sweeper
 
 **Half-made order**:

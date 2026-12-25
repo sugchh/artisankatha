@@ -48,10 +48,10 @@ export type Business = Readonly<{
   /** Cash on delivery: whether the store offers it, and the most an order may come to. */
   cod: Readonly<{ enabled: boolean; max_order_paise: Paise }>
   /**
-   * How much one account can hold, order in cash and have sent back at one time (ADR 0195): the pieces
+   * How much one shopper can hold, order in cash and have sent back at one time (ADR 0195): the pieces
    * of an order paid online; the payment holds of a day that nobody paid for; the payments of a day that
    * went back because the bag changed after paying; and the cash orders that are still on their way,
-   * which count for a mobile number too.
+   * which count for a mobile number too. One mailbox is one shopper (ADR 0210).
    */
   pay_limits: Readonly<{
     online_pieces: number

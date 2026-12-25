@@ -398,11 +398,11 @@ export type ReturnLine = Readonly<{
   }> | null
 }>
 
-/** What Admin offers to give back of an order, in rupees. */
-const offeredOf = ({ summary }: RefundSums): number =>
+/** What Admin offers to give back, in rupees. */
+const offeredBy = ({ summary }: Pick<RefundSums, "summary">) =>
   Math.max(-Number(summary?.pending_difference ?? 0), 0)
 
-/** Whether pieces of an order came back, whole or damaged, and it owes its shopper nothing more. */
+/** Whether pieces of an order came back, whole or damaged, and Medusa says that nothing more is owed. */
 export function isSettledReturn(sums: RefundSums, lines: readonly (ReturnLine | null)[]): boolean {
   const cameBack = present(lines).some(
     ({ detail }) =>
@@ -410,7 +410,7 @@ export function isSettledReturn(sums: RefundSums, lines: readonly (ReturnLine | 
         Number(detail?.return_dismissed_quantity ?? 0) >
       0
   )
-  return cameBack && toPaise(offeredOf(sums)) === 0
+  return cameBack && toPaise(offeredBy(sums)) === 0
 }
 
 /** Why Admin offers to give back more than the shopper is owed now, in paise. */
@@ -431,11 +431,14 @@ export type Offer = Readonly<{
  * money again. It also takes the price off as soon as a piece is asked back, before it is here, but
  * only for whoever reads the order's sums with its totals, as Admin does.
  */
-export function offerOf(sums: RefundSums, lines: readonly (ReturnLine | null)[]): Offer | null {
-  const offered = offeredOf(sums)
+export function offerOf(
+  { summary, credit_lines }: RefundSums,
+  lines: readonly (ReturnLine | null)[]
+): Offer | null {
+  const offered = offeredBy({ summary })
   // Less than a paisa is what a refund's own rounding left (ADR 0194): nobody was sent it twice. A line
   // below nought takes back what a later refund turned out to be for (ADR 0191).
-  const credited = present(sums.credit_lines)
+  const credited = present(credit_lines)
     .map(({ amount }) => Number(amount))
     .filter((amount) => Math.abs(amount) >= 0.01)
     .reduce((sum, amount) => sum + amount, 0)
@@ -452,6 +455,19 @@ export function offerOf(sums: RefundSums, lines: readonly (ReturnLine | null)[])
     away: toPaise(away),
     left: toPaise(Math.max(offered - before - away, 0)),
   }
+}
+
+/** What `owedNow` and `offerOf` read of an order, for Query: with its totals, as Admin reads what it offers. */
+export const OWED_FIELDS = [
+  "total",
+  "summary.*",
+  "credit_lines.amount",
+  "items.return_requested_total",
+] as const
+
+/** What Medusa says that an order owes its shopper now, in paise, without what it says too much (`offerOf`). */
+export function owedNow(sums: RefundSums, lines: readonly (ReturnLine | null)[]): Paise {
+  return offerOf(sums, lines)?.left ?? toPaise(offeredBy(sums))
 }
 
 const MINUTE_MS = 60_000

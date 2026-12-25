@@ -60,6 +60,8 @@ export type AttemptCart = AttemptContent &
     customer_id: string | null
     /** Whether an account holds the bag: a cart made with an email alone ties to a guest record. */
     has_account: boolean
+    /** That account's own email, whose mailbox the payment limits count by (ADR 0210), never the cart's. */
+    account_email: string | null
     completed: boolean
     /** The delivery address as the checkout writes it, or null while the cart holds none (ADR 0099). */
     address: AddressBody | null
@@ -77,6 +79,7 @@ const CART_FIELDS = [
   "id",
   "customer_id",
   "customer.has_account",
+  "customer.email",
   "completed_at",
   "total",
   "metadata",
@@ -97,7 +100,7 @@ const CART_FIELDS = [
 type CartRow = ContentSource & {
   id: string
   customer_id?: string | null
-  customer?: { has_account?: boolean | null } | null
+  customer?: { has_account?: boolean | null; email?: string | null } | null
   completed_at?: Date | string | null
   metadata?: Record<string, unknown> | null
   items?: ({
@@ -160,6 +163,7 @@ export async function readAttemptCart(query: Query, cartId: string): Promise<Att
     id: cart.id,
     customer_id: cart.customer_id ?? null,
     has_account: cart.customer?.has_account === true,
+    account_email: (cart.customer?.has_account && cart.customer.email) || null,
     completed: Boolean(cart.completed_at),
     address: deliveryAddressOf(cart.shipping_address),
     has_shipping_method: (cart.shipping_methods ?? []).some((method) => method !== null),

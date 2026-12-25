@@ -24,8 +24,8 @@ import type { Run } from "./tries"
 //   a payment attempt            payment-attempt:<attempt>  settle, the refund of an attempt
 //   its cart                     the cart's id              settle, Pay, Medusa's completion
 //   the making of its order      making-order:<cart>        settle
-//   the account that pays        hold-allowance:<account>   Pay
-//   a cash order's number        cash-orders:<sha256>       Pay, with the account's, in one go (ADR 0195)
+//   the mailbox that pays        hold-allowance:<sha256>    Pay (ADR 0210)
+//   a cash order's number        cash-orders:<sha256>       Pay, with the mailbox's, in one go (ADR 0195)
 //   its pieces                   the inventory items' ids   settle, Pay, Medusa's own steps, whatever
 //                                                           moves an order's parcel
 //   a payment on an order        cod-capture:<order>        settle, Create shipment, Admin's buttons,
