@@ -42,7 +42,7 @@ The store hears that a shopper paid from their browser, from Razorpay's event, o
 ## What it costs
 
 - A press on a bag with an unpaid attempt asks Razorpay once more. One that finds a payment asks twice, since settle believes nobody and reads for itself. When Razorpay hangs, a press waits for as long as its client does, twice 10 seconds.
-- The checkout asks Razorpay once as it opens, while the bag has an attempt that a payment could still settle. For any other bag it costs one query, beside the read's others, and no call. A press draws the page again, which asks once more.
+- The checkout asks Razorpay once as it opens, while the bag has an attempt that a payment could still settle. For any other bag it costs one query, beside the read's others, and no call. So does a press, before it writes. The page that a press draws again doesn't ask, since Razorpay's window waits for that page.
 
 ## What a case showed
 

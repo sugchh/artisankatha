@@ -448,7 +448,7 @@ async function pressed(formData: FormData): Promise<PaymentState> {
   // The page asks for a sign-in, and a post can come without the page. So the function asks too.
   const token = await readSessionToken()
   if (!token) redirect(signInPath("/checkout"))
-  const checkout = await readCheckout("today")
+  const checkout = await readCheckout("press")
   if (!checkout) redirect(signInPath("/checkout"))
   if (checkout.paidAttempt) await openPaidFirst(checkout.paidAttempt)
 
