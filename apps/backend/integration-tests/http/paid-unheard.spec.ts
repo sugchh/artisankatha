@@ -7,7 +7,7 @@ import {
   type PaymentProvider,
 } from "@artisankatha/shared"
 import type { MedusaContainer } from "@medusajs/framework/types"
-import { ContainerRegistrationKeys, PaymentWebhookEvents } from "@medusajs/framework/utils"
+import { ContainerRegistrationKeys, Modules, PaymentWebhookEvents } from "@medusajs/framework/utils"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { overrideClock } from "../../src/lib/clock"
@@ -92,6 +92,19 @@ medusaIntegrationTestRunner({
         const { status, data } = await press(pressed, provider)
         if (status !== 200) throw new Error(`The press answered ${status}: ${data?.message}`)
         return PaymentAttemptResponse.parse(data)
+      }
+
+      /**
+       * The storefront's ask as /checkout opens: the bag's total, and the attempt whose payment is there,
+       * which says whether its shopper has to pay at all.
+       */
+      async function opened({ cartId, as }: Pick<Pressed, "cartId" | "as">) {
+        const { data } = await api.post(`/store/carts/${cartId}/today?fields=total`, {}, as)
+        const { cart, paid_attempt } = data
+        return {
+          total: cart.total as number,
+          paid: paid_attempt && PaymentAttemptResponse.parse(paid_attempt),
+        }
       }
 
       /** The orders a cart became. */
@@ -323,6 +336,75 @@ medusaIntegrationTestRunner({
           razorpay.pay({ order_id: again.razorpay!.order_id })
           expect((await pressAgain(pressed)).status).toBe("converted")
         })
+
+        it("is said to be there as the checkout opens, which makes no order itself, and the order is there a moment later", async () => {
+          const pressed = await paidUnheard()
+          const { attempt_id } = pressed.started
+          const says = { attempt_id, status: "active", paid: true, razorpay: null, order: null }
+          const bus = container.resolve(Modules.EVENT_BUS)
+          const lost = jest.spyOn(bus, "emit").mockResolvedValue(undefined)
+          expect(await opened(pressed)).toMatchObject({ total: pressed.total, paid: says })
+          await eventsHaveRun()
+          expect(await ordersOf(pressed.cartId)).toEqual([])
+          lost.mockRestore()
+
+          expect(await opened(pressed)).toMatchObject({ total: pressed.total, paid: says })
+          await eventsHaveRun()
+          expect(await ordersOf(pressed.cartId)).toHaveLength(1)
+          await expectOpened(pressed, await pressAgain(pressed))
+          // The bag is an order by now, and nothing is said of a payment.
+          expect(await opened(pressed)).toEqual({ total: pressed.total, paid: undefined })
+        })
+
+        it("is said to be there once the hold is over and while ordering is paused, and its bag keeps its price", async () => {
+          const pressed = await paidUnheard(sari)
+          const price = (amount: number) =>
+            api.post(
+              `/admin/products/${sari.product_id}/variants/${sari.variant_id}`,
+              { prices: [{ currency_code: "inr", amount }] },
+              admin
+            )
+          await price(2699)
+          advance(11 * MINUTE)
+          await whilePaused(async () => {
+            expect(await opened(pressed)).toMatchObject({
+              total: pressed.total,
+              paid: { paid: true },
+            })
+            await eventsHaveRun()
+            await expectOpened(pressed, await pressAgain(pressed))
+          })
+          await price(2499)
+        })
+
+        it("is said to be there while its order can't be made yet, though Razorpay is away by then", async () => {
+          const pressed = await pressedPay()
+          const { attempt_id, razorpay: handoff } = pressed.started
+          razorpay.pay({ order_id: handoff.order_id, status: "authorized" })
+          razorpay.captureFault(handoff.order_id, "refused")
+          expect((await pressAgain(pressed)).status).toBe("settling")
+          razorpay.outage(handoff.order_id, "down")
+          expect(await opened(pressed)).toMatchObject({
+            paid: { attempt_id, status: "settling", paid: true, razorpay: null, order: null },
+          })
+        })
+
+        it("keeps no page waiting while Razorpay is slow, and the next press opens its order", async () => {
+          const pressed = await paidUnheard()
+          razorpay.slow(pressed.order_id, 3_000)
+          const since = Date.now()
+          expect(await opened(pressed)).toEqual({ total: pressed.total, paid: undefined })
+          expect(Date.now() - since).toBeLessThan(2_500)
+          await expectOpened(pressed, await pressAgain(pressed))
+        })
+
+        it("isn't said to be there while Razorpay is away, and the next press opens its order", async () => {
+          const pressed = await paidUnheard()
+          razorpay.outage(pressed.order_id, "down")
+          expect(await opened(pressed)).toEqual({ total: pressed.total, paid: undefined })
+          razorpay.outage(pressed.order_id, "up")
+          await expectOpened(pressed, await pressAgain(pressed))
+        })
       })
 
       describe("a bag that nobody has paid for", () => {
@@ -332,6 +414,24 @@ medusaIntegrationTestRunner({
           advance(MINUTE)
           expect(await pressAgain(pressed)).toEqual(pressed.started)
           razorpay.pay({ order_id: handoff.order_id, status: "failed" })
+          expect(await pressAgain(pressed)).toEqual(pressed.started)
+        })
+
+        it("opens with no word of a payment, and asks Razorpay only about the attempt that it has", async () => {
+          const reads = () => razorpay.asked.filter(({ call }) => call.startsWith("GET ")).length
+          const { cartId, total, as } = await placer.deliveredBag(
+            [{ piece }],
+            KOLKATA,
+            await accountHolder(api, storefront)
+          )
+          expect(await opened({ cartId, as })).toEqual({ total, paid: undefined })
+          expect(reads()).toBe(0)
+
+          const pressed = await pressedPay()
+          const before = reads()
+          expect(await opened(pressed)).toEqual({ total: pressed.total, paid: undefined })
+          expect(reads()).toBe(before + 1)
+          await eventsHaveRun()
           expect(await pressAgain(pressed)).toEqual(pressed.started)
         })
 
