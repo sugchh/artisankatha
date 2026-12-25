@@ -19,6 +19,8 @@ How it is built: `settleWindowEnd` has the 72 hours and `deadlineAfterTry` the d
 
 `attempt-ends.spec.ts` has this on the booted backend, with the clock moved: a confirm every minute, the last minutes of the 72 hours, the other shopper who gets the piece, and an order that is made in the last hour.
 
+On the real Razorpay in test mode, 25 December 2026, two payments were made in its own window. The first had unsigned details beside it on the bag's payment session: the confirm made its one order, with one payment captured and nothing given back, and a second confirm answered the same order. The second was on an attempt whose 72 hours were set to be over in the database: a confirm changed nothing, and the job's next run gave the whole payment back.
+
 Considered:
 
 - A column with the first deadline. Rejected: the moment an attempt was made says the same, also of the rows there are.
