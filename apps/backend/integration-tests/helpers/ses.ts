@@ -1,3 +1,6 @@
+import type { INotificationModuleService, MedusaContainer } from "@medusajs/framework/types"
+import { Modules } from "@medusajs/framework/utils"
+
 import { config } from "../../src/config/env"
 
 // The fake SES as the backend's HTTP tests read it (ADR 0127): fakes-start.mjs starts it and puts
@@ -20,13 +23,41 @@ export type SentEmail = Readonly<{
 // Shiprocket replaces globalThis.fetch and refuses any address it doesn't expect.
 const realFetch = globalThis.fetch
 
-/** Every message the fake SES took for an address. */
-export async function inbox(address: string): Promise<SentEmail[]> {
+/** Asks the fake SES on a path of its own, and answers its JSON. */
+async function askFake(path: string, init?: RequestInit): Promise<unknown> {
   const base = process.env.SES_API_BASE_URL
   if (!base) throw new Error("no fake SES: the HTTP tests' global setup starts it")
-  const response = await realFetch(`${base}/sent?to=${encodeURIComponent(address)}`)
+  const response = await realFetch(`${base}${path}`, init)
   if (!response.ok) throw new Error(`the fake SES answered ${response.status}`)
-  return ((await response.json()) as { messages: SentEmail[] }).messages
+  return response.json()
+}
+
+/** Every message the fake SES took for an address. */
+export async function inbox(address: string): Promise<SentEmail[]> {
+  const answer = await askFake(`/sent?to=${encodeURIComponent(address)}`)
+  return (answer as { messages: SentEmail[] }).messages
+}
+
+/** The emails to an address that the fake SES holds: each is under way until the hold ends. */
+export type Hold = Readonly<{
+  /** Waits until this many are under way at once, for up to a minute. */
+  untilUnderWay: (count: number) => Promise<void>
+  /** How many are under way now. */
+  underWay: () => Promise<number>
+  /** Takes and answers the ones under way, and every later one at once. */
+  end: () => Promise<void>
+}>
+
+/** Has the fake SES hold its answer to each email to an address from now on. */
+export async function holdEmailsTo(address: string): Promise<Hold> {
+  const path = `/_fake/addresses/${encodeURIComponent(address)}`
+  const underWay = async () => ((await askFake(path)) as { held: number }).held
+  await askFake(`${path}/hold`, { method: "POST" })
+  return {
+    underWay,
+    untilUnderWay: (count) => eventually(async () => (await underWay()) === count, 60_000),
+    end: async () => void (await askFake(`${path}/release`, { method: "POST" })),
+  }
 }
 
 /**
@@ -35,6 +66,31 @@ export async function inbox(address: string): Promise<SentEmail[]> {
  */
 export async function sentBy(address: string, notificationId: string): Promise<SentEmail[]> {
   return (await inbox(address)).filter(({ tags }) => tags.notification === notificationId)
+}
+
+/** Medusa's Notification module, whose type leaves out its own way to update a row. */
+export const notificationsOf = (container: MedusaContainer) =>
+  container.resolve(Modules.NOTIFICATION) as INotificationModuleService & {
+    updateNotifications: (row: { id: string; status: string }) => Promise<unknown>
+  }
+
+/** How an email went: what Medusa's row says of it, and how many the fake SES took. */
+export type EmailOutcome = Readonly<{ status: string | undefined; came: number }>
+
+/** An email that went, once. */
+export const SENT: EmailOutcome = { status: "success", came: 1 }
+
+/** How the emails about these records went, by template. One that nothing began to send isn't there. */
+export async function emailsAbout(
+  container: MedusaContainer,
+  ...ids: string[]
+): Promise<Record<string, EmailOutcome>> {
+  const rows = await notificationsOf(container).listNotifications({ resource_id: ids })
+  const emails = rows.map(async ({ id, to, template, status }) => {
+    const came = (await sentBy(to, id)).length
+    return [template, { status, came }] as const
+  })
+  return Object.fromEntries(await Promise.all(emails))
 }
 
 /** Every message the fake SES took for an address from one template, by the tag the sender puts on each. */

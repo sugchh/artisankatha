@@ -14,6 +14,7 @@ import {
 import Redis from "ioredis"
 
 import { config } from "../../src/config/env"
+import { redisClient } from "../../src/lib/redis"
 import { setupStore } from "../../src/scripts/setup-store"
 import { createOperator } from "../helpers/admin"
 import { googleAccount, googleCode, reachGoogleFake, type GoogleFake } from "../helpers/google"
@@ -275,6 +276,52 @@ medusaIntegrationTestRunner({
         expect(identities).toHaveLength(1)
         expect(identities[0]!.auth_identity_id).not.toBe(squatter!.auth_identity_id)
         expect((await requestCode(data.token, email)).status).toBe(201)
+      })
+
+      it("takes one email's requests in turn and lets another email's by, under a lock whose name in Redis doesn't say whose it is", async () => {
+        const email = fresh("in-turn")
+        const { token } = (await register(email)).data
+        // The next Register of the email stops halfway, while it holds the email's lock.
+        const customers = container.resolve(Modules.CUSTOMER)
+        const list = customers.listCustomers.bind(customers)
+        let goOn: () => void = () => {}
+        const gate = new Promise<void>((resolve) => {
+          goOn = resolve
+        })
+        let stopped: jest.SpyInstance | undefined
+        const halfway = new Promise<void>((resolve) => {
+          stopped = jest
+            .spyOn(customers, "listCustomers")
+            .mockImplementationOnce(async (...asked) => {
+              resolve()
+              await gate
+              return list(...asked)
+            })
+        })
+        try {
+          const again = register(email)
+          await halfway
+          const keys = await redisClient().keys("*")
+          expect(keys.filter((key) => key.startsWith("medusa_lock:"))).toHaveLength(1)
+          expect(keys.filter((key) => key.includes(email.split("@")[0]!))).toEqual([])
+
+          let answered = false
+          const account = createAccount(token).finally(() => {
+            answered = true
+          })
+          expect((await register(fresh("another"))).status).toBe(200)
+          expect(answered).toBe(false)
+          goOn()
+          expect((await again).status).toBe(200)
+          // Before its turn it would have been told to confirm its code. Now that sign-in has gone.
+          expect((await account).data).toMatchObject({
+            type: "not_allowed",
+            message: "This sign-in can't make an account.",
+          })
+        } finally {
+          goOn()
+          stopped?.mockRestore()
+        }
       })
 
       it("never replaces an identity that has a confirmed code, answering account_exists", async () => {

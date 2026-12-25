@@ -107,7 +107,7 @@ The email that tells the operator about a new order, sent once to the address th
 _Avoid_: Owner email, admin notification, new-order notification
 
 **Follow-up**:
-Something the store owes once an order is placed, shipped, delivered, cancelled, refunded or returned: an email to its buyer, the order alert, a credit note, or its cash recorded as paid. Each is owed once, however often it is tried (ADR 0164).
+Something the store owes once an order is placed, shipped, delivered, cancelled, refunded or returned: an email to its buyer, the order alert, a credit note, its cash recorded as paid, or its payment online recorded when a crash left it off the order (ADR 0168). Each is owed once, however often it is tried (ADR 0164).
 _Avoid_: Notification (that is the emails alone), side effect, event (what Medusa announces; a follow-up is what comes of it)
 
 **Order link**:

@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto"
+
 import { getAuthContextFromJwtToken, type MedusaRequest } from "@medusajs/framework/http"
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
@@ -53,15 +55,18 @@ export function holdsItsEmail(identity: PasswordIdentity): boolean {
   return Boolean(identity.customer_id || identity.user_id || identity.confirmed)
 }
 
-/** The lock every account route takes for an email, so two tabs can't interleave on it. */
+/**
+ * The lock every account route takes for an email, so two tabs can't interleave on it. The email is
+ * hashed, as the limits on tries hash theirs (ADR 0091): the lock's name is a key in Redis, and
+ * Medusa logs it when it can't renew the lock.
+ */
 export async function underEmailLock<T>(
   container: MedusaContainer,
   email: string,
   job: () => Promise<T>
 ): Promise<T> {
-  return container
-    .resolve(Modules.LOCKING)
-    .execute(`customer-email:${email}`, job, { timeout: EMAIL_LOCK_SECONDS })
+  const key = `customer-email:${createHash("sha256").update(email).digest("hex")}`
+  return container.resolve(Modules.LOCKING).execute(key, job, { timeout: EMAIL_LOCK_SECONDS })
 }
 
 /** How long an account route waits for an email's lock, in seconds. */

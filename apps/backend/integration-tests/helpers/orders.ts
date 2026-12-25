@@ -103,6 +103,32 @@ export function orderPlacer({ api, headers, regionId, razorpay }: OrderPlacerDep
     return { cartId, as, total: Number(delivered.cart.total) }
   }
 
+  /**
+   * Pay pressed on the store's route for a bag of the account whose token `owner` carries: the cart,
+   * its total, the attempt it started, and what pays the whole amount at the stand-in and confirms
+   * the payment.
+   */
+  async function pressedPay(
+    lines: readonly Line[],
+    pin: DeliveryPin,
+    owner: Record<string, string>,
+    code?: string
+  ) {
+    if (!razorpay) throw new Error("orderPlacer pays online only with Razorpay's stand-in")
+    const { cartId, as, total } = await deliveredBag(lines, pin, owner, code)
+    const from = { headers: { ...as.headers, [CLIENT_IP_HEADER]: clientIp() } }
+    const body = { provider: "razorpay", total_paise: toPaise(total) }
+    const { data: started } = await api.post(`/store/carts/${cartId}/payment-attempts`, body, from)
+    const pay = async () => {
+      // A payment id of its own, so the stand-in never reads another order's payment for this one.
+      const paid = razorpay.pay({ id: `pay_${randomUUID().replaceAll("-", "").slice(0, 14)}` })
+      const confirm = `/store/payment-attempts/${started.attempt_id}/confirm`
+      const { data: confirmed } = await api.post(confirm, {}, from)
+      return { paid, confirmed }
+    }
+    return { cartId, as, total, started, pay }
+  }
+
   return {
     /** A cash-on-delivery order by the account whose token `owner` carries; its id. */
     async placedCod(
@@ -125,6 +151,8 @@ export function orderPlacer({ api, headers, regionId, razorpay }: OrderPlacerDep
       return placed.order.id
     },
 
+    pressedPay,
+
     /**
      * An order paid online by the account whose token `owner` carries, with the promotion `code`
      * when there is one: Pay pressed on the store's route, the whole amount paid at the stand-in,
@@ -145,19 +173,8 @@ export function orderPlacer({ api, headers, regionId, razorpay }: OrderPlacerDep
         charged: number
       }>
     > {
-      if (!razorpay) throw new Error("orderPlacer pays online only with Razorpay's stand-in")
-      const { cartId, as, total } = await deliveredBag(lines, pin, owner, code)
-      const from = { headers: { ...as.headers, [CLIENT_IP_HEADER]: clientIp() } }
-      const body = { provider: "razorpay", total_paise: toPaise(total) }
-      const { data: started } = await api.post(
-        `/store/carts/${cartId}/payment-attempts`,
-        body,
-        from
-      )
-      // A payment id of its own, so the stand-in never reads another order's payment for this one.
-      const paid = razorpay.pay({ id: `pay_${randomUUID().replaceAll("-", "").slice(0, 14)}` })
-      const confirm = `/store/payment-attempts/${started.attempt_id}/confirm`
-      const { data: confirmed } = await api.post(confirm, {}, from)
+      const { total, started, pay } = await pressedPay(lines, pin, owner, code)
+      const { paid, confirmed } = await pay()
       if (!confirmed.order) {
         throw new Error(`The payment made no order: the attempt is ${confirmed.status}`)
       }
@@ -191,23 +208,33 @@ export function shipOrder(
 }
 
 /**
+ * What an order's transactions record as captured, in rupees: one amount, the whole total, once it
+ * is paid. Medusa writes them after the payment's capture.
+ */
+export async function recordedCaptures(
+  container: MedusaContainer,
+  orderId: string
+): Promise<number[]> {
+  const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
+    entity: "order",
+    fields: ["transactions.reference", "transactions.amount"],
+    filters: { id: orderId },
+  })
+  // Typed by hand: the check runs without Medusa's generated types too.
+  const order = data[0] as unknown as
+    { transactions?: ({ reference?: string | null; amount: unknown } | null)[] | null } | undefined
+  return (order?.transactions ?? []).flatMap((one) =>
+    one?.reference === "capture" ? [Number(one.amount)] : []
+  )
+}
+
+/**
  * Waits until a delivered cash order records the capture of its cash, which the store makes after
- * Mark as delivered answers (ADR 0141), so the capture never meets the next case's database. Medusa
- * writes the order's transaction after the payment's capture, so this waits for the transaction.
+ * Mark as delivered answers (ADR 0141), so the capture never meets the next case's database.
  */
 export async function capturedOnDelivery(
   container: MedusaContainer,
   orderId: string
 ): Promise<void> {
-  await eventually(async () => {
-    const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
-      entity: "order",
-      fields: ["transactions.reference"],
-      filters: { id: orderId },
-    })
-    // Typed by hand: the check runs without Medusa's generated types too.
-    const order = data[0] as unknown as
-      { transactions?: ({ reference?: string | null } | null)[] | null } | undefined
-    return (order?.transactions ?? []).some((one) => one?.reference === "capture")
-  })
+  await eventually(async () => (await recordedCaptures(container, orderId)).length > 0)
 }

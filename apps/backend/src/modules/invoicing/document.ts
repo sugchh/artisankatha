@@ -262,13 +262,13 @@ export async function readOrderDocument(
   return row ?? null
 }
 
-/** An order's issued credit notes' rows, oldest first, for `issuedCreditNote` to read. */
+/** These orders' issued credit notes' rows, oldest first, for `issuedCreditNote` to read. */
 export async function readOrderCreditNotes(
   invoicing: InvoicingModuleService,
-  orderId: string
+  orderIds: readonly string[]
 ): Promise<TaxDocumentRow[]> {
   return invoicing.listTaxDocuments(
-    { order_id: orderId, kind: "credit_note", status: "issued" },
+    { order_id: [...orderIds], kind: "credit_note", status: "issued" },
     { order: { issued_at: "ASC", seq: "ASC" } }
   )
 }

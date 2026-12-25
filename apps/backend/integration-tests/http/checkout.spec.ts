@@ -30,6 +30,7 @@ import { overrideClock } from "../../src/lib/clock"
 import { redisClient } from "../../src/lib/redis"
 import { CHECKOUT_MODULE } from "../../src/modules/checkout"
 import { SETTLE_WINDOW_HOURS, attemptAnswer } from "../../src/modules/checkout/attempt"
+import { holdLinesOf, underInventoryLocks } from "../../src/modules/checkout/holds"
 import type CheckoutModuleService from "../../src/modules/checkout/service"
 import { setupStore } from "../../src/scripts/setup-store"
 import captureCodOnDelivery from "../../src/subscribers/capture-cod-on-delivery"
@@ -44,6 +45,7 @@ import {
 } from "../helpers/catalog"
 import { signInOperator } from "../helpers/admin"
 import { checkoutAddress } from "../helpers/address"
+import { holdLock } from "../helpers/locks"
 import { standInRazorpay } from "../helpers/razorpay"
 import { courierCacheKeysOf, standInShiprocket } from "../helpers/shiprocket"
 import { PASSING_TOKEN, REFUSED_TOKEN, answerSiteverify } from "../helpers/turnstile"
@@ -506,6 +508,158 @@ medusaIntegrationTestRunner({
           { variant_id: stole.variant_id, state: "in_stock", available_quantity: 1 },
         ])
         expect((await start(competitor)).status).toBe(200)
+      })
+
+      // Medusa's own Redis lock, asked for two pieces, takes each as it frees and keeps it while it
+      // waits for the other. Shoppers who wait for the same two then hold one each, and none gets
+      // both. The store's provider takes them in turn (ADR 0167).
+      it("holds the same two pieces for every shopper pressing Pay at once, while there are enough", async () => {
+        const pieces = [await oneOfAKind("both-first", 4), await oneOfAKind("both-second", 4)]
+        const lines = pieces.map((piece) => ({ piece }))
+        const bags = await Promise.all([1, 2, 3, 4].map(() => bag({ lines })))
+
+        // Another shopper's hold, still being written, keeps the four waiting for both pieces.
+        const keys = pieces.map((piece) => piece.inventory_item_id)
+        const release = await holdLock(container, keys)
+        const pressing = Promise.all(bags.map((cartId) => start(cartId)))
+        await sleep(1_000)
+        const releasedAt = Date.now()
+        await release()
+
+        const answers = await pressing
+        expect(answers.map((answer) => answer.status)).toEqual([200, 200, 200, 200])
+        // Medusa gives up a lock it has waited 5 seconds for.
+        expect(Date.now() - releasedAt).toBeLessThan(3_500)
+        for (const { data } of answers) {
+          const { hold_lines } = await row(PaymentAttemptResponse.parse(data).attempt_id)
+          expect(
+            holdLinesOf(hold_lines)
+              .map((line) => line.inventory_item_id)
+              .sort()
+          ).toEqual([...keys].sort())
+        }
+      })
+
+      it("keeps no piece from the next shopper after a Pay that gave up on another piece", async () => {
+        const free = await oneOfAKind("other-piece")
+        const busy = await oneOfAKind("busy-piece")
+        const both = await bag({ lines: [{ piece: free }, { piece: busy }] })
+        const next = await bag({ lines: [{ piece: free }] })
+
+        const release = await holdLock(container, busy.inventory_item_id)
+        try {
+          expect((await start(both)).status).toBe(409)
+          expect((await start(next)).status).toBe(200)
+        } finally {
+          await release()
+        }
+      })
+
+      // Medusa's reservation for an order names its pieces' keys together, and the store's hold names
+      // the same ones. Both must take them in one order, or each could end up with one.
+      it("takes the pieces' keys beside a reservation of Medusa's that comes in the same instant, and neither waits out the lock", async () => {
+        const keys = [`iitem_${randomUUID()}`, `iitem_${randomUUID()}`].sort()
+        const needs = keys.map((inventory_item_id) => ({
+          inventory_item_id,
+          quantity: 1,
+          allow_backorder: false,
+        }))
+        const locking = container.resolve(Modules.LOCKING)
+        let inside = 0
+        const alone = async () => {
+          inside += 1
+          expect(inside).toBe(1)
+          await sleep(20)
+          inside -= 1
+        }
+        const startedAt = Date.now()
+        await Promise.all([
+          underInventoryLocks(container, needs, alone),
+          // What reserveInventoryStep calls.
+          locking.execute(keys, alone),
+        ])
+        expect(Date.now() - startedAt).toBeLessThan(3_500)
+      })
+
+      // Every order reserves its pieces through Medusa's own step, under the same keys (ADR 0167).
+      // The shoppers meet there while another's hold is still being written.
+      type Answer = { status: number; data: unknown }
+      const allAtOnce = async (pieces: CreatedPiece[], requests: () => Promise<Answer>[]) => {
+        const keys = pieces.map((piece) => piece.inventory_item_id)
+        const release = await holdLock(container, keys)
+        const answering = Promise.all(requests())
+        await sleep(1_500)
+        await release()
+        return answering
+      }
+      /** The orders that the answers name, each once. */
+      const ordersIn = (answers: Answer[]) =>
+        new Set(answers.map(({ data }) => PaymentAttemptResponse.parse(data).order?.id))
+      const reservedOf = async (pieces: CreatedPiece[]) => {
+        const ids = pieces.map((piece) => piece.inventory_item_id)
+        const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
+          entity: "inventory_level",
+          fields: ["inventory_item_id", "reserved_quantity"],
+          filters: { inventory_item_id: ids },
+        })
+        return ids.map((id) =>
+          Number(data.find((level) => level.inventory_item_id === id)?.reserved_quantity)
+        )
+      }
+
+      it("places every cash order that shoppers press at once for the same two pieces, while there are enough", async () => {
+        // Eight of each: while an order is made it counts twice, as its hold and as its reservation.
+        const pieces = [await oneOfAKind("cash-first", 8), await oneOfAKind("cash-second", 8)]
+        const lines = pieces.map((piece) => ({ piece }))
+        const bags = await Promise.all([1, 2, 3, 4].map(() => bag({ lines })))
+
+        const answers = await allAtOnce(pieces, () => bags.map((cartId) => start(cartId, "cod")))
+        expect(answers.map((answer) => answer.status)).toEqual([200, 200, 200, 200])
+        const orders = ordersIn(answers)
+        expect(orders.size).toBe(4)
+        expect(orders).not.toContain(undefined)
+        expect(await reservedOf(pieces)).toEqual([4, 4])
+      })
+
+      /** Pays for a bag of each of these pieces, confirms every payment at once, and answers what came of them. */
+      const confirmedAtOnce = async (bagsOf: CreatedPiece[][]) => {
+        const payments: { attemptId: string; caller: Caller }[] = []
+        for (const pieces of bagsOf) {
+          const cartId = await bag({ lines: pieces.map((piece) => ({ piece })) })
+          const attempt = await started(cartId)
+          await paid(attempt)
+          payments.push({ attemptId: attempt.attempt_id, caller: as(cartId) })
+        }
+        const answers = await allAtOnce([...new Set(bagsOf.flat())], () =>
+          payments.map(({ attemptId, caller }) => confirm(attemptId, caller))
+        )
+        const statuses = answers.map(({ data }) => PaymentAttemptResponse.parse(data).status)
+        return { statuses, orders: ordersIn(answers).size }
+      }
+
+      it("makes an order of every payment confirmed at once for the same two pieces, while there are enough", async () => {
+        const both = [await oneOfAKind("paid-first", 4), await oneOfAKind("paid-second", 4)]
+        expect(await confirmedAtOnce([both, both, both, both])).toEqual({
+          statuses: ["converted", "converted", "converted", "converted"],
+          orders: 4,
+        })
+        expect(await reservedOf(both)).toEqual([4, 4])
+      })
+
+      it("makes an order of every payment confirmed at once for bags that share only some of their pieces", async () => {
+        const first = await oneOfAKind("shared-first", 4)
+        const second = await oneOfAKind("shared-second", 4)
+        const third = await oneOfAKind("shared-third", 4)
+        const pairs = [
+          [first, second],
+          [second, third],
+          [third, first],
+        ]
+        expect(await confirmedAtOnce([...pairs, ...pairs])).toEqual({
+          statuses: ["converted", "converted", "converted", "converted", "converted", "converted"],
+          orders: 6,
+        })
+        expect(await reservedOf([first, second, third])).toEqual([4, 4, 4])
       })
 
       it("refuses a bag that needs more than is left, all or nothing, with insufficient_inventory", async () => {

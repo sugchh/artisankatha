@@ -1,4 +1,4 @@
-import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
+import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { capturePaymentWorkflow } from "@medusajs/medusa/core-flows"
 import * as Sentry from "@sentry/node"
 
@@ -6,8 +6,9 @@ import { COD_PROVIDER_ID } from "../../modules/cod"
 import captureCodOnDelivery from "../../subscribers/capture-cod-on-delivery"
 
 // The store's own (the old store's Issue 366, ADR 0150). The courier has collected the cash, so a
-// capture that fails leaves an order that reads unpaid. The seam is the subscriber, with Medusa's
-// capture workflow and Query stood in for, and Sentry's client keeping each event.
+// capture that fails leaves an order that reads unpaid. The event bus tries it again, and Sentry
+// hears of the last try alone (ADR 0164). The seam is the subscriber, with Medusa's capture workflow
+// and Query stood in for, and Sentry's client keeping each event.
 
 jest.mock("@medusajs/medusa/core-flows", () => ({ capturePaymentWorkflow: jest.fn() }))
 
@@ -34,19 +35,29 @@ const DELIVERED = {
   order: { payment_collections: [{ payments: [{ id: "pay_01", provider_id: COD_PROVIDER_ID }] }] },
 }
 
+/** How long after its event a run starts, in minutes: the last try comes 127 minutes on, or later. */
+const LAST_TRY = 127
+const EARLIER_TRY = 126
+
 /** Runs the subscriber for a delivered fulfilment; what it threw, and the lines it logged as errors. */
-async function deliver(read: () => Promise<unknown>, run: () => Promise<unknown>) {
+async function deliver(
+  read: () => Promise<unknown>,
+  run: () => Promise<unknown>,
+  minutesOn: number = 0
+) {
   jest.mocked(capturePaymentWorkflow).mockReturnValue({ run } as never)
   const errors: string[] = []
   const parts: Record<string, unknown> = {
     [ContainerRegistrationKeys.QUERY]: { graph: read },
+    [Modules.LOCKING]: { execute: (_key: string, job: () => Promise<void>) => job() },
     [ContainerRegistrationKeys.LOGGER]: {
       info: () => {},
       error: (line: string) => void errors.push(line),
     },
   }
+  const metadata = { published_at: new Date(Date.now() - minutesOn * 60_000) }
   const thrown = await captureCodOnDelivery({
-    event: { name: "delivery.created", data: { id: "ful_01" } },
+    event: { name: "delivery.created", data: { id: "ful_01" }, metadata },
     container: { resolve: (name: string) => parts[name] },
   } as never).then(
     () => undefined,
@@ -65,11 +76,12 @@ describe("a cash payment at the courier's Delivered", () => {
     expect([thrown, errors, events]).toEqual([undefined, [], []])
   })
 
-  it("is reported with its order and its fulfilment when the capture fails, and still throws", async () => {
+  it("is reported with its order and its fulfilment when the capture fails on the last try, and still throws", async () => {
     const gone = new Error("Connection terminated unexpectedly")
     const { thrown, errors } = await deliver(
       async () => ({ data: [DELIVERED] }),
-      () => Promise.reject(gone)
+      () => Promise.reject(gone),
+      LAST_TRY
     )
 
     expect(thrown).toBe(gone)
@@ -81,10 +93,29 @@ describe("a cash payment at the courier's Delivered", () => {
     ])
   })
 
-  it("is reported with no order when the order can't be read", async () => {
-    const { errors } = await deliver(() => Promise.reject(new Error("no database")), jest.fn())
+  it("is reported with no order when the order can't be read on the last try", async () => {
+    const { errors } = await deliver(
+      () => Promise.reject(new Error("no database")),
+      jest.fn(),
+      LAST_TRY
+    )
 
     expect(errors).toEqual(["cod_capture_failed order_id=none fulfillment_id=ful_01 cause=Error"])
     expect(events).toHaveLength(1)
+  })
+
+  it("is only logged when the capture fails on an earlier try, and throws, so the bus tries again", async () => {
+    const gone = new Error("Connection terminated unexpectedly")
+    const { thrown, errors } = await deliver(
+      async () => ({ data: [DELIVERED] }),
+      () => Promise.reject(gone),
+      EARLIER_TRY
+    )
+
+    expect(thrown).toBe(gone)
+    expect(errors).toEqual([
+      "cod_capture_failed order_id=order_01 fulfillment_id=ful_01 cause=Error",
+    ])
+    expect(events).toEqual([])
   })
 })

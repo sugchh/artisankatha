@@ -1,0 +1,62 @@
+---
+status: accepted
+---
+
+# Several locks are taken in turn, through a lock provider of the store's own
+
+Since the locks live in Redis (ADR 0164), orders for the same two pieces can block each other. Medusa's Redis provider, asked for several locks, takes each as it comes free and keeps it while it waits for the others. Two orders then hold one piece each until both give up after 5 seconds. A buyer who has paid is told that the payment is still being confirmed, and a cash buyer gets an error. The piece a failed order had got stays locked for up to a minute, so nobody can buy it. The in-memory locks were taken in order, so this came with ADR 0164. No release has it.
+
+Pay's own hold was fixed first: it took all its locks or none. That left Medusa's own steps, which take several locks when an order reserves its pieces, is cancelled or ships. On 22 December 2026 the owner chose a lock provider of the store's own.
+
+## The provider
+
+- `src/modules/locking` is a provider of Medusa's Locking module, over Medusa's Redis one. `medusa-config.ts` names it in a run, in place of `locking-redis`. The lease, its renewal while a job runs and its release stay Medusa's.
+- It changes one thing. Several locks are taken one after the other, sorted, for every caller, Medusa's own steps included. Whoever holds one only ever waits for a later one, so two callers never wait for each other.
+- A request waits once, not once for each lock, so a caller's `timeout` means what it says. A wait that runs out gives back every lock it had got, and says so in Medusa's own words, which `src/lib/locks.ts` reads.
+- `acquire`, which Medusa's `acquireLockStep` calls again and again until its time is up, takes every lock or none. An owner that asks for more keeps the locks it had.
+- With one lock it does what Medusa's provider does.
+- It wraps Medusa's provider and doesn't extend it. It asks Medusa's for one lock at a time, each inside the job of the one before, through the calls every locking provider has. To extend it would mean replacing `acquire_`, a method inside Medusa's class. That is shorter, but once an upgrade renamed the method, the fault would be back without an error. One read still knows Medusa's insides: which locks an owner has already, from the loader's connection and the start of the keys' names.
+- Pay's hold is one plain `execute` again (`underInventoryLocks`).
+
+## Measured
+
+In a cloud session on 22 December 2026, on Medusa 2.23.1: the booted backend, its real routes, Postgres and Redis, 30 rounds for each row, new pieces and bags in each. A round fails when any shopper in it fails. "Before" is Medusa's provider with Pay's hold all or none.
+
+| At once                                              | Before: rounds failed | After: rounds failed |
+| ---------------------------------------------------- | --------------------- | -------------------- |
+| 3 or 6 press Pay for the same two pieces             | 0                     | 0                    |
+| 4 press Pay while another's hold is being written    | 0                     | 0                    |
+| 4 cash orders for the same two pieces                | 3                     | 0                    |
+| 2 payments confirmed for the same two pieces         | 0                     | 0                    |
+| 4 payments confirmed for the same two pieces         | 14                    | 0                    |
+| 1 or 2 confirmed while as many press Pay             | 0                     | 0                    |
+| 6 cash orders whose bags share one piece or two      | 7                     | 0                    |
+| 6 payments confirmed whose bags share a piece or two | 24                    | 0                    |
+
+- Each round that failed left a piece locked before, and none did after.
+- On the locks alone, 100 rounds of 20 requests for the same two: all 100 failed before and none after.
+- To place a cash order took 556 ms where it took 552 with one piece in the bag, and 609 ms where it took 610 with two (medians of 60 orders each, the two sides taking turns, with other work on the machine).
+
+## Tests
+
+- `events-and-locks.spec.ts` has the provider's own cases, on the booted backend's Locking module, and `checkout.spec.ts` the orders': four cash orders, four payments confirmed, and six whose bags share only some pieces. They failed first on Medusa's provider.
+- What Medusa's provider does already went red on broken copies: a wait for each lock, a wait a second too long, other words for a held lock, a lock not renewed, a job that hears of its last lock alone, and an owner that loses the locks it had.
+- The three cases of Pay's first fix stay and pass. No old case changes.
+
+## Considered options
+
+- Medusa's provider as it is. Rejected: the numbers above.
+- Pay's hold alone, all or none, as it was fixed first. Rejected: Medusa's own steps still block each other.
+- Pay's hold alone, in turn. Rejected: a hold that has the first piece and wants the second meets a Medusa step that has the second and wants the first. Two shoppers are enough for that.
+- All or none for every caller. Rejected: Medusa renews a lock only inside its own `execute`, so the store would have to renew them itself.
+- A patch to Medusa's package. Rejected: every upgrade would need it again.
+
+## Consequences
+
+- This replaces ADR 0164's words that the locks use `locking-redis` itself. ADR 0137 stands: the inventory locks are sorted again, as it says, and now for every caller.
+- Every process that takes the store's locks has to take them through this provider. The backend and the scripts read one config, so they do.
+- A shopper whose bag waits for a busy piece holds the pieces before it, for 5 seconds at most.
+- A shopper can be told "Someone is paying for the last one" while one is free. An order that is being made counts its pieces twice for a moment, as its hold and as its reservation (ADR 0137), so with four pieces in stock the last of four buyers at once can be refused. The sums aren't new, but buyers who wait in turn meet them more: in 10 of 30 rounds, one of four cash buyers who had waited 1.5 seconds for another's hold, where none was before. Without that wait it was 0 of 30. A cure is a change of its own.
+- A lock's name is a key in Redis for as long as the lock is held, and Medusa writes it into the log when it can't renew the lock. So the lock that the account routes take for an email has the email's SHA-256 in its name, as the limits on tries do (ADR 0091), and no longer the address. The owner asked for it on 22 December 2026. The other locks are named by ids, or by what they are for. The hash has no secret, so someone who can read Redis can still check an address they guess.
+- An upgrade of Medusa runs the cases above. If Medusa's provider takes several locks in order one day, this one can go.
+- No package is added.

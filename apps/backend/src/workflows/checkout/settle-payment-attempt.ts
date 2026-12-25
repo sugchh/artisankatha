@@ -47,11 +47,9 @@ export const settlePaymentAttemptWorkflow = createWorkflow(
     const located = readAttemptStep(input)
     const attemptKey = transform({ located }, ({ located }) => attemptLockKey(located.id))
     const cartKey = transform({ located }, ({ located }) => located.cart_id)
-    // The attempt's lock, then the cart's, each a step of its own. Medusa's Redis lock takes
-    // several keys at once and keeps the ones it got while another is busy, and it isn't
-    // re-entrant, so a settle that met the cart held by a completion or a bag change would sit on
-    // its own attempt's key. Taken in turn, a busy cart is waited for alone, and the attempt's key
-    // goes when its step is undone if the cart never frees.
+    // The attempt's lock, then the cart's, each a step of its own: the attempt's stays held while a
+    // completion or a bag change has the cart, so a second settle of the attempt waits behind this
+    // one, and it goes when its step is undone if the cart never frees.
     acquireLockStep({
       key: attemptKey,
       timeout: ATTEMPT_LOCK_TIMEOUT_S,

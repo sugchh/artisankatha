@@ -195,21 +195,116 @@ On a new server, once it is set up ([host/README.md](host/README.md)):
 
 Each email is one kind of failure, from the project `backend` or `storefront`. Open it, read the `label` and the ids beside it, then press Resolve once it is dealt with: the same failure later emails you again.
 
-| `label`                             | What to do                                                                                                                                                                                                                                                                                                             |
-| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `razorpay_start_failed`             | Once can be one slow answer. Again and again, nobody can pay online: Razorpay is down (its status page says so), or refuses the key (`bash settings.sh RAZORPAY_KEY_SECRET`).                                                                                                                                          |
-| `settle_failed`, `reconcile_failed` | A paid order isn't made yet. The store tries again every two minutes for half an hour, then every hour for three days: act if the same `attempt_id` still fails the next day. A cash order is never tried again, and its shopper has read that it wasn't placed; a second email about the same minute names the route. |
-| `refund_failed`                     | Put right what Razorpay says, such as a low balance, then as `deploy` in the store's folder: `docker compose run --rm -T migrate npx --no-install medusa exec ./src/scripts/refund-attempt.js <attempt_id> </dev/null`                                                                                                 |
-| `refund_blocked`                    | The store was about to refund a payment whose order exists, and stopped. Look at both before you do anything: the order in Admin, the payment in Razorpay.                                                                                                                                                             |
-| `razorpay_extra_payment`            | The shopper paid twice. Refund the payments named in `payments` in Razorpay's dashboard.                                                                                                                                                                                                                               |
-| `cod_capture_failed`                | The courier holds the cash and the order reads unpaid. Open `/app/orders/<order_id>` in Admin and press Capture payment.                                                                                                                                                                                               |
-| `courier_event_failed`              | Compare the parcel (`awb`) in Shiprocket with its order in Admin, and use Mark as delivered if a scan was lost.                                                                                                                                                                                                        |
-| `tax_correction_failed`             | A credit note is missing. `/app/orders/<order_id>` in Admin shows the order's number. Run `tax-corrections.js -- --order <number>` the same way as `refund-attempt.js`.                                                                                                                                                |
-| `email_not_sent`                    | Nothing sends that email later. SES's dashboard says why; write to the shopper yourself if it mattered. Many with `email-code` mean nobody can register.                                                                                                                                                               |
-| none, with a `route` or a page      | A fault in the store. Read its stack, and the log at that minute. With neither, the backend survived a crash: read the stack, and restart it (`docker compose restart backend`), since only a process's first is reported.                                                                                             |
-| any other, from `storefront`        | A page told a shopper less than it should. Many at once mean the backend was away.                                                                                                                                                                                                                                     |
+| `label`                             | What to do                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `razorpay_start_failed`             | Once can be one slow answer. Again and again, nobody can pay online: Razorpay is down (its status page says so), or refuses the key (`bash settings.sh RAZORPAY_KEY_SECRET`).                                                                                                                                                                                                                                                                                                     |
+| `settle_failed`, `reconcile_failed` | A paid order isn't made yet. The store tries again every two minutes for half an hour, then every hour for three days: act if the same `attempt_id` still fails the next day. A cash order is never tried again, and its shopper has read that it wasn't placed; a second email about the same minute names the route.                                                                                                                                                            |
+| `refund_failed`                     | Put right what Razorpay says, such as a low balance, then as `deploy` in the store's folder: `docker compose run --rm -T migrate npx --no-install medusa exec ./src/scripts/refund-attempt.js <attempt_id> </dev/null`                                                                                                                                                                                                                                                            |
+| `refund_blocked`                    | The store was about to refund a payment whose order exists, and stopped. Look at both before you do anything: the order in Admin, the payment in Razorpay.                                                                                                                                                                                                                                                                                                                        |
+| `razorpay_extra_payment`            | The shopper paid twice. Refund the payments named in `payments` in Razorpay's dashboard.                                                                                                                                                                                                                                                                                                                                                                                          |
+| `cod_capture_failed`                | The courier holds the cash, and `/app/orders/<order_id>` in Admin still shows it as Outstanding amount. Put right what the error says. The store then records it by itself, within the hour, until 3 days after the delivery. Press Capture payment if it can't wait, when Admin offers it. It offers none for a payment that reads Captured or Canceled: "Money that stays outstanding" below has those, and the error that no try gets past.                                    |
+| `capture_not_recorded`              | An order paid online reads Captured at `/app/orders/<order_id>` in Admin, with its whole amount Outstanding. Razorpay has the money. Put right what the error says. The store then records the payment by itself, within the hour, until 3 days after the order. "Money that stays outstanding" below is for after that. Receive no return of it before: Admin would reckon it wrongly. "Has been canceled" never clears by itself: go through it with an agent (ADR 0168).       |
+| `courier_event_failed`              | Compare the parcel (`awb`) in Shiprocket with its order in Admin, and use Mark as delivered if a scan was lost.                                                                                                                                                                                                                                                                                                                                                                   |
+| `tax_correction_failed`             | A credit note is missing, or a cancelled order's invoice still stands. Put right what the error says. The store then issues it by itself, within the hour, until 3 days after the refund, the return or the cancellation. To do it now, or later, read the order's number at `/app/orders/<order_id>` in Admin and run `tax-corrections.js -- --order <number>` the same way as `refund-attempt.js`. "More than its invoice has left" never clears by itself: ask the accountant. |
+| `email_not_sent`                    | Nobody got that email. `template` says which it is, and `order`, when there is one, opens in Admin at `/app/orders/<order>`. SES's dashboard says why. An order's or refund's is tried again every hour for 3 days, as below. Write to the shopper yourself if it can't wait. A code (`email-code`) or a password link (`password-reset`) has one try. Many with `email-code` mean nobody can register.                                                                           |
+| `half_made_order`                   | The backend died while it made an order. If it was paid online, Razorpay's event may still add the payment, and the store then records it. Nothing else repairs it by itself, and until then its shopper's Your orders page doesn't open. The reports stop after 3 days, repaired or not. `kind` says which of two it is: go through "A half-made order" below with an agent.                                                                                                     |
+| `follow_ups_failed`                 | The job that does what orders are still owed stopped before its first, or couldn't note that one failed or was reported. It runs again five minutes later, so once is nothing to act on. If it keeps coming, nothing sends an email that a crash lost: read its error, and the log at that minute.                                                                                                                                                                                |
+| none, with a `route` or a page      | A fault in the store. Read its stack, and the log at that minute. With neither, the backend survived a crash: read the stack, and restart it (`docker compose restart backend`), since only a process's first is reported.                                                                                                                                                                                                                                                        |
+| any other, from `storefront`        | A page told a shopper less than it should. Many at once mean the backend was away.                                                                                                                                                                                                                                                                                                                                                                                                |
+
+The store tries an order's emails, its credit notes and a delivered order's cash again by itself, 8 times in all over about 2 hours. Sentry hears of the last try alone, and the log has each.
+
+A job then looks after them, every five minutes (ADR 0168), until 3 days after the order, the parcel, the delivery, the cancellation, the return or the refund they are about. An email that nothing ever sent, as after a crash, goes within about 15 minutes. An email that failed, a missing credit note and cash that isn't recorded are tried from 3 hours on, once an hour, and Sentry hears of each try that fails. A payment online that a crash left off its order is recorded within about 15 minutes, and tried once an hour if that fails. The job sends no shipped email for a parcel that has been delivered. Sentry also hears of each half-made order, once an hour.
+
+The job leaves an order you made in Admin alone. Its events do its credit notes, with the same 8 tries. If the backend died just as you refunded or cancelled such an order, or received its return, nothing says that the credit note is missing. Run `tax-corrections.js` for it, as in the table: it issues only what is missing.
+
+What comes every hour sends you one email, at its first. Press Resolve only once it has stopped: the next hour's would email you again. It also stops when its 3 days are over, repaired or not, so open the order in Admin before you press Resolve. An issue that is open can gather a second order without an email, so look at the ids of its latest events too.
 
 Each server sends at most 12 of one kind in an hour, and 60 a day with no label. The log has them all.
+
+### A half-made order
+
+The backend died in the moment between saving an order and recording its payment (`half_made_order`, ADR 0164). Go through it with an agent. The database's statements run as `deploy`, in the store's folder, and each answers `UPDATE 1`. Any other answer means that the order isn't what this page says: stop there.
+
+**`kind` is `no_payment`**: the order is real, and nothing on it says how it was paid. If it was paid online, Razorpay holds the money. Don't press Mark as paid, which writes the payment down as cash, so that a refund would send nobody anything. Don't cancel it yet either: no money would go back.
+
+1. Have Admin offer to look for the payment. This moves no money:
+
+   ```sh
+   docker compose exec -T postgres psql -U artisankatha -X <<'SQL'
+   update payment_session set status = 'pending_authorization'
+   where status = 'pending' and payment_collection_id in
+     (select payment_collection_id from order_payment_collection
+      where order_id = '<order_id>' and deleted_at is null);
+   SQL
+   ```
+
+2. Open `/app/orders/<order_id>` and press **Check status** under Payments. The store asks Razorpay and writes down what it finds: an order paid online then reads Captured, and a cash order Authorized. If it shows an error, stop, and look for the order's payment in Razorpay's dashboard.
+
+3. The confirmation and your alert go within five minutes, if the order is under 3 days old. To cancel the order after all, do it now as you would any other: its refund goes out.
+
+**`kind` is `leftover_copy`**: this order is a copy that nothing paid for, and it holds its pieces. `attempt_order` names the order that stands. `none` means that nothing was ordered: the shopper read that their cash order wasn't placed, or their payment goes back to them.
+
+1. Open the copy, `/app/orders/<order_id>`. Under Payments it lists none. If it lists one, stop: it is a whole order that the store hasn't finished with, and cancelling it would give the money back. `reconcile_failed` then says why.
+
+2. Unless it reads `none`, open `/app/orders/<attempt_order>` too. It has the same shopper and the same pieces, and it is the one to pack.
+
+3. Cancel the copy in Admin. Its pieces are for sale again, and the hourly reports stop. The shopper gets no email.
+
+4. Hide the copy straight after, so that the shopper's Your orders page opens again:
+
+   ```sh
+   docker compose exec -T postgres psql -U artisankatha -X <<'SQL'
+   update "order" set deleted_at = now() where id = '<order_id>' and status = 'canceled'
+     and not exists
+       (select 1 from order_payment_collection link
+        join payment on payment.payment_collection_id = link.payment_collection_id
+        where link.order_id = "order".id
+          and link.deleted_at is null and payment.deleted_at is null)
+     and not exists
+       (select 1 from payment_attempt
+        where payment_attempt.order_id = "order".id and payment_attempt.deleted_at is null);
+   SQL
+   ```
+
+   An order that isn't cancelled, that has a payment, or that its payment attempt names (a `no_payment` one) answers `UPDATE 0` and stays.
+
+   Left for over 2 hours, the copy's cancelled email comes to you as `email_not_sent`. There is nothing to send.
+
+### Money that stays outstanding
+
+An order that was paid still shows an Outstanding amount under Summary, and Admin's Capture payment is no help. Four things leave it so:
+
+- **The order is cancelled.** Leave it as it is once its payment shows a refund under Payments. With none, one paid online may have had its payment recorded only after you cancelled it, and then no money went back. Look for the payment in Razorpay's dashboard, and refund it there if it isn't refunded yet. Then write to the shopper: the store takes no notice of that refund, so no email tells them, and Admin goes on showing none. Don't press Refund in Admin for it: that sends the money and then shows an error, and a second press can send more.
+
+- **The payment reads Captured**, and the order isn't cancelled. It was half recorded. The store finishes it by itself: a cash order's from 3 hours after the delivery until 3 days after it, and one paid online from about 15 minutes after the payment until 3 days after the order. After the 3 days, and for an order you made in Admin, run this as `deploy`, in the store's folder. It moves no money, asks Razorpay for nothing, and refuses an order with no payment that reads Captured:
+
+  ```sh
+  docker compose run --rm -T migrate npx --no-install medusa exec ./src/scripts/finish-capture.js <order_id> </dev/null
+  ```
+
+- **The error is "You cannot capture more than the authorized amount".** The capture was written and the payment wasn't told, so every later try is refused, Admin's button too. With an agent, as `deploy` in the store's folder, tell the payment. It answers `UPDATE 1`:
+
+  ```sh
+  docker compose exec -T postgres psql -U artisankatha -X <<'SQL'
+  update payment set captured_at =
+    (select max(created_at) from capture where payment_id = payment.id and deleted_at is null)
+  where captured_at is null
+    and exists (select 1 from capture where payment_id = payment.id and deleted_at is null)
+    and payment_collection_id in
+      (select payment_collection_id from order_payment_collection
+       where order_id = '<order_id>' and deleted_at is null);
+  SQL
+  ```
+
+  The payment then reads Captured, as above: the store records the rest within the hour, or you run `finish-capture.js` once the 3 days are over.
+
+- **The error says that the payment "has been canceled".** A piece came back before the cash was recorded. Medusa cancelled the payment of the whole order, and asks for the pieces that stayed in a new one. The courier has collected the whole sum all the same.
+
+  1. Open the order in Admin and press **Mark as paid** under Summary, for what is still outstanding. The hourly reports stop.
+  2. Send the shopper the price of what came back by UPI, and tell them. Don't press Refund for it: its credit note went out with the return, and a refund in Admin writes a second one.
+
+  If every piece came back, the credit note took back the delivery too. Leave out the first step, and send the shopper the whole sum. The reports end 3 days after the delivery.
 
 ### Check that the emails come, once after a new DSN
 
@@ -246,6 +341,7 @@ Each failure is an error on the run's page, with the lines that say more above i
   - _An image isn't the one its release pushed_: nothing has changed, and the commit before runs on. Find out why before you deploy again.
   - _A container isn't healthy, so the server runs the commit before again_: the store is back on the release before, and the line gives the command that shows the container's log. When the commit before didn't come back healthy either, the store is down: `docker compose ps` names what isn't healthy.
   - _Caddy refuses the Caddyfile, the database's changes stopped, or the store's setup stopped_: the end of its log stays in the server's journal, since a run's log on GitHub is public: `ssh -t artisankatha sudo journalctl -t artisankatha-switch -e`. A list of settings there means the backend refuses a value: `settings.sh <NAME>` asks for it again.
+  - _The database's changes stopped, and the log ends with `Failed to acquire lock for key "migration-scripts-running"`_: an earlier run was killed while it changed the database, and its lock stays for up to an hour. Once no deploy runs, free it as `deploy`, in the store's folder, then re-run: `docker compose exec -T redis redis-cli del medusa_lock:migration-scripts-running`.
   - _Admin is open, and the shop is not yet_: a first deploy, which waits for the warehouse ("The first deploy" above).
   - _release: give the commit's whole SHA…_: the server refused the words it was sent, before it did anything.
 - **The live store fails a rule from outside**: a `FAIL` line says which. The server still runs the release, since the fault may be Cloudflare's. If the release is at fault, press the button with the release before.

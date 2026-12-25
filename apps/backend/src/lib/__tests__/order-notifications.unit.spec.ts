@@ -1,5 +1,6 @@
 import type { MedusaContainer } from "@medusajs/framework/types"
-import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
+import { ContainerRegistrationKeys, MedusaError, Modules } from "@medusajs/framework/utils"
+import * as Sentry from "@sentry/node"
 
 import { config } from "../../config/env"
 import { INVOICING_MODULE } from "../../modules/invoicing"
@@ -17,6 +18,7 @@ import {
   notifyOrderShipped,
   notifyRefunds,
 } from "../order-notifications"
+import { isUnderWay as isEmailUnderWay } from "../locks"
 
 // The store's own cases (ADR 0139, ADR 0143, ADR 0144): the two emails of a new order, the shipped
 // email of a fulfilment, the cancelled email of an order, the refund email of each refund of its
@@ -151,17 +153,21 @@ function paymentRow(refunds: readonly Refund[] = [REFUND]) {
 }
 
 /**
- * A container with the order, its fulfilment and its payment, any of which may be gone (null), and
- * a Notification module that may fail templates.
+ * A container with the order, its fulfilment and its payment, any of which may be gone (null), a
+ * Notification module that may fail templates, a Query that may fail to read an entity, and the
+ * emails, by their keys, that another run is sending. No email has a row yet.
  */
 function standIn({
   order = orderRow() as Record<string, unknown> | null,
   fulfilment = fulfilmentRow() as Record<string, unknown> | null,
   payment = paymentRow() as Record<string, unknown> | null,
   failing = [] as string[],
+  unreadable = "",
+  underWay = [] as string[],
 } = {}) {
   const notifications: Record<string, unknown>[] = []
   const warnings: string[] = []
+  const errors: string[] = []
   const rows: Record<string, Record<string, unknown> | null> = {
     order,
     fulfillment: fulfilment,
@@ -170,13 +176,21 @@ function standIn({
   const services: Record<string, unknown> = {
     [ContainerRegistrationKeys.QUERY]: {
       graph: async ({ entity, filters }: { entity: string; filters: { id?: string } }) => {
+        if (entity === unreadable) throw new Error("Connection terminated unexpectedly")
         const row = rows[entity]
         return { data: row && filters.id === row.id ? [row] : [] }
       },
     },
     // No order here has an invoice.
     [INVOICING_MODULE]: { listTaxDocuments: async () => [] },
+    [Modules.LOCKING]: {
+      execute: async (lock: string, job: () => Promise<unknown>) => {
+        if (!underWay.some((key) => lock.endsWith(key))) return job()
+        throw new MedusaError(MedusaError.Types.CONFLICT, "Timed-out acquiring lock.")
+      },
+    },
     [Modules.NOTIFICATION]: {
+      listNotifications: async () => [],
       createNotifications: async (notification: Record<string, unknown>) => {
         if (failing.includes(String(notification.template))) {
           throw new Error(`send_failed template=${String(notification.template)}`)
@@ -185,10 +199,13 @@ function standIn({
         return { id: `noti_${notifications.length}` }
       },
     },
-    [ContainerRegistrationKeys.LOGGER]: { warn: (line: string) => void warnings.push(line) },
+    [ContainerRegistrationKeys.LOGGER]: {
+      warn: (line: string) => void warnings.push(line),
+      error: (line: string) => void errors.push(line),
+    },
   }
   const container = { resolve: (key: string) => services[key] } as unknown as MedusaContainer
-  return { container, notifications, warnings }
+  return { container, notifications, warnings, errors }
 }
 
 const settings = () => {
@@ -318,6 +335,23 @@ describe("notifyOrderPlaced", () => {
     expect((failure as Error).message).toBe(
       `order emails failed order_id=${ORDER_ID}: send_failed template=order-confirmed; send_failed template=owner-new-order`
     )
+  })
+
+  // The store's own (ADR 0164).
+  it("says that an email is under way when another run sends the one that didn't go, and not when one failed", async () => {
+    const confirmed = `order-confirmed:${ORDER_ID}`
+    for (const { onlyUnderWay, ...scene } of [
+      { underWay: [confirmed], onlyUnderWay: true },
+      { underWay: [confirmed], failing: ["owner-new-order"], onlyUnderWay: false },
+      { failing: ["order-confirmed", "owner-new-order"], onlyUnderWay: false },
+    ]) {
+      const { container } = standIn(scene)
+
+      const answer = await notifyOrderPlaced(container, ORDER_ID).catch((error: unknown) => error)
+
+      expect(answer).toBeInstanceOf(Error)
+      expect(isEmailUnderWay(answer)).toBe(onlyUnderWay)
+    }
   })
 
   it("drops a photograph whose address isn't a web address, so the email still goes", async () => {
@@ -506,6 +540,32 @@ describe("notifyOrderCancelled", () => {
     expect(warnings).toEqual([])
   })
 
+  it("counts no refund made before the order was, and each one since, though Medusa cancelled the payment", async () => {
+    const refunded = (amount: number, created_at: string) => ({
+      provider_id: "pp_razorpay_razorpay",
+      amount: 1598,
+      canceled_at: created_at,
+      refunds: [{ amount, created_at, status: "succeeded" }],
+    })
+    // The order was made at 06:00: the first payment's order never was, and the shopper paid again.
+    const before = refunded(1598, "2026-10-03T05:59:59.999Z")
+    for (const [payments, refund_paise] of [
+      [[before, refunded(1098, "2026-10-05T06:00:00.000Z")], 109_800],
+      [[refunded(1598, "2026-10-03T06:00:00.000Z")], 159_800],
+      [[before, { provider_id: "pp_cod_cod", amount: 1598, refunds: [] }], 0],
+    ] as const) {
+      const { container, notifications } = standIn({
+        order: cancelledRow({ payment_collections: [{ payments }] }),
+      })
+
+      await notifyOrderCancelled(container, ORDER_ID)
+
+      expect(notifications).toEqual([
+        expect.objectContaining({ data: expect.objectContaining({ refund_paise }) }),
+      ])
+    }
+  })
+
   it("tells a cash order, which nobody paid yet, that nothing comes back", async () => {
     const { container, notifications } = standIn({
       order: cancelledRow({
@@ -629,6 +689,27 @@ describe("notifyRefunds", () => {
     await notifyRefunds(container, PAYMENT_ID)
 
     expect(notifications).toEqual([refundEmail(), refundEmail(later)])
+  })
+
+  it("sends nothing for a payment refunded before its order was made, and an email for a refund since, though Medusa cancelled the payment", async () => {
+    const [madeAt, before] = ["2026-10-03T06:00:00.000Z", "2026-10-03T05:59:59.999Z"]
+    for (const [created_at, emails] of [
+      [before, []],
+      [madeAt, [refundEmail()]],
+    ] as const) {
+      const { container, notifications, warnings } = standIn({
+        payment: {
+          ...paymentRow([{ ...REFUND, created_at } as Refund]),
+          canceled_at: before,
+          payment_collection: { order: { id: ORDER_ID, created_at: madeAt } },
+        },
+      })
+
+      await notifyRefunds(container, PAYMENT_ID)
+
+      expect(notifications).toEqual(emails)
+      expect(warnings).toEqual([])
+    }
   })
 
   it("gives a cash-on-delivery refund's UTR from its note, trimmed", async () => {
@@ -787,6 +868,211 @@ describe("the refund email's subscriber", () => {
     } as Parameters<typeof refundSubscriber>[0])
 
     expect(notifications).toEqual([refundEmail()])
+  })
+})
+
+// An email that fails is the bus's to try again (ADR 0164), so Sentry hears of the event's last try
+// alone: the run that starts 127 minutes after the event, or later. Sentry's client keeps each event.
+describe("an order email that fails", () => {
+  const reported: Sentry.ErrorEvent[] = []
+
+  beforeAll(() => {
+    Sentry.initWithoutDefaultIntegrations({
+      dsn: "https://public@sentry.invalid/1",
+      transport: (options) => Sentry.createTransport(options, async () => ({})),
+      beforeSend: (event) => (reported.push(event), null),
+    })
+  })
+
+  beforeEach(() => {
+    reported.length = 0
+  })
+
+  afterAll(async () => {
+    await Sentry.close()
+  })
+
+  type Subscriber = (args: never) => Promise<void>
+  type Scene = NonNullable<Parameters<typeof standIn>[0]>
+
+  /** Runs a subscriber this many minutes after its event; whether it threw, its error lines, and what Sentry got. */
+  async function runAfter(minutes: number, subscriber: Subscriber, id: string, scene: Scene) {
+    const { container, errors } = standIn(scene)
+    const metadata = { published_at: new Date(SENT_AT.getTime() - minutes * 60_000) }
+    const event = { name: "an event", data: { id }, metadata }
+    const threw = await subscriber({ event, container } as never).then(
+      () => false,
+      () => true
+    )
+    await Sentry.flush(2_000)
+    const tags = reported.splice(0).map((one) => one.tags)
+    return { threw, errors, tags }
+  }
+
+  /** The one line in the log that a failure with these names leaves. */
+  const lineOf = (names: Readonly<Record<string, string>>) =>
+    ["email_not_sent", ...Object.entries(names).map((fact) => fact.join("=")), "cause=Error"].join(
+      " "
+    )
+
+  it.each([
+    [
+      "confirmation",
+      orderNotifications,
+      ORDER_ID,
+      { failing: ["order-confirmed"] },
+      { template: "order-confirmed", order: ORDER_ID },
+    ],
+    [
+      "alert",
+      orderNotifications,
+      ORDER_ID,
+      { failing: ["owner-new-order"] },
+      { template: "owner-new-order", order: ORDER_ID },
+    ],
+    [
+      "shipped email",
+      shippedSubscriber,
+      FULFILMENT_ID,
+      { failing: ["order-shipped"] },
+      { template: "order-shipped", fulfillment: FULFILMENT_ID, order: ORDER_ID },
+    ],
+    [
+      "cancelled email",
+      cancelledSubscriber,
+      ORDER_ID,
+      { failing: ["order-cancelled"], order: cancelledRow() },
+      { template: "order-cancelled", order: ORDER_ID },
+    ],
+    [
+      "refund email",
+      refundSubscriber,
+      PAYMENT_ID,
+      { failing: ["refund-initiated"] },
+      { template: "refund-initiated", refund: REFUND.id, order: ORDER_ID },
+    ],
+  ])(
+    "logs the %s on each try, with its order, reports it on its event's last alone, and throws on each",
+    async (_email, subscriber, id, scene, tags) => {
+      const earlier = await runAfter(126, subscriber, id, scene)
+      expect(earlier).toEqual({ threw: true, errors: [lineOf(tags)], tags: [] })
+
+      const last = await runAfter(127, subscriber, id, scene)
+      expect(last).toEqual({
+        threw: true,
+        errors: [lineOf(tags)],
+        tags: [{ label: "email_not_sent", ...tags }],
+      })
+    }
+  )
+
+  // The store's failure to read an order, such as a database that is away, is an email nobody got
+  // too, though no send ever began.
+  it.each([
+    [
+      "a new order's emails",
+      orderNotifications,
+      ORDER_ID,
+      { unreadable: "order" },
+      { template: "order-confirmed,owner-new-order", order: ORDER_ID },
+    ],
+    [
+      "the shipped email",
+      shippedSubscriber,
+      FULFILMENT_ID,
+      { unreadable: "order" },
+      { template: "order-shipped", fulfillment: FULFILMENT_ID, order: ORDER_ID },
+    ],
+    [
+      "the shipped email, whose parcel can't be read either,",
+      shippedSubscriber,
+      FULFILMENT_ID,
+      { unreadable: "fulfillment" },
+      { template: "order-shipped", fulfillment: FULFILMENT_ID },
+    ],
+    [
+      "the cancelled email",
+      cancelledSubscriber,
+      ORDER_ID,
+      { unreadable: "order" },
+      { template: "order-cancelled", order: ORDER_ID },
+    ],
+    [
+      "the refund email",
+      refundSubscriber,
+      PAYMENT_ID,
+      { unreadable: "order" },
+      { template: "refund-initiated", payment: PAYMENT_ID, order: ORDER_ID },
+    ],
+  ])(
+    "logs a failure before the send of %s on each try, and reports it once on the last",
+    async (_email, subscriber, id, scene, tags) => {
+      const earlier = await runAfter(126, subscriber, id, scene)
+      expect(earlier).toEqual({ threw: true, errors: [lineOf(tags)], tags: [] })
+
+      const last = await runAfter(127, subscriber, id, scene)
+      expect(last).toEqual({
+        threw: true,
+        errors: [lineOf(tags)],
+        tags: [{ label: "email_not_sent", ...tags }],
+      })
+    }
+  )
+
+  // The follow-up job (ADR 0168) asks for the one email that is owed, and knows its order already.
+  it.each([
+    [
+      "the alert",
+      (container: MedusaContainer) =>
+        notifyOrderPlaced(container, ORDER_ID, { only: `owner-order:${ORDER_ID}` }),
+      { unreadable: "order" },
+      { template: "owner-new-order", order: ORDER_ID },
+    ],
+    [
+      "the shipped email",
+      (container: MedusaContainer) =>
+        notifyOrderShipped(container, FULFILMENT_ID, { orderId: ORDER_ID }),
+      { unreadable: "fulfillment" },
+      { template: "order-shipped", fulfillment: FULFILMENT_ID, order: ORDER_ID },
+    ],
+    [
+      "a refund's email",
+      (container: MedusaContainer) =>
+        notifyRefunds(container, PAYMENT_ID, { only: `refund:${REFUND.id}`, orderId: ORDER_ID }),
+      { unreadable: "payment" },
+      { template: "refund-initiated", payment: PAYMENT_ID, order: ORDER_ID },
+    ],
+  ])(
+    "names %s and its order when the job asked for it and nothing could be read",
+    async (_email, send, scene, tags) => {
+      await expect(send(standIn(scene).container)).rejects.toThrow("Connection terminated")
+      await Sentry.flush(2_000)
+      expect(reported.map((one) => one.tags)).toEqual([{ label: "email_not_sent", ...tags }])
+    }
+  )
+})
+
+// The follow-up job (ADR 0168) sends what is owed by itself: an email of the same order that failed
+// has a time of its own, and one that nobody is owed would log its warning at every run.
+describe("one email of several", () => {
+  it("is the confirmation or the alert alone, with no word of the other", async () => {
+    const whole = standIn()
+    await notifyOrderPlaced(whole.container, ORDER_ID, { only: `order-confirmed:${ORDER_ID}` })
+    expect(whole.notifications).toEqual([confirmation()])
+
+    const guest = standIn({ order: orderRow({ customer: null }) })
+    await notifyOrderPlaced(guest.container, ORDER_ID, { only: `owner-order:${ORDER_ID}` })
+    expect(guest.notifications).toEqual([alert()])
+    expect(guest.warnings).toEqual([])
+  })
+
+  it("is one refund's email of a payment refunded twice", async () => {
+    const second = { ...REFUND, id: "ref_02ONLINE", amount: 100 }
+    const { container, notifications } = standIn({ payment: paymentRow([REFUND, second]) })
+    await notifyRefunds(container, PAYMENT_ID, { only: `refund:${second.id}` })
+    expect(notifications.map(({ idempotency_key }) => idempotency_key)).toEqual([
+      `refund:${second.id}`,
+    ])
   })
 })
 

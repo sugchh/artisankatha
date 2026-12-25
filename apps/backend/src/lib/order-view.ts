@@ -18,7 +18,7 @@ import {
   type PaymentProvider,
 } from "@artisankatha/shared"
 import type { MedusaContainer } from "@medusajs/framework/types"
-import { ContainerRegistrationKeys, MedusaError } from "@medusajs/framework/utils"
+import { ContainerRegistrationKeys, MedusaError, RefundStatus } from "@medusajs/framework/utils"
 
 import { INVOICING_MODULE } from "../modules/invoicing"
 import { readOrderInvoices, type OrderInvoice } from "../modules/invoicing/document"
@@ -198,6 +198,8 @@ export async function readOrderView(
 export type OrderRecord = Readonly<{
   id: string
   view: OrderViewDTO
+  /** What was refunded of the payments that paid for the order (`paidForOrder`). */
+  refund_paise: Paise
   /** Medusa's switch for an order that gets no email. */
   no_notification: boolean
   /** The account that placed the order, or null for an order without one. */
@@ -230,6 +232,7 @@ export async function readOrderRecord(
     entity: "order",
     fields: [
       ...ORDER_FIELDS,
+      "payment_collections.payments.refunds.status",
       "no_notification",
       "customer.email",
       "customer.first_name",
@@ -240,6 +243,8 @@ export async function readOrderRecord(
   const order = data[0] as RecordRow | undefined
   if (!order) return null
   const { customer } = order
+  const payments = paymentRows(order).filter((payment) => paidForOrder(payment, order.created_at))
+  const { refunds } = paymentsOf({ ...order, payment_collections: [{ payments }] })
   const [[invoice], shipments] = await Promise.all([
     readOrderInvoices(scope.resolve<InvoicingModuleService>(INVOICING_MODULE), [order.id]),
     readOrderShipments(scope, [order.id]),
@@ -247,12 +252,19 @@ export async function readOrderRecord(
   return {
     id: order.id,
     view: viewOf(order, invoice, shipments),
+    refund_paise: paise(refunds.reduce((sum, { amount_paise }) => sum + amount_paise, 0)),
     no_notification: order.no_notification === true,
-    account:
-      customer?.has_account && customer.email
-        ? { email: customer.email, first_name: customer.first_name ?? "" }
-        : null,
+    account: hasAccount(customer)
+      ? { email: customer.email, first_name: customer.first_name ?? "" }
+      : null,
   }
+}
+
+/** Whether an email can go to a customer: an account's, never a guest's record. */
+export function hasAccount<
+  Customer extends Readonly<{ email?: string | null; has_account?: boolean | null }>,
+>(customer: Customer | null | undefined): customer is Customer & { email: string } {
+  return Boolean(customer?.has_account && customer.email)
 }
 
 /**
@@ -421,11 +433,13 @@ type OrderRow = PaymentRows &
 type PaymentRow = Readonly<{
   provider_id?: string | null
   amount: unknown
-  refunds?: readonly ({ amount: unknown; created_at: string | Date } | null)[] | null
+  refunds?:
+    | readonly ({ amount: unknown; created_at: string | Date; status?: string | null } | null)[]
+    | null
 }>
 
 /** An order's payments as Query reads them, whatever fields of each it asked for. */
-type PaymentCollections<Payment> = Readonly<{
+export type PaymentCollections<Payment> = Readonly<{
   payment_collections?: readonly ({ payments?: readonly (Payment | null)[] | null } | null)[] | null
 }>
 
@@ -441,6 +455,40 @@ export function paymentRows<Payment>(order: PaymentCollections<Payment>): Paymen
     (collection?.payments ?? []).flatMap((payment) => (payment ? [payment] : []))
   )
 }
+
+/**
+ * Whether a payment paid for its order, which was made at `madeAt`. One that was refunded before
+ * then never did (ADR 0168). It is left from an earlier making of the same bag, which failed just
+ * after the capture: Medusa cancels and refunds the payment and keeps it in the bag's payment
+ * collection, which the order that the shopper pays for next takes over. That refund is none of the
+ * order's. `canceled_at` wouldn't tell the two apart, since Medusa also cancels a payment of an order
+ * that stands, whose refund is the order's own.
+ *
+ * The two times can be compared: the backend writes both, by one clock, and Medusa makes that refund
+ * before it frees the cart for another try, and never once the cart has an order. A crash that cuts
+ * it short ends it, since nothing goes on with it after the restart. The refund then stays `pending`,
+ * Razorpay may never have heard of it, and the same payment can still pay for the next order, so only
+ * a refund that succeeded counts. With a date missing, the payment is the order's.
+ */
+export function paidForOrder(
+  { refunds }: RefundedPayment,
+  madeAt: Date | string | null | undefined
+): boolean {
+  if (!madeAt) return true
+  return !(refunds ?? []).some(
+    (refund) =>
+      refund?.status === RefundStatus.SUCCEEDED &&
+      refund.created_at &&
+      new Date(refund.created_at) < new Date(madeAt)
+  )
+}
+
+/** A payment's refunds, as `paidForOrder` reads them. */
+export type RefundedPayment = Readonly<{
+  refunds?:
+    | readonly (Readonly<{ status?: string | null; created_at?: Date | string | null }> | null)[]
+    | null
+}>
 
 /**
  * What the buyer was charged, and each refund since. The charge is the payments' own amount, never

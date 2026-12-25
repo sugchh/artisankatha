@@ -58,8 +58,16 @@ export async function runRefundAttempt(
       `refund-attempt re-drives a refund_failed attempt; ${attemptId} is ${attempt.status}`
     )
   }
+  // Medusa answers before the workflow's event is in Redis, and calls onFinish once it is there
+  // (2.23.1). `medusa exec` ends the process as soon as the script returns, so without this wait the
+  // event is lost, and the shopper's email comes only from the follow-up job (ADR 0168).
+  let queued = () => {}
+  const eventInRedis = new Promise<void>((resolve) => (queued = resolve))
   const { result } = await refundPaymentAttemptWorkflow(container).run({
     input: { attempt_id: attemptId, from: "refund_failed" },
+    events: { onFinish: queued },
   })
+  // After the run, never beside it: a run that fails throws, and may never call onFinish.
+  await eventInRedis
   return result
 }
