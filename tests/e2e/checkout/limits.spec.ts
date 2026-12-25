@@ -103,6 +103,15 @@ async function newShopper(request: APIRequestContext) {
       const body = { provider: "cod", total_paise: Math.round(total * 100) }
       await store(`/store/carts/${id}/payment-attempts`, body)
     },
+    /** Pay pressed for a bag on another device, so many times, its window left open: when its hold ends. */
+    async openPayment({ id, total }: Awaited<ReturnType<typeof bag>>, presses = 1): Promise<Date> {
+      const body = { provider: "razorpay", total_paise: Math.round(total * 100) }
+      const attempts: { expires_at: string }[] = []
+      for (let at = 0; at < presses; at += 1) {
+        attempts.push(await store(`/store/carts/${id}/payment-attempts`, body))
+      }
+      return new Date(attempts[0]!.expires_at)
+    },
     /** A press of Pay that nobody pays, so many minutes ago by the backend's clock. */
     async unpaidHold(minutes = 90) {
       const { id, total } = await bag(1)
@@ -190,18 +199,19 @@ const PAUSED =
 const PAUSED_WITHOUT_CASH =
   /^We can hold pieces for you 3 times an hour while you pay\. You can pay online again from (\d{1,2}(?::\d{2})? [ap]m(?: tomorrow)?)\.$/
 
-/** The clock in India so many minutes from now, as the page writes it, and a minute either side of it. */
-function timesAround(minutes: number): string[] {
-  return [-1, 0, 1, 2].map((more) => {
-    const at = new Date(Date.now() + (minutes + more) * 60_000)
-    const parts = new Intl.DateTimeFormat("en-IN", {
-      ...{ timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit", hour12: true },
-    }).formatToParts(at)
-    const part = (type: string) => parts.find((one) => one.type === type)!.value
-    const minute = part("minute") === "00" ? "" : `:${part("minute")}`
-    return `${part("hour")}${minute} ${part("dayPeriod").toLowerCase()}`
-  })
+/** An instant on the clock in India, as the page writes it: "8:05 pm". */
+function clockInIndia(at: Date): string {
+  const parts = new Intl.DateTimeFormat("en-IN", {
+    ...{ timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit", hour12: true },
+  }).formatToParts(at)
+  const part = (type: string) => parts.find((one) => one.type === type)!.value
+  const minute = part("minute") === "00" ? "" : `:${part("minute")}`
+  return `${part("hour")}${minute} ${part("dayPeriod").toLowerCase()}`
 }
+
+/** The clock in India so many minutes from now, as the page writes it, and a minute either side of it. */
+const timesAround = (minutes: number) =>
+  [-1, 0, 1, 2].map((more) => clockInIndia(new Date(Date.now() + (minutes + more) * 60_000)))
 
 test("an account whose payments failed three times within the hour is told to wait at Pay, and orders in cash at once", async ({
   page,
@@ -250,6 +260,66 @@ test("an account that pauses so isn't sent to cash on delivery where the courier
   await expect(main.getByText(/choose cash on delivery now/)).toHaveCount(0)
   await expectNoOverflow(page)
   await expectAccessible(page)
+})
+
+/** What a press says while the shopper pays for another bag, with the time in the first group. */
+const ANOTHER_OPEN =
+  /^You have another payment open\. Finish it, or try again after (\d{1,2}(?::\d{2})? [ap]m)(?: tomorrow)?\.$/
+
+test("a shopper with a payment open for another bag reads until when, at Pay and at Place order, and orders once it is over", async ({
+  page,
+}) => {
+  await installCheckoutFakes(page.context(), "dismiss")
+  const shopper = await newShopper(page.request)
+  const other = await shopper.bag(1)
+  const ends = await shopper.openPayment(other)
+  // The minute that the hold ends in is over at the next one.
+  const over = clockInIndia(new Date(Math.ceil(ends.getTime() / 60_000) * 60_000))
+  await shopper.open(page, (await shopper.bag(1)).id)
+  const main = page.getByRole("main")
+  await page.setViewportSize({ width: 360, height: 740 })
+
+  for (const [way, button] of [
+    ["Pay online", /^Pay ₹/],
+    ["Cash on delivery", "Place order"],
+  ] as const) {
+    await page.goto("/checkout")
+    await expectPageHeading(page, "Check out")
+    await option(page, way).check()
+    await main.getByRole("button", { name: button }).click()
+    const words = main.getByText(ANOTHER_OPEN)
+    await expect(words).toBeVisible()
+    expect(ANOTHER_OPEN.exec((await words.textContent())!)![1]).toBe(over)
+    // Nothing is held for this bag, and its page closes neither way to pay.
+    await expect(page.locator("[data-hold-bar]")).toHaveCount(0)
+    await expect(option(page, "Pay online")).not.toHaveAttribute("aria-disabled", "true")
+    await expect(option(page, "Cash on delivery")).not.toHaveAttribute("aria-disabled", "true")
+    await expectNoOverflow(page)
+    await expectAccessible(page)
+  }
+
+  await moveHoldsBack([other.id], 10)
+  await main.getByRole("button", { name: "Place order" }).click()
+  await expectPageHeading(page, /^Order AK-\d+$/)
+})
+
+test("a bag that Pay was pressed for ten times in ten minutes still reads of a lot of tries", async ({
+  page,
+}) => {
+  await installCheckoutFakes(page.context(), "dismiss")
+  const shopper = await newShopper(page.request)
+  const bag = await shopper.bag(1)
+  await shopper.openPayment(bag, 10)
+  await shopper.open(page, bag.id)
+  const main = page.getByRole("main")
+
+  await page.goto("/checkout")
+  await expectPageHeading(page, "Check out")
+  await main.getByRole("button", { name: /^Pay ₹/ }).click()
+  await expect(
+    main.getByText("That's a lot of tries. Wait up to 10 minutes, then try again.")
+  ).toBeVisible()
+  await expect(main.getByText(/another payment open/)).toHaveCount(0)
 })
 
 test("a press that leaves neither way to pay takes its button away, and the focus goes to when paying online opens again", async ({
