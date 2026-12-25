@@ -4,6 +4,7 @@ import {
   addressLines,
   formatINR,
   orderNumber,
+  wontArrive,
   type OrderViewDTO,
   type OrderViewItemDTO,
 } from "@artisankatha/shared"
@@ -47,7 +48,8 @@ import {
 // sums with the total named as the order stands and each refund under it, the order note naming
 // Your orders and the confirmation email's link (ADR 0145), and the way back to the stall, the
 // page's one haldi button. A cancelled order shows neither "Order placed", the thanks and the
-// photographs nor the timeline and the call: its line says it is cancelled. The email address, one
+// photographs nor the timeline and the call: its line says it is cancelled. Nor does one whose parcel
+// comes back (ADR 0206). The email address, one
 // long word, breaks rather than widen "Order placed"; without one the notice says "Order placed."
 // alone. While the confirmation hasn't gone, as after a crash, it says that the details come soon, and
 // for an order that none comes for it claims no email (ADR 0193).
@@ -227,13 +229,13 @@ export function OrderDetail({
   const callout = codCallout(order)
   const steps = everySteps(order)
   const next = whatHappensNext(order)
-  const cancelled = order.stage === "cancelled"
+  const over = wontArrive(order.stage)
   return (
     <>
       <div className="flex flex-col gap-8">
         <div className="lg:flex lg:items-end lg:gap-12">
           <div className="flex min-w-0 flex-1 flex-col gap-4">
-            {cancelled ? null : (
+            {over ? null : (
               <>
                 <div className="w-fit max-w-full">
                   <Notice kind="success">
@@ -261,7 +263,7 @@ export function OrderDetail({
             <h1 className="text-display text-kajal">Order {orderNumber(order.display_id)}</h1>
             <p className="max-w-measure text-lead text-kajal">{orderLead(order)}</p>
           </div>
-          {cancelled ? null : <Collage items={order.items} />}
+          {over ? null : <Collage items={order.items} />}
         </div>
         {callout ? <CodPanel callout={callout} /> : null}
         {steps ? <OrderTimeline steps={steps} label="Your order's progress" /> : null}

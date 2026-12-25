@@ -242,10 +242,11 @@ export function creditedOff(order: unknown): number {
   return (credit_lines ?? []).reduce((sum, line) => sum + Number(line?.amount ?? 0), 0)
 }
 
+/** A tax line as Medusa keeps it. */
+export type TaxLineRow = Readonly<{ code?: string | null; rate?: unknown }> | null | undefined
+
 /** A line's tax lines as Medusa keeps them, their percentages in basis points. */
-function taxLinesOf(
-  lines: readonly ({ code?: string | null; rate?: unknown } | null | undefined)[] | null | undefined
-) {
+export function taxLinesOf(lines: readonly TaxLineRow[] | null | undefined): SourceTaxLine[] {
   return (lines ?? []).flatMap((line) =>
     line?.code ? [{ code: line.code, rate_bp: rateBpFromPercent(Number(line.rate)) }] : []
   )

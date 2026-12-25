@@ -31,9 +31,27 @@ export const ORDER_VIEW_TOKEN_HOURS = 24
 export const ORDER_EMAIL_LINK_DAYS = 7
 
 // Where the order stands: placed when it exists; packed once Medusa holds its fulfilment, shipped
-// and delivered from that fulfilment's dates; cancelled when the operator cancels it in Admin.
-export const ORDER_STAGES = ["placed", "packed", "shipped", "delivered", "cancelled"] as const
+// and delivered from that fulfilment's dates; returning from the courier's first scan that says the
+// parcel comes back, and returned once the warehouse has it (ADR 0206); cancelled when the operator
+// cancels it in Admin.
+export const ORDER_STAGES = [
+  "placed",
+  "packed",
+  "shipped",
+  "delivered",
+  "returning",
+  "returned",
+  "cancelled",
+] as const
 export type OrderStage = (typeof ORDER_STAGES)[number]
+
+/** The stages of an order that won't reach its buyer any more. */
+export type StageOfNoArrival = Extract<OrderStage, "returning" | "returned" | "cancelled">
+
+/** Whether an order won't reach its buyer: it was cancelled, or the courier couldn't deliver its parcel. */
+export function wontArrive(stage: OrderStage): stage is StageOfNoArrival {
+  return stage === "cancelled" || stage === "returning" || stage === "returned"
+}
 
 // The steps the order's timeline walks: placed; for cash on delivery, confirmed with the buyer by
 // phone before anything is packed; packed; shipped, "On its way"; and delivered, "At your door".

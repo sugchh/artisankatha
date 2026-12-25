@@ -123,6 +123,7 @@ export const PARCEL_SHIPMENT_FIELDS = [
   "stage",
   "last_status_label",
   "last_status_at",
+  "returning_at",
   "last_error",
   "created_at",
 ] as const
@@ -138,6 +139,7 @@ export type ParcelShipmentRow = Readonly<{
   stage: ShipmentStage
   last_status_label: string | null
   last_status_at: string | Date | null
+  returning_at: string | Date | null
   last_error: string | null
   created_at: string | Date
 }>
@@ -176,6 +178,15 @@ export function fulfilmentsOf<Fulfilment extends FulfilmentFacts>(
     (fulfilment) =>
       fulfilment.id === row.fulfillment_id || (row.awb !== null && fulfilment.awb === row.awb)
   )
+}
+
+/** The shipment that booked a fulfilment, among those of its order, or null for one made outside them. */
+export function shipmentOf<Row extends Pick<ShipmentLike, "fulfillment_id" | "awb">>(
+  rows: readonly Row[],
+  fulfilment: Parameters<typeof fulfilmentFacts>[0]
+): Row | null {
+  const facts = [fulfilmentFacts(fulfilment)]
+  return rows.find((row) => fulfilmentsOf(row, facts).length > 0) ?? null
 }
 
 /**
@@ -229,30 +240,22 @@ type CurrentParcel<Row, Fulfilment> = Readonly<{
   shipment: Row | null
   /** The working row's standing fulfilment, once Medusa has it: Admin shows its label and dates in place of the stage. */
   fulfilment: Fulfilment | null
-  /** The standing fulfilment of the row the order is on, the courier's outcome included: the parcel as its buyer follows it, returned to origin or not. */
-  parcelFulfilment: Fulfilment | null
 }>
 
 /**
- * The order's current parcel, as the Order operations widget and the order's page both read it:
- * the shipment row and the standing fulfilment that `currentShipment` finds, and the parcel's own
- * fulfilment, which a returned parcel keeps though the widget shows the return in its place.
+ * The order's current parcel, as the Order operations widget reads it: the shipment row and the
+ * standing fulfilment that `currentShipment` finds. The order's page follows the parcel that says where
+ * the whole order stands (`parcelOf`, lib/order-view.ts).
  */
 export function currentParcel<Row extends ShipmentLike, Fulfilment extends FulfilmentRow>(
   rows: readonly Row[],
   fulfilments: readonly Fulfilment[]
 ): CurrentParcel<Row, Fulfilment> {
-  const facts = fulfilments.map(fulfilmentFacts)
-  const current = currentShipment(rows, facts)
-  const shipment = current.row ?? current.outcome
-  const byId = (id: string | null | undefined) =>
-    fulfilments.find((candidate) => candidate.id === id) ?? null
-  const live = shipment ? fulfilmentsOf(shipment, facts).find((own) => !own.canceled_at) : null
+  const current = currentShipment(rows, fulfilments.map(fulfilmentFacts))
   return {
     current,
-    shipment,
-    fulfilment: byId(current.fulfillment_id),
-    parcelFulfilment: byId(live?.id),
+    shipment: current.row ?? current.outcome,
+    fulfilment: fulfilments.find(({ id }) => id === current.fulfillment_id) ?? null,
   }
 }
 
