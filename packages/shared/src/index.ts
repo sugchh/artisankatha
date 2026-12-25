@@ -446,7 +446,11 @@ export {
   type ShipmentBodyOutput,
   type ShipmentStage,
 } from "./contracts/order-operations"
-export { CourierEventBody, type CourierEventBodyOutput } from "./contracts/courier-events"
+export {
+  CourierEventBody,
+  CourierEventOrder,
+  type CourierEventBodyOutput,
+} from "./contracts/courier-events"
 export {
   ACCOUNT_ORDERS_PAGE_SIZE,
   AccountOrdersQuery,

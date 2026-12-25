@@ -63,3 +63,36 @@ test("keeps each account's orders apart, and forgets one's when it is asked to",
   assert.deepEqual(await listed("/account-1"), [])
   assert.equal((await listed("/account-2")).length, 1)
 })
+
+// As the documentation has a change of courier (Generate AWB with `status: "reassign"`, Get Tracking
+// through AWB, https://apidocs.shiprocket.in/api/v1/openapi.yaml): the shipment gets another AWB, and the
+// old one is no longer tracked.
+test("gives a parcel another AWB on the same order, and goes on telling of the old one's scans", async () => {
+  const { order_id, shipment_id } = await create({ order_id: "AK-1043" })
+  const assigned = await call("/courier/assign/awb", { shipment_id })
+  const old = assigned.response.data.awb_code
+  const scanned = (awb, status) => call(`/_fake/shipments/${awb}/events`, { status })
+  const tracked = async (awb) => (await call(`/courier/track/awb/${awb}`)).tracking_data
+  await scanned(old, "PICKED UP")
+
+  const { awb } = await call(`/_fake/shipments/${old}/reassign`, {})
+  assert.notEqual(awb, old)
+  const [listing] = (await call("/orders?search=AK-1043")).data
+  assert.deepEqual([listing.id, listing.shipments[0].awb], [order_id, awb])
+  assert.equal((await tracked(awb)).track_status, 0)
+
+  const under = await scanned(awb, "DELIVERED")
+  const late = await scanned(old, "IN TRANSIT")
+  for (const [body, its, scans] of [
+    [under, awb, ["DELIVERED"]],
+    [late, old, ["PICKED UP", "IN TRANSIT"]],
+  ]) {
+    assert.deepEqual([body.awb, body.sr_order_id, body.order_id], [its, order_id, "AK-1043"])
+    assert.deepEqual(
+      body.scans.map((scan) => scan["sr-status-label"]),
+      scans
+    )
+  }
+  assert.equal((await tracked(awb)).shipment_track[0].current_status, "Delivered")
+  assert.deepEqual(await tracked(old), { track_status: 0, error: "Ohh! AWB has been cancelled." })
+})

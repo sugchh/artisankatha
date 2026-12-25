@@ -32,3 +32,13 @@ export const CourierEventBody = z
   }))
 /** What the route hands the workflow: the AWB, the label and Shiprocket's IST time, each or none. */
 export type CourierEventBodyOutput = z.output<typeof CourierEventBody>
+
+/**
+ * The order that an event is of, which the store reads only when it knows no shipment by the AWB (ADR
+ * 0207): Shiprocket's own id of it, and the store's reference, AK-1042. A parcel that gets another AWB
+ * keeps both.
+ */
+export const CourierEventOrder = z
+  .object({ sr_order_id: text, order_id: text })
+  .transform(({ sr_order_id, order_id }) => ({ sr_order_id, reference: order_id }))
+export type CourierEventOrder = z.output<typeof CourierEventOrder>

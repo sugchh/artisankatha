@@ -21,6 +21,16 @@ describe("a shipment's waiting scans", () => {
     expect(withScan(both, { ...came("PICKED UP"), received: at(5).toISOString() })).toEqual(both)
   })
 
+  it("have a status once for each AWB that it named, and read back with it (ADR 0207)", () => {
+    const moved = withScan([picked], { ...came("PICKED UP"), awb: "700000000002" })
+    expect(moved.map(({ awb, label }) => [awb, label])).toEqual([
+      [undefined, "PICKED UP"],
+      ["700000000002", "PICKED UP"],
+    ])
+    expect(withScan(moved, { ...came("PICKED UP"), awb: "700000000002" })).toEqual(moved)
+    expect(waitingScans(moved)).toEqual(moved)
+  })
+
   it("read as none when the row has none, or something else", () => {
     expect(waitingScans([picked])).toEqual([picked])
     for (const kept of [null, undefined, {}, [{ label: "PICKED UP" }]]) {

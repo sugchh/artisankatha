@@ -133,3 +133,40 @@ export async function courierScan(awb: string, status: string): Promise<CourierE
   if (!response.ok) throw new Error(`the fake Shiprocket answered ${response.status}`)
   return (await response.json()) as CourierEventSent
 }
+
+/**
+ * Another courier takes the parcel with this AWB, as the operator chooses in Shiprocket's panel (ADR
+ * 0207): the AWB that it has from now on. The old one's scans can still come.
+ */
+export async function givenAnotherAwb(awb: string): Promise<string> {
+  const response = await fetch(`${API}/_fake/shipments/${awb}/reassign`, { method: "POST" })
+  if (!response.ok) throw new Error(`the fake Shiprocket answered ${response.status}`)
+  return ((await response.json()) as { awb: string }).awb
+}
+
+/**
+ * A parcel that Shiprocket has, with its AWB, and that no shipment of the store has. Its order says who
+ * booked it as the store's own do, by a comment, or says nothing, as those of the old store.
+ */
+export async function bookedElsewhere(reference: string, comment?: string): Promise<string> {
+  const asked = async (path: string, body: object) => {
+    const response = await fetch(`${API}${path}`, {
+      method: "POST",
+      headers: { authorization: "Bearer fake-token-1", "content-type": "application/json" },
+      body: JSON.stringify(body),
+    })
+    if (!response.ok) throw new Error(`the fake Shiprocket answered ${response.status}`)
+    return (await response.json()) as any
+  }
+  const { shipment_id } = await asked("/orders/create/adhoc", {
+    ...{ order_id: reference, order_date: "2026-10-06 11:30", pickup_location: "Para, Purulia" },
+    ...{ billing_customer_name: "Asha", billing_last_name: "Sen", billing_phone: "9876543210" },
+    ...{ billing_address: "12 Lake Road", billing_city: "Kolkata", billing_pincode: "700029" },
+    ...{ billing_state: "West Bengal", billing_country: "India", billing_email: "a@example.com" },
+    ...{ shipping_is_billing: true, order_items: [{ name: "Stole", sku: "S1", units: 1 }] },
+    ...{ payment_method: "COD", sub_total: 1499, shipping_charges: 99 },
+    ...{ length: 30, breadth: 25, height: 5, weight: 0.5 },
+    ...(comment && { comment }),
+  })
+  return (await asked("/courier/assign/awb", { shipment_id })).response.data.awb_code
+}
