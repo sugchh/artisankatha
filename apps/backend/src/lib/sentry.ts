@@ -35,12 +35,12 @@ export function startSentry(): void {
 }
 
 /**
- * The labels whose every record is an issue of its own in Sentry (ADR 0195). Any other label is one
+ * The labels whose every record is an issue of its own in Sentry (ADRs 0195 and 0207). Any other label is one
  * issue, as Sentry makes one of what has one stack: what it names fails again until it is put right, and
  * the issue's latest events have the ids. These are told once, and an issue that is still open for one
- * account would take the next one's in without an email.
+ * account or one parcel would take the next one's in without an email.
  */
-const AN_ISSUE_EACH: readonly string[] = ["limit_reached"]
+const AN_ISSUE_EACH: readonly string[] = ["limit_reached", "scan_unmatched"]
 /**
  * The labels whose every record is a new issue each day too, by the day in India (ADR 0206). Such a report
  * comes once a day for as long as something waits for the operator, and Sentry emails them of an issue only
