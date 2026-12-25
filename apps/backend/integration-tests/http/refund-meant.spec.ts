@@ -1,3 +1,5 @@
+import { setTimeout as sleep } from "node:timers/promises"
+
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
@@ -6,6 +8,7 @@ import { runSetupStore } from "../../src/scripts/setup-store"
 import { signInOperator } from "../helpers/admin"
 import { catalogFixture, type CatalogFixture } from "../helpers/catalog"
 import { eventsHaveRun } from "../helpers/events"
+import { holdLock } from "../helpers/locks"
 import { operatorOf } from "../helpers/operator"
 import { orderPlacer } from "../helpers/orders"
 import { packingDesk, type PackingDesk } from "../helpers/parcels"
@@ -82,6 +85,23 @@ medusaIntegrationTestRunner({
         const { status, data } = await operator.refund(...press)
         return status === 200 ? { status } : { status, said: String(data.message) }
       }
+      /** Refund pressed in a tab that is closed before the answer comes. */
+      async function pressedAndClosed(orderId: string, amount: number) {
+        const fields = "payment_collections.payments.id"
+        const { data } = await api.get(`/admin/orders/${orderId}?fields=${fields}`, { headers })
+        const { id } = data.order.payment_collections[0].payments[0]
+        const release = await holdLock(container, `order-refunds:${orderId}`)
+        const tab = new AbortController()
+        const closed = api
+          .post(`/admin/payments/${id}/refund`, { amount }, { headers, signal: tab.signal })
+          .catch(() => "closed")
+        await sleep(300)
+        tab.abort()
+        expect(await closed).toBe("closed")
+        await release()
+        // The press goes on by itself, to an answer that nobody reads.
+        await sleep(1_500)
+      }
       /** What Razorpay gave back of an order, in rupees. */
       const givenBack = (orderId: string) =>
         razorpay.refundsOf(desk.razorpayOrderOf(orderId)).map(({ amount }) => amount / 100)
@@ -129,6 +149,35 @@ medusaIntegrationTestRunner({
         expect((await refund(id, 1500, { reason })).said).toContain("aren't back yet")
         expect(await refund(id, 1500, { reason })).toEqual({ status: 200 })
         expect(givenBack(id)).toEqual([1400, 1500])
+      })
+
+      it("is asked about in each of two presses sent together, though both have a reason, and goes at a later one", async () => {
+        const id = await delivered()
+        await received(id, 1)
+        await refund(id, 1499)
+        const reason = true
+        const asked = {
+          status: 400,
+          said: expect.stringMatching(/^Nothing was sent\. This order owes nothing more/),
+        }
+
+        const together = [refund(id, 1499, { reason }), refund(id, 1499, { reason })]
+        expect(await Promise.all(together)).toEqual([asked, asked])
+        expect(givenBack(id)).toEqual([1499])
+        expect(await refund(id, 1499, { reason })).toEqual({ status: 200 })
+        expect(givenBack(id)).toEqual([1499, 1499])
+      })
+
+      it("is asked about once more when the browser had gone before it could read the question", async () => {
+        const id = await delivered()
+        await received(id, 1)
+        await refund(id, 1499)
+        await pressedAndClosed(id, 1499)
+
+        const reason = true
+        expect((await refund(id, 1499, { reason })).said).toMatch(/^Nothing was sent\. /)
+        expect(givenBack(id)).toEqual([1499])
+        expect(await refund(id, 1499, { reason })).toEqual({ status: 200 })
       })
 
       it("is asked about on each payment of the order by itself", async () => {

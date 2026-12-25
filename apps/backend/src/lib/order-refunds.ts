@@ -52,7 +52,7 @@ import { closeEmptyReceive, openChanges } from "./open-changes"
 import { hasTwoSummaries, removeTransactions } from "./order-transactions"
 import { PAID_FOR_ORDER_FIELDS, payingPayments } from "./order-view"
 import { redisClient } from "./redis"
-import { MEANT_FOR_MS, noteDoubts, refuseUnmeant, type Doubt } from "./refund-meant"
+import { MEANT_FOR_MS, RefundUnmeant, refuseUnmeant, type Doubt } from "./refund-meant"
 import {
   ANSWER_WITHIN_MS,
   OWED_FIELDS,
@@ -350,6 +350,7 @@ export async function pressRefund(
     const read = await (failure ? answer(failure.cause) : answer())
     answered = true
     if (read && told.length > 0) await markTold(container, paymentId, told)
+    if (read && failure?.cause instanceof RefundUnmeant) await failure.cause.noted()
   }).catch((error: unknown) => {
     if (isUnderWay(error)) throw refusal(WORDS.busy)
     if (!answered) throw isGivenUp(error) ? refusal(WORDS.givenUp) : error
@@ -473,7 +474,8 @@ async function refundUnderLock(
   const { doubts, counted } = await weighOwed(container, order, toPaise(amount))
   // The payment as it stands now: a refund of it may have been written down since the first read.
   const current = allPayments(order).find(({ id }) => id === paymentId) ?? payment
-  await refuseUnmeant(current, toPaise(amount), press.refund_reason_id, doubts)
+  const pressed = { reason: press.refund_reason_id, began: pressedAt }
+  await refuseUnmeant(current, toPaise(amount), pressed, doubts)
   await sent(container, order, payment, amount, told, async () => {
     await refundNow(container, order, payment, press)
     if (counted > 0) await credit(container, orderId, -toRupees(counted))
@@ -584,10 +586,10 @@ async function refuseSameTransfer(
   const { doubts } = isCancelled(order)
     ? { doubts: [] }
     : await weighOwed(container, order, missing)
-  await noteDoubts({ ...payment, refunds }, missing, doubts)
   await redisClient().set(key, missing, "PX", MEANT_FOR_MS)
   const reasons = doubts.map(({ reason }) => reason)
-  throw refusal([WORDS.partOfTransfer(written, utr, missing), ...reasons].join(" "))
+  const words = [WORDS.partOfTransfer(written, utr, missing), ...reasons].join(" ")
+  throw new RefundUnmeant(words, { ...payment, refunds }, missing, doubts)
 }
 
 /**
