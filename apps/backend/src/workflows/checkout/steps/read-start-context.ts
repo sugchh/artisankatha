@@ -5,6 +5,7 @@ import { StepResponse, createStep } from "@medusajs/framework/workflows-sdk"
 import { requireDeliveryAddress } from "../../../lib/addresses"
 import { now } from "../../../lib/clock"
 import { Refusal } from "../../../lib/errors"
+import { mailboxKey } from "../../../lib/mailbox"
 import { refuseWhilePaused } from "../../../lib/ordering"
 import { CHECKOUT_MODULE } from "../../../modules/checkout"
 import type { PaymentAttemptRow } from "../../../modules/checkout/attempt"
@@ -38,6 +39,8 @@ export type StartContext =
       kind: "new"
       /** The account that holds the bag. */
       customer_id: string
+      /** The mailbox of that account's email, hashed (ADR 0210). */
+      mailbox: string
       /** The pieces in the bag, and the mobile number of its delivery address (ADR 0195). */
       pieces: number
       phone: string
@@ -100,8 +103,8 @@ export const readStartContextStep = createStep(
     }
     await refuseWhilePaused(query)
     if (provider === "razorpay" && !razorpayAccount()) throw new Refusal("store_not_configured")
-    const { customer_id } = cart
-    if (!cart.has_account || !customer_id) throw new Refusal("sign_in_required")
+    const { customer_id, account_email } = cart
+    if (!customer_id || !account_email) throw new Refusal("sign_in_required")
     if (cart.lines.length === 0) {
       throw new MedusaError(MedusaError.Types.NOT_ALLOWED, "This bag is empty.")
     }
@@ -122,6 +125,7 @@ export const readStartContextStep = createStep(
     return new StepResponse<StartContext>({
       kind: "new",
       customer_id,
+      mailbox: mailboxKey(account_email),
       pieces: cart.lines.reduce((sum, { quantity }) => sum + quantity, 0),
       phone,
       payment_collection_id: cart.payment_collection_id,
