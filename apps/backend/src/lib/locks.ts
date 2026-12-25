@@ -18,8 +18,9 @@ import type { Run } from "./tries"
 //                                                           delivered, Receive the parcel and cancel of
 //                                                           a fulfilment, undo-capture
 //   an order's refunds           order-refunds:<order>      Refund, the follow-up job, an edit or a return
-//                                                           as it is opened or confirmed, and inside the
-//                                                           parcel's whatever holds that
+//                                                           as it is opened or confirmed, a piece as it is
+//                                                           typed into a receive, and inside the parcel's
+//                                                           whatever holds that
 //   a payment attempt            payment-attempt:<attempt>  settle, the refund of an attempt
 //   its cart                     the cart's id              settle, Pay, Medusa's completion
 //   the making of its order      making-order:<cart>        settle

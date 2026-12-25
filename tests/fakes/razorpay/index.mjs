@@ -54,7 +54,9 @@
 //        been answered as usual, until `reads: "up"` brings it back. A read
 //        the store makes before an outage begins, and the next one failing,
 //        stand for Razorpay going down between settle's look at the payment
-//        and Medusa's authorisation of it.
+//        and Medusa's authorisation of it. With `reads: "slow"` each of
+//        those reads is answered 3 seconds late: longer than the checkout
+//        waits as it opens (ADR 0196), and less than the store's client does.
 //   GET  /_fake/checkout/redirect?order_id&callback_url&scenario
 //        redirect mode (in-app browsers): pays, then answers the page that
 //        posts the handler's fields to callback_url as a form, or, when the
@@ -82,9 +84,13 @@ const SCENARIOS = {
 
 const OUTAGE_RUPEES = 503
 
+const OUTAGES = ["down", "slow", "up"]
+
 const REFUND_MODES = ["processed", "failed", "refused", "unheard", "away"]
 
 const MOST_REFUNDS = 100
+/** What a slow read of an order's payments takes. */
+const SLOW_MS = 3_000
 /** Long enough for a second request of the same moment to meet the first. */
 const MAKING_MS = 25
 
@@ -116,7 +122,8 @@ export async function razorpay(request, response, url) {
     // The real one lists no payment of an order it doesn't know, and refuses to read that order (seen
     // in test mode, 23 December 2026).
     if (!order) return json(response, 200, { entity: "collection", count: 0, items: [] })
-    if (down(order)) return error(response, 503, "SERVER_ERROR", "The server encountered an error")
+    if (await down(order))
+      return error(response, 503, "SERVER_ERROR", "The server encountered an error")
     const items = order.payments.map((id) => payments.get(id)).reverse()
     return json(response, 200, { entity: "collection", count: items.length, items })
   }
@@ -135,7 +142,8 @@ export async function razorpay(request, response, url) {
     const payment = payments.get(match[1])
     if (!payment) return error(response, 400, "BAD_REQUEST_ERROR", "The id provided does not exist")
     const entry = orders.get(payment.order_id)
-    if (down(entry)) return error(response, 503, "SERVER_ERROR", "The server encountered an error")
+    if (await down(entry))
+      return error(response, 503, "SERVER_ERROR", "The server encountered an error")
     const items = entry.refunds
       .filter((r) => r.payment_id === payment.id)
       .map((r) => settled(entry, r))
@@ -148,7 +156,8 @@ export async function razorpay(request, response, url) {
     const entry = payment && orders.get(payment.order_id)
     const found = entry?.refunds.find((r) => r.id === match[2])
     if (!found) return error(response, 400, "BAD_REQUEST_ERROR", "The id provided does not exist")
-    if (down(entry)) return error(response, 503, "SERVER_ERROR", "The server encountered an error")
+    if (await down(entry))
+      return error(response, 503, "SERVER_ERROR", "The server encountered an error")
     return json(response, 200, settled(entry, found))
   }
   return error(response, 404, "NOT_FOUND", "the Razorpay fake does not answer this path")
@@ -311,10 +320,11 @@ async function control(request, response, url, path) {
     const entry = orders.get(match[1])
     if (!entry) return error(response, 404, "NOT_FOUND", "no such order at the fake")
     const { reads, after = 0 } = (await readJson(request)) ?? {}
-    if (reads !== "down" && reads !== "up")
+    if (!OUTAGES.includes(reads))
       return error(response, 400, "BAD_REQUEST_ERROR", `unknown reads ${reads}`)
     if (!Number.isSafeInteger(after) || after < 0)
       return error(response, 400, "BAD_REQUEST_ERROR", "after must be a whole number")
+    entry.slow = reads === "slow"
     entry.outage = reads === "down" ? { after } : undefined
     return json(response, 200, { reads, after })
   }
@@ -331,8 +341,10 @@ async function control(request, response, url, path) {
 }
 
 // Whether a read of the order's payments or their refunds meets the outage:
-// one more read answered as usual while `after` lasts, then 503.
-function down(entry) {
+// one more read answered as usual while `after` lasts, then 503. A slow one
+// is answered, late.
+async function down(entry) {
+  if (entry.slow) await setTimeout(SLOW_MS)
   if (!entry.outage) return false
   if (entry.outage.after > 0) {
     entry.outage.after -= 1

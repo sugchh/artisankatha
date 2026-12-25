@@ -1,3 +1,4 @@
+import { headers } from "next/headers"
 import { connection } from "next/server"
 import { z } from "zod"
 
@@ -5,7 +6,7 @@ import type { AddressValues, SavedAddress } from "@/lib/addresses"
 import { toBag, type Bag } from "@/lib/bag"
 import { savedAddress } from "@/lib/checkout"
 import { readCustomer, readSavedAddresses, type Customer } from "@/lib/data/account"
-import { openCart, readCart, type BagAsOf, type CartPath } from "@/lib/data/bag"
+import { openCart, type CartPath } from "@/lib/data/bag"
 import { handlesOf, readPiecesByHandle } from "@/lib/data/bag-lines"
 import { regionId } from "@/lib/data/pieces"
 import { readStore, storePath } from "@/lib/medusa/request"
@@ -42,19 +43,25 @@ export type Checkout = Readonly<{
   address: AddressValues | null
   /** The addresses the account keeps, the default first. */
   saved: readonly SavedAddress[]
+  /** The attempt whose payment is there, while no order is made of it yet (ADR 0196), or null. */
+  paidAttempt: string | null
 }>
 
 /**
- * The checkout of the shopper who is signed in, or null when nobody is. The page reads the bag as of
- * today as it opens (ADR 0194). A press of Pay reads it as it stands, and the backend looks again.
+ * The checkout of the shopper who is signed in, or null when nobody is, with the bag as of today (ADR
+ * 0194): as its page opens ("today"), or at a press of Pay or Place order. Both have the store look
+ * whether the bag is paid for already (ADR 0196). The page that a press draws again doesn't, since the
+ * press has looked, and Razorpay's window waits for that page.
  */
-export async function readCheckout(asOf?: BagAsOf): Promise<Checkout | null> {
+export async function readCheckout(asOf: "today" | "press" = "today"): Promise<Checkout | null> {
+  const payment = asOf === "press" || !(await headers()).has("next-action")
   // Three reads that don't wait for each other.
-  const cartRead = asOf === "today" ? openCart(OWNER_AND_ADDRESS) : readCart(OWNER_AND_ADDRESS)
+  const cartRead = openCart(OWNER_AND_ADDRESS, { payment })
   const reads = [readCustomer(), cartRead, readSavedAddresses()] as const
-  const [customer, cart, saved] = await Promise.all(reads)
+  const [customer, { cart, paidAttempt }, saved] = await Promise.all(reads)
   if (!customer) return null
   return {
+    paidAttempt,
     customer,
     bag: cart ? toBag(cart) : null,
     saved,

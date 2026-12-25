@@ -10,6 +10,7 @@ import { resumeParcel } from "./courier-booking"
 import { causeOf } from "./errors"
 import { isGivenUp } from "./lease"
 import { isUnderWay, workUnderLock } from "./locks"
+import { closeEmptyReceive } from "./open-changes"
 import { finishRefunds, underRefundLock } from "./order-refunds"
 import { tellOfOutgrownParcel } from "./parcel-outgrown"
 import { settlePieces, withoutPieces } from "./parcel-pieces"
@@ -57,6 +58,7 @@ async function book(
   const { order_id } = input
   try {
     await underRefundLock(container, order_id, undefined, async () => {
+      await closeEmptyReceive(container, order_id)
       await resumeParcel(container, order_id)
       await prepareShipmentWorkflow(withoutPieces(container)).run({ input })
       await writeSent(container, order_id)

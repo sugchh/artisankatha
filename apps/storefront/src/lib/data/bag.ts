@@ -1,4 +1,4 @@
-import { STORE_FIELDS } from "@artisankatha/shared"
+import { PaymentAttemptResponse, STORE_FIELDS } from "@artisankatha/shared"
 import { headers } from "next/headers"
 import { connection } from "next/server"
 import { cache } from "react"
@@ -43,6 +43,9 @@ const CartAnswer = z.object({
   }),
 })
 
+/** What the backend answers as a page opens: the cart, and its attempt whose payment is there (ADR 0196). */
+const OpenedCartAnswer = CartAnswer.extend({ paid_attempt: PaymentAttemptResponse.optional() })
+
 /**
  * The cart that the cookie names, open or already an order, with the bag's fields and any more
  * asked for, or null. The read carries the session's token, or the one given, since a cart with a
@@ -84,23 +87,35 @@ export type BagAsOf = "today" | undefined
  * open. When that fails, or takes longer than a page may wait, the cart is read as it stands: Pay says a
  * total that moved all the same.
  *
+ * Asked for the `payment` too, as the checkout asks, it names the attempt whose payment Razorpay has while
+ * no order is made of it yet (ADR 0196): nobody is to pay for that bag again. While Razorpay is slow or
+ * away it names none, and Pay finds the payment.
+ *
  * It can write, so it waits for a request first, which a link's prefetch never makes, and leaves a page
  * that the browser only fetches ahead as it is. A robot has no cookie, and so no cart.
  */
-export async function openCart(more: readonly string[] = []) {
+export async function openCart(
+  more: readonly string[] = [],
+  { payment = false }: Readonly<{ payment?: boolean }> = {}
+) {
+  const asItStands = async () => ({ cart: await readCart(more), paidAttempt: null })
   await connection()
   const id = await readCartId()
-  if (!id) return null
-  if ((await headers()).get("sec-purpose")?.startsWith("prefetch")) return readCart(more)
+  if (!id) return { cart: null, paidAttempt: null }
+  if ((await headers()).get("sec-purpose")?.startsWith("prefetch")) return asItStands()
   try {
-    const fields = [CART_FIELDS, ...more].join(",")
+    const query = { fields: [CART_FIELDS, ...more].join(","), ...(payment && { payment: "true" }) }
     const path = storePath`/store/carts/${id}/today`
-    const { cart } = await openStore(CartAnswer, path, { fields }, await sessionHeaders())
-    return cart.completed_at ? null : cart
+    const opened = await openStore(OpenedCartAnswer, path, query, await sessionHeaders())
+    const { cart, paid_attempt } = opened
+    return {
+      cart: cart.completed_at ? null : cart,
+      paidAttempt: paid_attempt?.attempt_id ?? null,
+    }
   } catch (error) {
-    if (isNotFound(error)) return null
+    if (isNotFound(error)) return { cart: null, paidAttempt: null }
     reportFailure("bag_open_failed", error)
-    return readCart(more)
+    return asItStands()
   }
 }
 
@@ -110,7 +125,7 @@ export async function openCart(more: readonly string[] = []) {
  * reads it as of today, beside the header's read, whose count no price changes.
  */
 export const readBag = cache(async (asOf?: BagAsOf): Promise<Bag | null> => {
-  const cart = await (asOf === "today" ? openCart() : readCart())
+  const cart = asOf === "today" ? (await openCart()).cart : await readCart()
   return cart && toBag(cart)
 })
 

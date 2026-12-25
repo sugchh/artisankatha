@@ -29,7 +29,8 @@ export const READ_DEADLINE_MS = 10_000
 /**
  * How long a page that opens waits for the backend to bring its bag up to date (ADR 0194). It then shows
  * the bag as it stands, so no page is slow or fails for it. The backend itself waits a second at the
- * most for a bag that something else has.
+ * most for a bag that something else has, and beside that for Razorpay to say whether it is paid for (ADR
+ * 0196).
  */
 export const OPENING_DEADLINE_MS = 1_500
 

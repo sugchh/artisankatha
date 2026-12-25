@@ -1,9 +1,11 @@
+import { setTimeout as sleep } from "node:timers/promises"
+
 import { attemptMaySettle, type PaymentProvider } from "@artisankatha/shared"
 import type { MedusaContainer } from "@medusajs/framework/types"
-import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
+import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 
 import { CHECKOUT_MODULE } from "../modules/checkout"
-import { settleableAt, type PaymentAttemptRow } from "../modules/checkout/attempt"
+import { CHECKOUT_EVENTS, settleableAt, type PaymentAttemptRow } from "../modules/checkout/attempt"
 import { holdsSessionOf, readAttemptCart } from "../modules/checkout/cart"
 import { findGatewayPayments } from "../modules/checkout/gateway"
 import type CheckoutModuleService from "../modules/checkout/service"
@@ -47,6 +49,33 @@ export async function readBagPayment(
   if (attempt.status === "settling") return { attempt, paid: true }
   const payments = await findGatewayPayments(attempt)
   return { attempt, paid: payments === "unavailable" ? "unread" : payments.length > 0 }
+}
+
+/**
+ * How long the checkout waits, as it opens, for Razorpay to say whether its bag is paid for. Razorpay may
+ * take longer, and the storefront's own wait is half a second more.
+ */
+const OPENING_PATIENCE_MS = 1_000
+
+/**
+ * The attempt whose payment is there as /checkout opens, so that nobody is asked for another, or null. It
+ * settles nothing itself: it tells the store's own payment event, whose follow-up makes the order a moment
+ * later. Null too while Razorpay can't be asked, or takes longer than the page may wait. The look then
+ * goes on without the page, and tells the event what it finds.
+ */
+export async function findPaidBag(
+  container: MedusaContainer,
+  cart_id: string
+): Promise<PaymentAttemptRow | null> {
+  const look = async () => {
+    const payment = await readBagPayment(container, cart_id)
+    if (payment?.paid !== true) return null
+    const { razorpay_order_id } = payment.attempt
+    const name = CHECKOUT_EVENTS.razorpay_paid
+    await container.resolve(Modules.EVENT_BUS).emit({ name, data: { razorpay_order_id } })
+    return payment.attempt
+  }
+  return Promise.race([look(), sleep(OPENING_PATIENCE_MS, null, { ref: false })])
 }
 
 /**

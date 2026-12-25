@@ -2,6 +2,7 @@
 
 import { REFUND_WORKING_DAYS, type PaymentProvider } from "@artisankatha/shared"
 import { TriangleAlertIcon } from "lucide-react"
+import { useRouter } from "next/navigation"
 import {
   useEffect,
   useEffectEvent,
@@ -146,6 +147,8 @@ const OUTCOME_ID = "payment-outcome"
 
 /** Pay's progressive form while the store confirms a payment the window handed back. */
 const CONFIRMING = "Confirming payment"
+/** And while a shopper who came back to the checkout waits for the store to say whether they paid. */
+const CHECKING = "Checking payment"
 
 /**
  * How long the confirm after Razorpay's window may take before the payment-confirming page takes
@@ -154,19 +157,38 @@ const CONFIRMING = "Confirming payment"
  */
 const CONFIRM_WAIT_MS = 10_000
 
-/**
- * Opens a page of this site in the checkout's place once the browser says it is online, at once
- * while it is, so Back never comes to a Pay whose payment is already made. The cleanup stops the
- * wait.
- */
-function openWhenOnline(path: string): () => void {
-  const open = () => window.location.replace(path)
+/** Runs it once the browser says it is online, at once while it is. The cleanup stops the wait. */
+function whenOnline(run: () => void): () => void {
   if (navigator.onLine) {
-    open()
+    run()
     return () => {}
   }
-  window.addEventListener("online", open, { once: true })
-  return () => window.removeEventListener("online", open)
+  window.addEventListener("online", run, { once: true })
+  return () => window.removeEventListener("online", run)
+}
+
+/**
+ * Opens a page of this site in the checkout's place, so Back never comes to a Pay whose payment is
+ * already made.
+ */
+const openWhenOnline = (path: string) => whenOnline(() => window.location.replace(path))
+
+/**
+ * Has the store draw the page again, as a reload would, and says so once it has: the checkout of a bag
+ * that is paid for goes to the payment-confirming page.
+ */
+function ReadAgain({ onRead }: Readonly<{ onRead: () => void }>) {
+  const router = useRouter()
+  const [, startTransition] = useTransition()
+  const readAgain = useEffectEvent(() =>
+    // One update, so Pay comes back together with the page that was drawn.
+    startTransition(() => {
+      router.refresh()
+      onRead()
+    })
+  )
+  useEffect(() => whenOnline(() => readAgain()), [])
+  return null
 }
 
 /** A press that got no answer, or a page left open across a deploy: every field kept. */
@@ -223,7 +245,9 @@ export type CheckoutFormProps = Readonly<{
  * order (ADR 0138), when the confirm says it may still become one, gets no answer, meets a page
  * left open across a deploy, or is still out after ten seconds; without a connection, once the
  * browser is online again. A payment the attempt can't take gives Pay back, with what happens to
- * the money. The hold's life, its end and its dialog are use-payment-hold.tsx's.
+ * the money. A shopper who comes back to the page by Back may have paid meanwhile, so Pay waits, as
+ * "Checking payment", until the store has drawn the page again (ADR 0196). The hold's life, its end and
+ * its dialog are use-payment-hold.tsx's.
  */
 export function CheckoutForm({
   defaults,
@@ -243,6 +267,11 @@ export function CheckoutForm({
 }: CheckoutFormProps) {
   const [payment, payAction, paying] = useGuardedActionState(startPayment, null, failedPay)
   const answer = useAnswerOfThisVisit(payment)
+  // Next shows a checkout that was left as it was then, with its Pay, and a shopper whose payment window
+  // opened here may have paid since. So a return has the store draw it again (ADR 0196).
+  const [readAgain, setReadAgain] = useState<object | null>(null)
+  const isReadAgain = useAnswerOfThisVisit(readAgain) !== null
+  const checking = Boolean(payment?.ok) && answer === null && !isReadAgain
   const [step, setStep] = useState<Step>("ready")
   // A transition sends an error of the server's to the checkout's error page.
   const [, startTransition] = useTransition()
@@ -448,7 +477,7 @@ export function CheckoutForm({
    * server works. Pay turned off asks nothing.
    */
   function submit(event: FormEvent<HTMLFormElement>) {
-    if (confirming) {
+    if (confirming || checking) {
       event.preventDefault()
       return
     }
@@ -478,6 +507,7 @@ export function CheckoutForm({
       aria-labelledby="checkout-heading"
       className="group/checkout flex flex-col gap-10"
     >
+      {checking ? <ReadAgain onRead={() => setReadAgain({})} /> : null}
       {listed ? (
         <ErrorSummary id={FORM} heading={listed.message} problems={problems} summaryRef={summary} />
       ) : null}
@@ -650,9 +680,9 @@ export function CheckoutForm({
                 </p>
                 <SubmitButton
                   ref={button}
-                  waiting={CONFIRMING}
-                  busy={confirming}
-                  aria-disabled={confirming || undefined}
+                  waiting={checking ? CHECKING : CONFIRMING}
+                  busy={confirming || checking}
+                  aria-disabled={confirming || checking || undefined}
                   aria-describedby={payDescribedBy}
                   className={rowButton()}
                 >

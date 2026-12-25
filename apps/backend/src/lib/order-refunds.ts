@@ -14,7 +14,6 @@ import {
   ContainerRegistrationKeys,
   MedusaError,
   Modules,
-  OrderChangeStatus,
   OrderChangeType,
   PaymentCollectionStatus,
   RefundStatus,
@@ -49,6 +48,7 @@ import { unfinishedBooking, withdrawBooking } from "./courier-booking"
 import { causeOf } from "./errors"
 import { assertHeld, isGivenUp, isHeld } from "./lease"
 import { isUnderWay, workUnderLock, type LockedRun } from "./locks"
+import { closeEmptyReceive, openChanges } from "./open-changes"
 import { hasTwoSummaries, removeTransactions } from "./order-transactions"
 import { PAID_FOR_ORDER_FIELDS, payingPayments } from "./order-view"
 import { redisClient } from "./redis"
@@ -1007,23 +1007,6 @@ function giveBack(
   return refundNow(container, order, payment, { amount, note, refund_reason_id, created_by })
 }
 
-/** The changes of an order that Medusa has open: it takes no other until they are confirmed. */
-export async function openChanges(container: MedusaContainer, orderId: string) {
-  const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
-    entity: "order_change",
-    fields: ["id", "change_type", "actions.amount"],
-    filters: {
-      order_id: orderId,
-      status: [OrderChangeStatus.PENDING, OrderChangeStatus.REQUESTED],
-    },
-  })
-  return data as unknown as {
-    id: string
-    change_type: string | null
-    actions?: ({ amount?: unknown } | null)[] | null
-  }[]
-}
-
 /** Medusa sends the money first, and then can't write it on an order that has a change open. */
 async function refuseOpenChange(container: MedusaContainer, orderId: string): Promise<void> {
   if ((await openChanges(container, orderId)).length > 0) throw refusal(WORDS.openChange)
@@ -1045,12 +1028,14 @@ const orOpenChange =
  * don't have, and a change of the order's total that was opened and never confirmed, which would have
  * every later refund and cancellation of the order refused. It also takes back what a run wrote that was
  * given up and went on after the next. It moves no money. Answers whether it found anything.
+ *
+ * Nothing can be written beside an open change, so a receive with no piece in it is closed first
+ * (ADR 0197).
  */
 async function mendBooks(container: MedusaContainer, order: Order): Promise<boolean> {
+  const open = await closeEmptyReceive(container, order.id)
   // Only a refund and a cancellation open one of this kind, and both hold the lock that this run holds.
-  const stopped = (await openChanges(container, order.id)).filter(
-    ({ change_type }) => change_type === OrderChangeType.CREDIT_LINE
-  )
+  const stopped = open.filter(({ change_type }) => change_type === OrderChangeType.CREDIT_LINE)
   for (const { id, actions } of stopped) {
     assertHeld()
     await container.resolve(Modules.ORDER).deleteOrderChanges(id)

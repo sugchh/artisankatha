@@ -14,6 +14,7 @@ import {
   validateAndTransformQuery,
   type MiddlewareRoute,
 } from "@medusajs/framework/http"
+import { z } from "@medusajs/framework/zod"
 import { retrieveTransformQueryConfig } from "@medusajs/medusa/api/store/carts/query-config"
 import { StoreGetCartsCart } from "@medusajs/medusa/api/store/carts/validators"
 
@@ -39,6 +40,9 @@ import {
 import { refuseUnservedPins } from "../../lib/serviceability"
 import { refuseUnopenedWrites } from "../../lib/store-writes"
 import { requireCashSessionTurnstile, requireCodTurnstile } from "../../lib/turnstile"
+
+/** A bag as its page opens: Medusa's own fields, and from the checkout whether it is paid for already. */
+const OpenedBagQuery = StoreGetCartsCart.extend({ payment: z.literal("true").optional() })
 
 // The store's rules on Medusa's own Store API routes. The first shuts every write that the store
 // didn't open, Medusa's returns and order transfers among them (ADR 0195). A matcher without a method
@@ -170,7 +174,7 @@ export const storeMiddlewares: MiddlewareRoute[] = [
   {
     matcher: "/store/carts/:id/today",
     method: ["POST"],
-    middlewares: [validateAndTransformQuery(StoreGetCartsCart, retrieveTransformQueryConfig)],
+    middlewares: [validateAndTransformQuery(OpenedBagQuery, retrieveTransformQueryConfig)],
   },
   {
     matcher: "/store/carts/:id/line-items",

@@ -1,6 +1,10 @@
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
-import { updateOrderEditAddItemWorkflow } from "@medusajs/medusa/core-flows"
+import {
+  confirmOrderEditRequestWorkflow,
+  orderEditUpdateItemQuantityWorkflow,
+  updateOrderEditAddItemWorkflow,
+} from "@medusajs/medusa/core-flows"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { runSetupStore } from "../../src/scripts/setup-store"
@@ -16,8 +20,9 @@ import { standInShiprocket } from "../helpers/shiprocket"
 jest.setTimeout(300_000)
 
 // Another piece in an order (ADR 0208), on the booted backend: what Edit order takes in and what it
-// refuses, by the piece's GST rate, and what the courier collects and the invoice says of it then. And
-// what no other change of an order takes: a new piece, or another delivery.
+// refuses, by the piece's GST rate and by what cash on delivery goes up to, and what the courier collects
+// and the invoice says of it then. And what no other change of an order takes: a new piece, or another
+// delivery.
 
 const razorpay = standInRazorpay()
 standInShiprocket()
@@ -72,8 +77,15 @@ medusaIntegrationTestRunner({
       /** Edit order opened on an order: what each of its presses answers. */
       const editOf = async (order_id: string) => {
         const edit = `/admin/order-edits/${order_id}`
+        const { data } = await api.get(`/admin/orders/${order_id}?fields=*items`, {
+          headers: admin,
+        })
+        const itemId: string = data.order.items[0].id
         await operator.pressed("/admin/order-edits", { order_id })
         return {
+          /** The piece that was bought. */
+          itemId,
+          bought: (more: Change) => operator.press(`${edit}/items/item/${itemId}`, more),
           add: ({ variant_id }: CreatedPiece, more: Change = {}) =>
             operator.press(`${edit}/items`, { items: [{ variant_id, quantity: 1, ...more }] }),
           change: (actionId: string, more: Change) =>
@@ -321,6 +333,137 @@ medusaIntegrationTestRunner({
         })
         expect(await ahead(cash)).toEqual([1598, [1, 1499]])
         expect((await (await editOf(online)).add(prepaidOnly)).status).toBe(200)
+      })
+
+      describe("and the ₹5,000 that cash on delivery goes up to", () => {
+        /** What an edit answers that would take a cash order past the limit, to this much. */
+        const tooMuch = (total: string) => ({
+          status: 400,
+          said:
+            `This order would come to ${total}. Cash on delivery goes up to ₹5,000. ` +
+            "Have the shopper order the rest online.",
+        })
+        /** An order of this many of one piece, taxed at 5% whatever it costs. */
+        const bagOf = async (price: number, quantity = 1) => ({
+          lines: [{ piece: await desk.piece({ price, gst: "flat_5" }), quantity }],
+        })
+
+        it("lets a bought piece's number and price take a cash order there, and not a paisa past it", async () => {
+          const orderId = await desk.placedCod(await bagOf(2200))
+          const edit = await editOf(orderId)
+
+          expect(answerOf(await edit.bought({ quantity: 3 }))).toEqual(tooMuch("₹6,600"))
+          expect(answerOf(await edit.bought({ quantity: 1, unit_price: 5000.01 }))).toEqual(
+            tooMuch("₹5,000.01")
+          )
+          expect(await ahead(orderId)).toEqual([2200, [1, 2200]])
+
+          expect((await edit.bought({ quantity: 2, unit_price: 2500 })).status).toBe(200)
+          expect((await edit.confirm()).status).toBe(200)
+          expect((await operator.moneyOf(orderId)).total).toBe(5000)
+        })
+
+        it("lets a new piece take a cash order there, and not a paisa past it by its price or its number", async () => {
+          // A saree of ₹2,999 is taxed at 18%, and one of ₹2,001 at 5%.
+          const [dear, cheap] = [
+            await desk.piece({ price: 2999, gst: "apparel_threshold" }),
+            await desk.piece({ price: 2001, gst: "apparel_threshold" }),
+          ]
+          const orderId = await desk.placedCod({ lines: [{ piece: dear }] })
+          const edit = await editOf(orderId)
+
+          expect(answerOf(await edit.add(dear))).toEqual(tooMuch("₹5,998"))
+          expect(await ahead(orderId)).toEqual([2999, [1, 2999]])
+
+          const added = actionOf(await edit.add(cheap))
+          for (const [more, total] of [
+            [{ unit_price: 2001.01 }, "₹5,000.01"],
+            [{ quantity: 2 }, "₹7,001"],
+            [{ unit_price: 2700 }, "₹5,699"],
+          ] as const) {
+            expect(answerOf(await edit.change(added, more))).toEqual(tooMuch(total))
+          }
+
+          // The last of them would have moved its GST to 18% too.
+          expect(await taxOf(orderId, "/preview")).toEqual([
+            ...["CGST 9", "SGST 9"],
+            ...["CGST 2.5", "SGST 2.5"],
+          ])
+          expect(await ahead(orderId)).toEqual([5000, [1, 2999], [1, 2001]])
+          expect((await edit.confirm()).status).toBe(200)
+          expect((await operator.moneyOf(orderId)).total).toBe(5000)
+        })
+
+        it("looks again as the edit is confirmed, which then stays open", async () => {
+          const orderId = await desk.placedCod(await bagOf(2200, 2))
+          const edit = await editOf(orderId)
+          const fewer = actionOf(await edit.bought({ quantity: 1 }))
+          await edit.add(await desk.piece({ price: 2800, gst: "flat_5" }))
+          // Admin's undo of the lower number is Medusa's own.
+          await api.delete(`/admin/order-edits/${orderId}/items/${fewer}`, { headers: admin })
+
+          expect(answerOf(await edit.confirm())).toEqual(tooMuch("₹7,200"))
+
+          expect((await operator.moneyOf(orderId)).total).toBe(4400)
+          expect((await edit.bought({ quantity: 1 })).status).toBe(200)
+          expect((await edit.confirm()).status).toBe(200)
+          expect((await operator.moneyOf(orderId)).total).toBe(5000)
+        })
+
+        it("says what is wrong with the GST first, when both are", async () => {
+          const saree = await desk.piece({ price: 2000, gst: "apparel_threshold" })
+          const orderId = await desk.placedCod({ lines: [{ piece: saree }] })
+          const edit = await editOf(orderId)
+          // Two of them come to ₹5,400, and one that costs more than ₹2,625 is taxed at 18%.
+          const dearer = { quantity: 2, unit_price: 2700 }
+
+          const added = await edit.add(await desk.piece({ price: 3500, gst: "flat_18" }))
+          const changed = await edit.bought(dearer)
+          // What a backend leaves that died after Medusa's own write.
+          const items = [{ id: edit.itemId, ...dearer }]
+          await orderEditUpdateItemQuantityWorkflow(container).run({
+            input: { order_id: orderId, items },
+          })
+          const confirmed = await edit.confirm()
+
+          const another = /^With 2 of them, each .* would cost ₹2,700, which is taxed at 18%/
+          expect([added, changed, confirmed].map(answerOf)).toEqual([
+            { status: 400, said: expect.stringMatching(/^This piece is taxed at 18%/) },
+            { status: 400, said: expect.stringMatching(another) },
+            { status: 400, said: expect.stringMatching(another) },
+          ])
+        })
+
+        it("asks nothing of an order paid online", async () => {
+          const orderId = await desk.placedPrepaid(await bagOf(2200))
+          const edit = await editOf(orderId)
+
+          expect((await edit.bought({ quantity: 3 })).status).toBe(200)
+          expect((await edit.add(await desk.piece({ price: 649, gst: "flat_5" }))).status).toBe(200)
+          expect((await edit.confirm()).status).toBe(200)
+
+          expect((await operator.moneyOf(orderId)).total).toBe(7249)
+        })
+
+        it("lets a cash order that is past it already come down towards it, and no further up", async () => {
+          const orderId = await desk.placedCod(await bagOf(2000))
+          // An order from before the limit held for an edit too: Medusa's own workflows alone.
+          const items = [{ id: (await editOf(orderId)).itemId, quantity: 3 }]
+          await orderEditUpdateItemQuantityWorkflow(container).run({
+            input: { order_id: orderId, items },
+          })
+          await confirmOrderEditRequestWorkflow(container).run({ input: { order_id: orderId } })
+          expect((await operator.moneyOf(orderId)).total).toBe(6000)
+          const edit = await editOf(orderId)
+
+          expect(answerOf(await edit.bought({ quantity: 3, unit_price: 2200 }))).toEqual(
+            tooMuch("₹6,600")
+          )
+          expect((await edit.bought({ quantity: 3, unit_price: 1800 })).status).toBe(200)
+          expect((await edit.confirm()).status).toBe(200)
+
+          expect((await operator.moneyOf(orderId)).total).toBe(5400)
+        })
       })
 
       it("is refused in words on a claim and on an exchange, and nothing changes", async () => {

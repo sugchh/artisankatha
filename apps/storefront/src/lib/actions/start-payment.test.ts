@@ -310,6 +310,59 @@ describe("startPayment and the payment hold", () => {
     expect(reportFailure).not.toHaveBeenCalled()
   })
 
+  describe("of a bag that the checkout's read finds paid for", () => {
+    const CONFIRM = `/store/payment-attempts/${ATTEMPT_ID}/confirm`
+    const settling = { ...attempt, status: "settling", razorpay: null }
+
+    beforeEach(async () => {
+      const read = await vi.mocked(readCheckout)()
+      vi.mocked(readCheckout).mockResolvedValue({ ...read!, paidAttempt: ATTEMPT_ID })
+    })
+
+    it("opens the order before it writes anything to the bag, whatever was typed, at Pay and at Place order", async () => {
+      client.fetch.mockResolvedValue({ ...settling, status: "converted", order: { id: "order_9" } })
+
+      for (const payment_mode of ["razorpay", "cod"]) {
+        await expect(
+          startPayment(null, press({ ...PAY, payment_mode, postal_code: "", address_id: "gone" }))
+        ).rejects.toThrow("NEXT_REDIRECT;/order/confirmed/order_9")
+      }
+      // Settled as the window's confirm settles it, with nothing that a browser signed.
+      expect(client.fetch.mock.calls.map(([path, { body }]) => [path, body])).toEqual([
+        [CONFIRM, {}],
+        [CONFIRM, {}],
+      ])
+      expect(transferBag).not.toHaveBeenCalled()
+      expect(cart.update).not.toHaveBeenCalled()
+      expect(cart.addShippingMethod).not.toHaveBeenCalled()
+    })
+
+    it("goes to the payment-confirming page while there is no order yet, or nobody can say", async () => {
+      client.fetch.mockResolvedValueOnce(settling)
+      client.fetch.mockRejectedValueOnce(new Error("no answer"))
+
+      for (let presses = 0; presses < 2; presses += 1) {
+        await expect(startPayment(null, press(PAY))).rejects.toThrow(
+          `NEXT_REDIRECT;/order/confirmed/pending?attempt=${ATTEMPT_ID}`
+        )
+      }
+      expect(cart.update).not.toHaveBeenCalled()
+      expect(clearCartId).not.toHaveBeenCalled()
+    })
+
+    it("starts afresh with what was typed once the payment goes back, since the bag changed after it", async () => {
+      const refunded = { ...settling, status: "refund_pending", refund_reason: "bag_changed" }
+      client.fetch.mockResolvedValueOnce(refunded)
+
+      expect(await startPayment(null, press(PAY))).toMatchObject({ ok: true, fields: ADDRESS })
+      expect(cart.update).toHaveBeenCalledTimes(1)
+      expect(client.fetch).toHaveBeenLastCalledWith(
+        `/store/carts/${CART_ID}/payment-attempts`,
+        expect.anything()
+      )
+    })
+  })
+
   it("answers a payment start that fails, as a wrong courier password makes it, as a payment to try again, every field kept", async () => {
     client.fetch.mockRejectedValue(
       new FetchError("An unknown error occurred.", "Internal Server Error", 500)
