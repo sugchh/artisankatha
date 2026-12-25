@@ -42,19 +42,26 @@ export type Checkout = Readonly<{
   address: AddressValues | null
   /** The addresses the account keeps, the default first. */
   saved: readonly SavedAddress[]
+  /** The attempt whose payment is there, while no order is made of it yet (ADR 0196), or null. */
+  paidAttempt: string | null
 }>
 
 /**
  * The checkout of the shopper who is signed in, or null when nobody is. The page reads the bag as of
- * today as it opens (ADR 0194). A press of Pay reads it as it stands, and the backend looks again.
+ * today as it opens (ADR 0194), and so does a press of Pay or Place order, since that read alone says
+ * whether the bag is paid for already (ADR 0196).
  */
 export async function readCheckout(asOf?: BagAsOf): Promise<Checkout | null> {
   // Three reads that don't wait for each other.
-  const cartRead = asOf === "today" ? openCart(OWNER_AND_ADDRESS) : readCart(OWNER_AND_ADDRESS)
+  const cartRead =
+    asOf === "today"
+      ? openCart(OWNER_AND_ADDRESS, { payment: true })
+      : readCart(OWNER_AND_ADDRESS).then((cart) => ({ cart, paidAttempt: null }))
   const reads = [readCustomer(), cartRead, readSavedAddresses()] as const
-  const [customer, cart, saved] = await Promise.all(reads)
+  const [customer, { cart, paidAttempt }, saved] = await Promise.all(reads)
   if (!customer) return null
   return {
+    paidAttempt,
     customer,
     bag: cart ? toBag(cart) : null,
     saved,
