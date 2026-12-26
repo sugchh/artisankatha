@@ -1197,7 +1197,7 @@ medusaIntegrationTestRunner({
           await eventsHaveRun()
           expect(await page(order)).toEqual({ started: [500], owed: 1098 })
           expect(await cancelledEmail(order)).toContain(
-            "We've started a refund of ₹500. The other ₹1,098 you paid goes back to the account you paid from too"
+            "We sent back ₹500 earlier. The refund of the other ₹1,098 hasn't started yet. It goes to the account you paid from."
           )
           razorpay.refundMode(order.razorpay_order, "processed")
           later(11 * MINUTE)
