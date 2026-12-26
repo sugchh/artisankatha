@@ -86,3 +86,13 @@ export const PaymentAttemptResponse = z.object({
 })
 
 export type PaymentAttemptDTO = z.output<typeof PaymentAttemptResponse>
+
+// GET /store/carts/:id/order (ADR 0203): the order that a bag became, for a page that was drawn from the bag
+// and may stand open after it. `paid_attempt` is there while Razorpay holds the bag's payment and no order is
+// made of it yet, with `paid` as above. It answers the bag's own customer alone.
+export const BagOrderResponse = z.object({
+  order: z.object({ id: z.string().min(1) }).nullable(),
+  paid_attempt: PaymentAttemptResponse.optional(),
+})
+
+export type BagOrderDTO = z.output<typeof BagOrderResponse>

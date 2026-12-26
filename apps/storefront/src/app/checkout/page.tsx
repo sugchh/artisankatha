@@ -142,6 +142,9 @@ export default async function CheckoutPage() {
           agreement={<Agreement />}
           turnstile={siteKey ? { siteKey, action: COD_TURNSTILE_ACTION } : null}
         >
+          {/* The bag that this page was drawn from. The browser may hold another by the time of a press,
+              which another tab filled, and this page never pays for that one (ADR 0203). */}
+          <input type="hidden" name="bag" value={bag.id} />
           {/* The total this page shows. Place order sends it, and the store refuses the order when
               the bag comes to another (ADR 0100). */}
           {due === null ? null : <input type="hidden" name="total" value={due} />}
