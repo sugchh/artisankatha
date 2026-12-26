@@ -16,7 +16,8 @@ import {
 } from "../stack/addresses"
 
 // A shopper whose bags, holds and cash orders are made through the Store API, as on another device of
-// theirs, before or while a page of the checkout stands open (limits.spec.ts, in-view.spec.ts).
+// theirs, before or while a page of the checkout stands open (limits.spec.ts, in-view.spec.ts,
+// second-tab.spec.ts).
 
 /** The repo's root, where compose.yaml names the stack's Postgres. */
 const ROOT = path.resolve(__dirname, "../../..")
@@ -115,11 +116,12 @@ export async function shopperOf(request: APIRequestContext, piece: string) {
         expect(deleted.ok(), await deleted.text()).toBe(true)
       }
     },
-    /** A cash order of one of the piece. */
-    async cashOrder() {
+    /** A cash order of one of the piece. Answers the id of the bag that it was. */
+    async cashOrder(): Promise<string> {
       const { id, total } = await bag(1)
       const body = { provider: "cod", total_paise: Math.round(total * 100) }
       await store(`/store/carts/${id}/payment-attempts`, body)
+      return id
     },
     /** Pay pressed for a bag on another device, so many times, its window left open: when its hold ends. */
     async openPayment({ id, total }: Awaited<ReturnType<typeof bag>>, presses = 1): Promise<Date> {

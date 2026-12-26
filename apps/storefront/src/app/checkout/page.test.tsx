@@ -80,6 +80,14 @@ describe("the checkout of a bag that promotions leave nothing to pay for", () =>
   })
 })
 
+// The store's own (ADR 0203): the browser may hold another bag by the time of a press.
+it("has its form carry the bag that the page was drawn from, beside the total that it shows", async () => {
+  const { children } = await formOf(paise(125_000), paise(9_900))
+  expect(renderToStaticMarkup(children)).toBe(
+    '<input type="hidden" name="bag" value="cart_01"/><input type="hidden" name="total" value="134900"/>'
+  )
+})
+
 describe("the checkout as it opens", () => {
   it("shows today's bag, and reads the delivery once the bag has come to today's prices (ADR 0194)", async () => {
     const order: string[] = []

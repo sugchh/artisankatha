@@ -46,7 +46,7 @@ import {
   type DeliveryLookupAnswer,
 } from "@/lib/checkout"
 import { confirmingPagePath, orderPagePath } from "@/lib/confirming"
-import { confirmAttempt, isBrowsersFault, startAttempt } from "@/lib/data/attempt"
+import { confirmAttempt, isBrowsersFault, readBagOrder, startAttempt } from "@/lib/data/attempt"
 import { readCheckout, readPayments } from "@/lib/data/checkout"
 import { readDelivery } from "@/lib/data/delivery"
 import { readOnlineClosed, readPaymentOpenUntil, readPressClosed } from "@/lib/data/online-payment"
@@ -67,8 +67,11 @@ import { askedClaim, toHandoff, type Handoff } from "@/lib/razorpay"
 import { reportFailure } from "@/lib/report"
 import { transferBag } from "@/lib/sign-in"
 
+const BAG_CHANGED = "Your bag has changed. Go back to your bag and check it."
+
 // What a press says when it can't go on, under the button.
 const REFUSALS = {
+  bag: { code: "bag_changed", message: BAG_CHANGED },
   gone: {
     code: "address_gone",
     message: "That address is no longer in your account. Choose another, or add a new address.",
@@ -141,8 +144,6 @@ export type DeliveryLookupState =
   | PinLookupFailure
   | Readonly<{ ok: false; code: "bag_changed" | GuardCode; message: string; pincode: string }>
   | null
-
-const BAG_CHANGED = "Your bag has changed. Go back to your bag and check it."
 
 /**
  * The checkout's PIN code lookup: the island posts the PIN code its field holds once it has six
@@ -298,9 +299,13 @@ async function takesCash(cartId: string, pincode: string): Promise<boolean> {
   }
 }
 
-/** The bag is an order now: this browser forgets the cart, and the order's page opens. */
-async function openOrder(orderId: string): Promise<never> {
-  await clearCartId()
+/**
+ * The bag is an order now: this browser forgets it, and the order's page opens. A bag that the shopper has
+ * filled since stays. The header is drawn again, since what it says of the bag is as old as the page.
+ */
+async function openOrder(orderId: string, cartId: string): Promise<never> {
+  await clearCartId(cartId)
+  refresh()
   redirect(orderPagePath(orderId))
 }
 
@@ -308,8 +313,8 @@ async function openOrder(orderId: string): Promise<never> {
  * Opens what became of a payment that a press found (ADR 0196): its order, or the payment-confirming page
  * while there is none yet, which keeps the bag until there is. Comes back when nobody has paid.
  */
-async function openPaid({ attempt_id, order, paid }: PaymentAttemptDTO): Promise<void> {
-  if (order) await openOrder(order.id)
+async function openPaid({ attempt_id, cart_id, order, paid }: PaymentAttemptDTO): Promise<void> {
+  if (order) await openOrder(order.id, cart_id)
   if (paid) redirect(confirmingPagePath(attempt_id))
 }
 
@@ -422,7 +427,19 @@ async function openOrderMade(formData: FormData): Promise<void> {
   const body: PaymentAttemptBody = { provider, total_paise: shownTotal(formData) ?? 0 }
   const check = field(formData, "turnstile_token")
   const made = await startAttempt(bagId, body, bearer({ token }), check).catch(() => null)
-  if (made?.order) await openOrder(made.order.id)
+  if (made?.order) await openOrder(made.order.id, made.cart_id)
+}
+
+/**
+ * Opens what became of the bag that a page was drawn from, when the browser holds another one by now, or none
+ * (ADR 0203): the order that another tab opened, or a payment for it that is there, which is settled first.
+ * It starts nothing. Comes back when the bag became neither, and when it isn't the shopper's or doesn't
+ * exist, which nothing here tells apart.
+ */
+async function openWhatBecameOf(cartId: string, as: Bearer): Promise<void> {
+  const { order, paid_attempt } = await readBagOrder(cartId, as)
+  if (order) await openOrder(order.id, cartId)
+  if (paid_attempt) await openPaidFirst(paid_attempt.attempt_id)
 }
 
 /** What Pay's answer says of the hold it started: the deadline counted on this server's clock. */
@@ -442,6 +459,8 @@ function holdOf(attempt: PaymentAttemptDTO): PaymentHold {
  * and every refusal with every field as it was typed. The backend asks the courier about the
  * delivery PIN code and reads the pause at each start, and its refusal comes back in the shared
  * words. Of two presses at once, the one that comes second opens the order that the first one made.
+ * So does a press in a tab that stayed open while another one ordered the bag, and a page of an older bag
+ * never pays for the one that the browser holds now (ADR 0203).
  */
 export async function startPayment(
   _previous: PaymentState,
@@ -468,6 +487,13 @@ async function pressed(formData: FormData): Promise<PaymentState> {
   if (!token) redirect(signInPath("/checkout"))
   const checkout = await readCheckout("press")
   if (!checkout) redirect(signInPath("/checkout"))
+  const { bag, customer } = checkout
+  // The cart is the shopper's once they claimed it, so every call about it carries their token (ADR 0098).
+  const as = bearer({ token })
+  // A page that was drawn before the form named its bag names none, and is taken for the browser's own.
+  const drawnFrom = formData.has("bag") ? field(formData, "bag") : null
+  const isOfAnotherBag = drawnFrom !== null && drawnFrom !== bag?.id
+  if (isOfAnotherBag) await openWhatBecameOf(drawnFrom, as)
   if (checkout.paidAttempt) await openPaidFirst(checkout.paidAttempt)
 
   const typed = addressValuesOf(formData)
@@ -475,6 +501,11 @@ async function pressed(formData: FormData): Promise<PaymentState> {
   const opened = checkoutChoice(checkout.address, checkout.customer, checkout.saved).defaults
   const fields = formData.get("address_id") ? { ...opened, phone: typed.phone } : typed
   const refuse = (refusal: PressRefusal) => ({ ok: false, ...refusal, fields }) as const
+  if (isOfAnotherBag && bag) {
+    // The page is drawn again, as the page of the bag that the browser holds.
+    refresh()
+    return refuse(REFUSALS.bag)
+  }
   const choice = chooseAddress(formData, checkout)
   if (choice === "gone") {
     // Deleted since the page opened: the page reads the account again, without it.
@@ -492,14 +523,11 @@ async function pressed(formData: FormData): Promise<PaymentState> {
     return { ok: false, code: "invalid_address", message, errors, fields }
   }
 
-  const { bag, customer } = checkout
   if (!bag) await openOrderMade(formData)
   if (!bag || bag.count === 0) redirect("/bag")
   // Medusa names the way to deliver, and the store takes the one it offers.
   const delivery = await readDelivery()
   if (!delivery) return refuse(REFUSALS.delivery)
-  // The cart is the shopper's once they claimed it, so every call about it carries their token (ADR 0098).
-  const as = bearer({ token })
 
   // Written whole, and twice: Medusa replaces an address, and the bill goes where the parcel goes.
   const written = addressBody(parsed.data)
@@ -591,7 +619,7 @@ async function confirm(attemptId: string, body: PaymentAttemptConfirmBody): Prom
     return "unconfirmed"
   }
   // On time, or late with the pieces still free: the order (ADR 0137).
-  if (confirmed.order) await openOrder(confirmed.order.id)
+  if (confirmed.order) await openOrder(confirmed.order.id, confirmed.cart_id)
   // Holding, settling, or past its deadline with a late payment still able to reach it.
   if (attemptMaySettle(confirmed)) return "unconfirmed"
   const { refund_reason = "bag_changed" } = confirmed

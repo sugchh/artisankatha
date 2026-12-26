@@ -102,6 +102,37 @@ medusaIntegrationTestRunner({
         expect(orders[0]?.customer_id).toBe((await seenBy(cart, asha)).data.cart.customer.id)
       })
 
+      // The store's own (ADR 0203): a page that was drawn from a bag asks for the order that it became.
+      it("names the order it became to its customer alone, and anyone else hears what they hear of a cart that doesn't exist", async () => {
+        const { cart, asha, bela, stranger } = await ashasCart()
+        const missing = "cart_01KD000000000000000000000Z"
+        const orderOf = (id: string, who: Caller) => api.get(`/store/carts/${id}/order`, who)
+        /** All that an answer holds but its time, with the cart it was asked about taken out of its words. */
+        const heard = async (id: string, who: Caller) => {
+          const { status, data, headers } = await orderOf(id, who)
+          const { date: _date, etag: _etag, ...rest } = headers
+          return JSON.stringify({ status, data, rest }).replaceAll(id, "the cart")
+        }
+        const nothingHeard = async () => {
+          for (const who of [bela, stranger]) {
+            const of = await heard(missing, who)
+            expect(of).toContain("Cart with id 'the cart' not found")
+            expect(await heard(cart, who)).toBe(of)
+          }
+        }
+
+        expect(await orderOf(cart, asha)).toMatchObject({ status: 200, data: { order: null } })
+        await nothingHeard()
+
+        await holdForCash(cart)
+        const { data } = await api.post(`/store/carts/${cart}/complete`, {}, asha)
+
+        expect(await orderOf(cart, asha)).toMatchObject({
+          ...{ status: 200, data: { order: { id: data.order.id } } },
+        })
+        await nothingHeard()
+      })
+
       it("keeps its lines when another cart's address names one of them (Issue 42)", async () => {
         const { cart, variant, asha, stranger } = await ashasCart()
         const [line] = (await seenBy(cart, asha)).data.cart.items
