@@ -19,7 +19,7 @@ import {
 import { FetchError } from "@medusajs/js-sdk"
 import { refresh } from "next/cache"
 import { headers } from "next/headers"
-import { redirect } from "next/navigation"
+import { redirect, unstable_rethrow } from "next/navigation"
 import { z } from "zod"
 
 import { field } from "@/lib/account"
@@ -96,8 +96,7 @@ const REFUSALS = {
   },
   window: {
     code: "window_needed",
-    message:
-      "The payment window didn't open, so nothing is ordered. Try again, or choose cash on delivery.",
+    message: "The payment window didn't open. Try again, or choose cash on delivery.",
   },
   presses: {
     code: "rate_limited",
@@ -599,6 +598,23 @@ async function pressed(formData: FormData): Promise<PaymentState> {
   }
 }
 
+/** The attempt once the backend has settled it with Razorpay, or null when the confirm fails. */
+async function settledAttempt(
+  attemptId: string,
+  body: PaymentAttemptConfirmBody,
+  as: Bearer
+): Promise<PaymentAttemptDTO | null> {
+  try {
+    return await confirmAttempt(attemptId, body, as)
+  } catch (error) {
+    // The job that finishes late payments settles one that Razorpay holds all the same (ADR 0138). A
+    // refusal of what the browser sent is no report: any browser can send it, as often as it likes (ADR
+    // 0150).
+    if (!isBrowsersFault(error, attemptId)) reportFailure("checkout_confirm_failed", error)
+    return null
+  }
+}
+
 /** Where a confirm that made no order leaves the payment. */
 type Unsettled = "changed" | "unconfirmed"
 
@@ -613,19 +629,10 @@ type Unsettled = "changed" | "unconfirmed"
  */
 async function confirm(attemptId: string, body: PaymentAttemptConfirmBody): Promise<Unsettled> {
   const token = await readSessionToken()
-  // The payment-confirming page asks for the sign-in again, and then follows the attempt.
-  if (!token) return "unconfirmed"
-  let confirmed: PaymentAttemptDTO
-  try {
-    confirmed = await confirmAttempt(attemptId, body, bearer({ token }))
-  } catch (error) {
-    // The shopper has paid, so a confirm that fails never reads as a failed payment: the job that
-    // finishes late payments settles one that Razorpay holds all the same (ADR 0138). A session
-    // Medusa no longer takes is asked for again on the payment-confirming page. A refusal of what the
-    // browser sent is no report: any browser can send it, as often as it likes (ADR 0150).
-    if (!isBrowsersFault(error, attemptId)) reportFailure("checkout_confirm_failed", error)
-    return "unconfirmed"
-  }
+  const confirmed = token && (await settledAttempt(attemptId, body, bearer({ token })))
+  // The shopper has paid, so a confirm that fails never reads as a failed payment. The payment-confirming
+  // page asks for the sign-in again when the session has ended, and then follows the attempt.
+  if (!confirmed) return "unconfirmed"
   // On time, or late with the pieces still free: the order (ADR 0137).
   if (confirmed.order) await openOrder(confirmed.order.id, confirmed.cart_id)
   // Holding, settling, or past its deadline with a late payment still able to reach it.
@@ -642,16 +649,60 @@ async function confirm(attemptId: string, body: PaymentAttemptConfirmBody): Prom
  * back, since the bag changed after it, and the press then starts afresh.
  */
 async function openPaidFirst(attemptId: string): Promise<void> {
-  if ((await confirm(attemptId, {})) === "changed") return
-  // Back then asks the store for the checkout again, and never shows this one with its Pay.
+  if ((await confirm(attemptId, {})) !== "changed") openConfirming(attemptId)
+}
+
+/**
+ * The payment-confirming page. Back then asks the store for the checkout again, and never shows this one
+ * with its Pay.
+ */
+function openConfirming(attemptId: string): never {
   refresh()
   redirect(confirmingPagePath(attemptId))
 }
 
+/** Whether what the browser sent can be an attempt's id, which goes into a path. */
+const isAttemptId = (sent: unknown): sent is string =>
+  typeof sent === "string" && isMedusaId(sent, "pa")
+
 /** After the window: confirms the payment Razorpay handed back, with the fields it signed. */
 export async function finishPayment(attemptId: unknown, sent: unknown): Promise<Unsettled> {
   const claim = askedClaim(sent)
-  // The browser can send anything, so the id is checked before it goes into a path.
-  if (!claim || typeof attemptId !== "string" || !isMedusaId(attemptId, "pa")) return "unconfirmed"
+  if (!claim || !isAttemptId(attemptId)) return "unconfirmed"
   return confirm(attemptId, claim)
+}
+
+/**
+ * What the checkout asks once its payment window is gone and handed no payment back: closed by the shopper,
+ * or never opened (ADR 0203). They may have paid all the same, in another tab or at the bank. An order opens,
+ * and a payment that isn't one yet opens the payment-confirming page. Comes back with "unpaid" once the store
+ * knows that nobody has paid and nothing is ordered, with "unknown" while nobody can say, and with "changed"
+ * when the payment goes back since the bag isn't what it was for any more. It never fails: the page then
+ * says no more than it knows.
+ */
+export async function lookForPayment(
+  attemptId: unknown
+): Promise<"unpaid" | "unknown" | "changed"> {
+  const token = await readSessionToken()
+  if (!token || !isAttemptId(attemptId)) return "unknown"
+  const as = bearer({ token })
+  const attempt = await settledAttempt(attemptId, {}, as)
+  if (!attempt) return "unknown"
+  if (attempt.order) await openOrder(attempt.order.id, attempt.cart_id)
+  if (attempt.refund_reason === "bag_changed") return "changed"
+  // Only a payment makes an attempt settle, and that page says why another one goes back.
+  if (attempt.status === "settling" || attempt.refund_reason) openConfirming(attemptId)
+  // Its hold is over or another press took its place, such as a cash order's, so the bag may be an order.
+  if (attempt.status === "expired") {
+    try {
+      await openWhatBecameOf(attempt.cart_id, as)
+    } catch (error) {
+      unstable_rethrow(error)
+      // Its order is being made that very moment, and the next press waits for it (ADR 0203).
+      const isBusy = error instanceof FetchError && error.status === 409
+      if (!isBusy) reportFailure("checkout_confirm_failed", error)
+      return "unknown"
+    }
+  }
+  return attempt.unread ? "unknown" : "unpaid"
 }

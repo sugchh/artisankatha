@@ -453,11 +453,12 @@ export const REFUND_ATTEMPT_STATUSES: readonly PaymentAttemptStatus[] = [
  * once it does (ADR 0190), and whether Razorpay has yet to take that refund (ADR 0200). An attempt that is
  * settling is becoming an order, and one that ended has nothing to pay, so neither opens Razorpay's window.
  * Nor does one that whoever asked found `paid` (ADR 0196), whatever its status: the answer says so until
- * there is the order.
+ * there is the order. One that was asked about while Razorpay was `unread` says that too, since it may be
+ * paid (ADR 0203).
  */
 export function attemptAnswer(
   attempt: AttemptSource,
-  { paid = false }: Readonly<{ paid?: boolean }> = {}
+  { paid = false, unread = false }: Readonly<{ paid?: boolean; unread?: boolean }> = {}
 ): PaymentAttemptDTO {
   const amount = paise(attempt.amount_paise)
   const orderId =
@@ -478,6 +479,7 @@ export function attemptAnswer(
       orderId && keyId ? { key_id: keyId, order_id: orderId, amount, currency: "INR" } : null,
     order: attempt.order_id ? { id: attempt.order_id } : null,
     ...(paid && !attempt.order_id && { paid }),
+    ...(unread && { unread }),
     ...(REFUND_ATTEMPT_STATUSES.includes(attempt.status) && {
       refund_reason: refundReasonOf(attempt.last_error),
     }),
