@@ -692,6 +692,21 @@ export function refundsToFinish(
 }
 
 /**
+ * Whether the job goes on looking at an order's refunds by itself, and so goes on giving back what a cancelled
+ * one kept. It finds an order by its cancellation and its refunds of the last 30 days (refund-job.ts), and
+ * looks while something of it is no older. A refund that waits for the operator has it look for longer
+ * (`ordersToTellOf`).
+ */
+export function isStillLookedAt(order: RefundOrder, now: Date): boolean {
+  const isRecent = (at?: Instant | null) =>
+    Boolean(at) && now.getTime() - time(at!) <= REFUND_LOOK_BACK_MS
+  const refunds = payingPayments(order).flatMap((payment) => present(payment.refunds))
+  const isFound =
+    isRecent(order.canceled_at) || refunds.some(({ created_at }) => isRecent(created_at))
+  return isFound && refundWork(order).some(({ since }) => isRecent(since))
+}
+
+/**
  * The orders of the refunds that wait for the operator which this run looks at, to tell of them again (ADR
  * 0200). It has no end, unlike the job's other looks.
  */

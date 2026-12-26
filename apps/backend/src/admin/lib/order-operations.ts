@@ -15,11 +15,11 @@ import {
 import type { HttpTypes } from "@medusajs/framework/types"
 
 // The Order operations widget's words and its Create shipment form (ADR 0141): what each shipment
-// stage reads as, a cancelled order's line, the lines of a refund that waits for the operator (ADRs 0199
-// and 0200), a credit note's line and each document's download (ADR 0144), what the widget reads the order
-// again on, the parcel fields the dialog opens with, and the body it posts. The rules stay with the shared
-// `ShipmentBody` and the route: the form reads the schema before a press only to name, in the dialog's
-// words, what the route would refuse.
+// stage reads as, a cancelled order's line and what it has still to refund, the lines of a refund that waits
+// for the operator (ADRs 0199 and 0200), a credit note's line and each document's download (ADR 0144), what
+// the widget reads the order again on, the parcel fields the dialog opens with, and the body it posts. The
+// rules stay with the shared `ShipmentBody` and the route: the form reads the schema before a press only to
+// name, in the dialog's words, what the route would refuse.
 
 /** Where a shipment stands, as the operator reads it. */
 export const STAGE_LABELS: Record<ShipmentStage, string> = {
@@ -110,6 +110,20 @@ export function cancelledLineOf(dto: OrderOperationsDTO): string | null {
   return dto.cancelled_at
     ? `This order was cancelled on ${formatDay(istDate(new Date(dto.cancelled_at)))}, so there's nothing to ship.`
     : null
+}
+
+/**
+ * What a cancelled order has still to refund, and who sends it: the store by itself, or the operator once it
+ * has stopped trying (ADR 0200).
+ */
+export function stillToRefundLineOf({
+  amount_paise,
+  tries_again,
+}: NonNullable<OrderOperationsDTO["still_to_refund"]>): string {
+  const next = tries_again
+    ? "The store tries again by itself."
+    : "The store has stopped trying. Press Refund."
+  return `${formatINR(amount_paise)} still to refund. ${next}`
 }
 
 /**

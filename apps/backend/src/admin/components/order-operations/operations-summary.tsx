@@ -17,6 +17,7 @@ import {
   creditNoteLineOf,
   documentHref,
   failedRefundLineOf,
+  stillToRefundLineOf,
   unsentRefundLineOf,
   whenOf,
 } from "../../lib/order-operations"
@@ -27,11 +28,12 @@ import {
 // stage and the step that failed while its steps are unfinished, then its Shiprocket order and the
 // fulfilment's AWB, label, tracking link and dates, and the courier's last status (ADR 0143). Only
 // what the order has is listed. A cancelled order says so first, in place of the promise, the phone
-// confirmation and an e-way bill still needed: there is nothing to ship. A parcel that came back says
-// first that its pieces are to be received (ADR 0192). Above the list too is each refund that waits for the
-// operator, with a Dismiss that ends its daily report (ADR 0200): one that Razorpay failed, with its Send it
-// again (ADR 0199), since Admin's own Refund is off once a payment was refunded in full, and one that never
-// reached Razorpay.
+// confirmation and an e-way bill still needed: there is nothing to ship. Above that is what it has still to
+// refund (ADR 0200), since Medusa's own message of a cancellation is green either way. A parcel that came
+// back says first that its pieces are to be received (ADR 0192). Above the list too is each refund that waits
+// for the operator, with a Dismiss that ends its daily report (ADR 0200): one that Razorpay failed, with its
+// Send it again (ADR 0199), since Admin's own Refund is off once a payment was refunded in full, and one that
+// never reached Razorpay.
 
 type Row = Readonly<{ label: string; value: ReactNode }>
 
@@ -248,17 +250,20 @@ export function OperationsSummary({
   sendAgain: RefundPress
   dismiss: RefundPress
 }>) {
-  const said = cancelledLineOf(dto) ?? cameBackLineOf(dto)
+  const said = [
+    dto.still_to_refund && stillToRefundLineOf(dto.still_to_refund),
+    cancelledLineOf(dto) ?? cameBackLineOf(dto),
+  ].filter((line) => line != null)
   const dismissing = { label: "Dismiss", on: dismiss }
   return (
     <>
-      {said ? (
-        <div className="px-6 py-4">
+      {said.map((line) => (
+        <div key={line} className="px-6 py-4">
           <Text size="small" leading="compact">
-            {said}
+            {line}
           </Text>
         </div>
-      ) : null}
+      ))}
       {dto.failed_refunds?.map((refund) => (
         <WaitingRefund
           key={refund.id}

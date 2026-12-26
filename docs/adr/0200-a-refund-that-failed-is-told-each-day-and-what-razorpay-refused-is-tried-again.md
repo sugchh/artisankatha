@@ -89,3 +89,26 @@ Two kinds of an order's refund don't go, and nothing sends them by itself: one p
 - An order's other `refund_failed` reports open an issue each day too, such as a cancelled order's refund that Razorpay goes on refusing.
 - Cancel order reads the list once for each payment by Razorpay, beside its look at Razorpay.
 - One migration, `refunds`: a new table, which nothing that runs before it reads.
+
+## What a cancelled order has still to refund
+
+Medusa cancels an order whether or not Razorpay takes its refund, and its own message in Admin is green either way. The follow-up job gives the money back later, and tells of each try that fails (ADR 0191). But whoever had just pressed Cancel order read on the order's page only that it was cancelled, and could take the money for gone.
+
+- **Order operations says it first:** "₹1,650 still to refund. The store tries again by itself." The press answers as before, since the order is cancelled, and Medusa's message can't be reworded.
+- **It is what the order's payments by Razorpay have left,** the amount that the shopper reads on their page (`leftToGiveBack`, `lib/order-view.ts`). Cash, and a part that was marked as paid, aren't in it: the store tries neither, and the operator sends them by UPI. A refund that the bank failed isn't either, since it has a line of its own with Send it again. So no two lines name the same money.
+- **Once the job has stopped it says:** "₹1,650 still to refund. The store has stopped trying. Press Refund." That is 30 days after the cancellation. The words go by the job's own rule (`isStillTried`, `lib/waiting-refunds.ts`), so they are the first ones again when the job has a new reason to look: a press of Refund that had no answer, or a refund on the list above, which has it look each day. Such a look gives back everything that the order has left.
+- **Refund takes the amount that the line names.** Admin's form starts with the whole payment, which is too much when a part went back before. The press is refused with the right amount, as before, and it no longer says that the store sends that by itself once it has stopped. Of cash it says that the operator sends it by UPI, and less than Razorpay's least refund counts as gone.
+- **It goes by itself once the money has gone.** The widget reads the order again each minute while the line is there, and has the page read it again when the line goes. So the job's refund shows under Payments too, without a reload.
+- **A refund that went while its answer was lost** counts as still to go until the store's next look finds it, within about 15 minutes. So does one that the bank failed before the store had heard that Razorpay took it. Nothing asks the operator to press meanwhile, and a press sends no second one.
+
+### Tests
+
+- `waiting-refunds.spec.ts` has it on the booted backend: refused at Cancel order and then given back by the job; beside a part that was marked as paid, in cash, and beside a refund that the bank failed; after the 30 days, when Refund sends it; and each reason that has the job look for longer. `refund-work.unit.spec.ts` has the edges of the 30 days.
+- The browser's `order-operations.spec.ts` cancels an order while Razorpay refuses, and sees the line go without a reload.
+- Tried on 26 December 2026 in Razorpay's Test Mode, on two orders of which ₹1 had gone back before. Each refund of Cancel order was asked for with more than was paid on its way out, so Razorpay itself refused it: Medusa's message was green, and the line named the rest, at 390 and at 1,280 px. The job's own run gave back the first order's, and the line went from the page that had stood open since. The second order was put back 31 days in the database: the words were the later ones, and Refund sent the rest.
+
+### Considered options
+
+- An error for the press of Cancel order when Razorpay refuses. Rejected: the order is cancelled and its pieces are on sale again, and whoever reads an error presses again.
+- A button beside the line. Rejected: Admin's Refund is there for as long as the payment has something left, and sends it.
+- Asking Razorpay for its list each time the panel is read. Rejected: the job does so within minutes, and the page would wait for Razorpay each time.
