@@ -104,8 +104,8 @@ export function settleWindowEnd({
 /**
  * The deadline of an attempt after a try that made no order of it, from the attempt as the try found it
  * (ADR 0210). A try holds the pieces for as long as it may take. After it they are held until two minutes
- * past the deadline that the attempt was made with at the most, or until where the deadline stood, when a
- * visit of the job's had put it further.
+ * past the deadline that the attempt was made with at the most, or until where the deadline stood, when a try
+ * that broke off had left it further. A visit of the job's is a try like any other.
  */
 export function deadlineAfterTry(
   { created_at, expires_at }: Readonly<{ created_at: Date | string; expires_at: Date | string }>,

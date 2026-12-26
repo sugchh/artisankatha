@@ -217,6 +217,9 @@ module.exports = defineConfig({
     // The store's own pages module: each save of a page the operator edits in Admin (ADR 0175). No
     // setting either.
     { resolve: "./src/modules/pages" },
+    // The store's own refunds module: the refunds that wait for the operator (ADR 0200). No setting
+    // either.
+    { resolve: "./src/modules/refunds" },
     { resolve: "@medusajs/medusa/fulfillment", options: { providers: [shiprocket] } },
     { resolve: "@medusajs/medusa/payment", options: { providers: [cod, ...razorpay] } },
     { resolve: "@medusajs/medusa/tax", options: { providers: [gst] } },
