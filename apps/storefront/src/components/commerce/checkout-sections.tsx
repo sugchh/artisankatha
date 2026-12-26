@@ -97,9 +97,10 @@ export function DeliverySection({
 
 /**
  * The Payment section: the total the page adds, the line for a shopper inside Instagram or Facebook
- * (ADR 0212), then a card for each way to pay that the store's region offers. Cash on delivery waits for the PIN code's answer, and says why while it isn't
- * offered, as paying online does while it is closed. A choice says which way the shopper chose; the island keeps it. Once cash on delivery
- * is chosen and offered, its security check runs inside its card, under its words (ADR 0135).
+ * (ADR 0212), then a card for each way to pay that the store's region offers. Cash on delivery waits for
+ * the PIN code's answer, and says why while it isn't offered, as paying online does while it is closed. A
+ * choice says which way the shopper chose; the island keeps it. Once cash on delivery is chosen and offered,
+ * its security check runs inside its card, under its words (ADR 0135).
  */
 export function PaymentSection({
   choices,
