@@ -139,6 +139,7 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 - What the checkout answers to Pay or Place order comes into view as it appears, on a phone with the button at the foot of the screen too: why the press was refused, and what the payment window is waiting for. Until now it could stand below the screen, and the press seemed to do nothing.
 - The page that says "Something went wrong on our side" asks "Were you paying?" on a computer too, and points to the email that says whether the payment came. Until now only a phone showed it.
 - A shopper with the checkout open in several tabs gets to their order from each of them. Once one tab has paid, or ordered in cash, Pay and Place order in any other open that order, and a new bag that the shopper has begun since stays in the header. Until now the other tabs opened an empty bag. A page of an older bag that made no order says "Your bag has changed. Go back to your bag and check it.", shows the new bag's total, and orders nothing at that press.
+- Closing the payment window in one tab opens the order that the shopper paid for in another, or placed there in cash. The checkout asks the store first, with "Checking payment" on Pay. When nobody has paid, or the store can't tell, it says "You closed the payment window. If you haven't paid in another tab, press Pay to open it again." Until now it said at once that nothing was ordered, though an order could be there. A payment window that doesn't open says that nothing is ordered only once the store has checked it.
 
 ### Removed
 
