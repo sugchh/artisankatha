@@ -37,7 +37,7 @@ A press of Refund for its amount still sends it, and says in words that it sent 
 
 ### Considered
 
-- The job sends it and only tells. Rejected: above.
+- The job goes on sending it, and tells. Rejected: above.
 - Admin's Refund alone. Rejected: Medusa turns it off where it is needed most.
 - A question before the button sends, as the gate of ADR 0198 asks. Rejected: the button is on one refund that failed, and names what is still to go, so it can't be a slip about another amount.
 - Razorpay's `refund.failed` event. Not yet: it needs a setting in Razorpay's dashboard, and one that is lost would need the job all the same. The job's look finds one within the hour in the refund's first three days, and within a day after them.
