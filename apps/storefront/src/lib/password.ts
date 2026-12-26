@@ -1,11 +1,16 @@
-import { TURNSTILE_TOKEN_HEADER } from "@artisankatha/shared"
+import {
+  PasswordLinkResponse,
+  TURNSTILE_TOKEN_HEADER,
+  type PasswordLinkDTO,
+} from "@artisankatha/shared"
 import { z } from "zod"
 
-import { claimsOf, customerIdOf } from "@/lib/account"
-import { clientIpHeaders } from "@/lib/medusa/request"
+import { claimsOf, customerIdOf, isToken } from "@/lib/account"
+import { OPENING_DEADLINE_MS, clientIpHeaders, isUnauthorized } from "@/lib/medusa/request"
 import { medusa } from "@/lib/medusa/sdk"
+import { RESET_TOKEN_MAX } from "@/lib/password-form"
 
-// Sign in with a password, and set a new one through a password link, on the server. Each call
+// Sign in with a password, and set a new one through a password link, on the server. Each write
 // goes through the store's routes at Medusa's emailpass paths, from the shopper's address, which
 // the backend's limits count or clear (ADR 0093, ADR 0131). The SDK's own calls take no headers, so
 // these call its fetch, as Register does.
@@ -62,6 +67,28 @@ export async function requestPasswordReset({
   })
 }
 
+/** What became of a password link: what the backend says of it, or that its time is over. */
+export type LinkState = PasswordLinkDTO["link"] | "expired"
+
+/**
+ * Asks the backend what became of a password link, which never spends it (ADR 0215): the token goes
+ * in a header, never in an address that a log keeps. One the backend refuses has expired, for all
+ * that it says. Reset asks as it opens, so it waits no longer than a page that opens may, and any
+ * other failure throws.
+ */
+export async function askAboutLink(resetToken: string): Promise<LinkState> {
+  try {
+    const answer: unknown = await medusa().client.fetch("/auth/customer/emailpass/reset-password", {
+      headers: bearer(resetToken),
+      signal: AbortSignal.timeout(OPENING_DEADLINE_MS),
+    })
+    return PasswordLinkResponse.parse(answer).link
+  } catch (error) {
+    if (isUnauthorized(error)) return "expired"
+    throw error
+  }
+}
+
 /**
  * Saves a new password under a password link's token, which the backend spends, from the shopper's
  * address, whose Sign in count the save clears.
@@ -82,13 +109,15 @@ const ResetClaims = z.object({
 
 /**
  * The email a password link is for, read from its token and not checked (its signature is the
- * backend's to check when the password is saved), or null for a token that is no password link or
- * whose 15 minutes have passed at an instant in seconds since the epoch.
+ * backend's to check, as Reset opens and again as the password is saved), or null for a token that is
+ * no password link, is longer than any of the store's or whose 15 minutes have passed at an instant in
+ * seconds since the epoch.
  */
 export function resetClaimsOf(
   token: string,
   nowSeconds: number
 ): Readonly<{ email: string }> | null {
+  if (!isToken(token) || token.length > RESET_TOKEN_MAX) return null
   try {
     const payload = Buffer.from(token.split(".")[1] ?? "", "base64url").toString("utf8")
     const claims = ResetClaims.parse(JSON.parse(payload))

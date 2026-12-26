@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto"
+import { createHash, randomUUID } from "node:crypto"
 
 import {
   type MedusaNextFunction,
@@ -12,11 +12,16 @@ import {
   Modules,
   generateJwtToken,
 } from "@medusajs/framework/utils"
-import { RESET_LINK_PATH } from "@artisankatha/shared"
+import { RESET_LINK_PATH, type PasswordLinkDTO } from "@artisankatha/shared"
 
 import { config } from "../config/env"
 import { createAccountEmailSender, type AccountEmailSender } from "../modules/email/account"
-import { bearerClaims, passwordIdentityOf } from "./password-identity"
+import {
+  bearerClaims,
+  passwordIdentityOf,
+  underEmailLock,
+  type PasswordIdentity,
+} from "./password-identity"
 import { captureError } from "./sentry"
 
 // The store's rules on the password routes and on every Store route a shopper's token reaches
@@ -29,25 +34,86 @@ function jwtSettings(container: MedusaContainer) {
 }
 
 /** The claims of a password link's token, which Medusa's reset signs with the store's JWT secret. */
-type ResetClaims = Readonly<{ purpose?: unknown; entity_id?: unknown; jti?: unknown }>
+type ResetClaims = Readonly<{
+  purpose?: unknown
+  entity_id?: unknown
+  jti?: unknown
+  iat?: unknown
+}>
+
+/** A password link's token as read: its email, its single-use `jti`, and the second it was made in. */
+type PasswordLink = Readonly<{ email: string; jti: string; issuedAt: number }>
+
+/** Medusa's own refusal of a link: 401 "Invalid token". */
+export const invalidLink = () => new MedusaError(MedusaError.Types.UNAUTHORIZED, "Invalid token")
 
 /**
- * The live password link a request carries as its bearer token: its email and its single-use
- * `jti`, the token's signature, expiry and purpose checked, never spent. Anything else is refused
- * as Medusa's own check refuses it: 401 "Invalid token".
+ * The password link a request carries as its bearer token, the token's signature, expiry and
+ * purpose checked before any read of the database, never spent. Anything else is refused as
+ * Medusa's own check refuses it.
  */
-export function passwordLinkOf(
-  req: Pick<MedusaRequest, "headers" | "scope">
-): Readonly<{ email: string; jti: string }> {
+export function passwordLinkOf(req: Pick<MedusaRequest, "headers" | "scope">): PasswordLink {
   const claims = bearerClaims(req) as ResetClaims | null
   if (
     claims?.purpose !== "reset" ||
     typeof claims.entity_id !== "string" ||
     typeof claims.jti !== "string"
   ) {
-    throw new MedusaError(MedusaError.Types.UNAUTHORIZED, "Invalid token")
+    throw invalidLink()
   }
-  return { email: claims.entity_id, jti: claims.jti }
+  return { email: claims.entity_id, jti: claims.jti, issuedAt: Number(claims.iat ?? 0) }
+}
+
+/**
+ * Whether a password sign-in is a shopper's account: neither a registration nobody finished nor the
+ * Admin's, whose password the shop never changes (ADR 0093).
+ */
+const isShoppers = (identity: PasswordIdentity | null) =>
+  Boolean(identity?.customer_id) && !identity?.user_id
+
+/** Refuses a link for any sign-in but a shopper's, whatever link comes. */
+export async function requireShoppersLink(container: MedusaContainer, email: string) {
+  if (!isShoppers(await passwordIdentityOf(container, email))) throw invalidLink()
+}
+
+/**
+ * A password sign-in's live link, one row or none, and when its password was last saved. Medusa 2.23.1
+ * reads the first and its types leave it out, so `account-password.spec.ts` is what says that an
+ * upgrade changed it.
+ */
+type PasswordSignIn = Readonly<{
+  password_reset_tokens: readonly Readonly<{ token_hash: string }>[]
+  provider_metadata?: Readonly<{ password_updated_at?: unknown }> | null
+}>
+
+/**
+ * What became of a password link, read from Medusa's own row for the live one and never spent (ADR
+ * 0215). Without its row, a password saved in the link's own second or later says it is used: the
+ * link was made in whole seconds, so a fast save shares its second. Otherwise another live link has
+ * its place. One that Save refuses for any other reason is refused here too, such as one spent by a
+ * save that stopped before the password was written.
+ */
+export async function passwordLinkState(
+  container: MedusaContainer,
+  { email, jti, issuedAt }: PasswordLink
+): Promise<PasswordLinkDTO["link"]> {
+  await requireShoppersLink(container, email)
+  const [login] = (await container
+    .resolve(Modules.AUTH)
+    .listProviderIdentities(
+      { provider: "emailpass", entity_id: email },
+      { relations: ["password_reset_tokens"] }
+    )) as unknown as PasswordSignIn[]
+  const { password_reset_tokens: live, provider_metadata } = login!
+  // Medusa keeps the SHA-256 of the token's id, never the id.
+  const hash = createHash("sha256").update(jti).digest("hex")
+  if (live.some(({ token_hash }) => token_hash === hash)) return "live"
+  const savedAt = provider_metadata?.password_updated_at
+  if (typeof savedAt === "string" && issuedAt <= Math.floor(Date.parse(savedAt) / 1000)) {
+    return "used"
+  }
+  if (live.length > 0) return "replaced"
+  throw invalidLink()
 }
 
 let sender: AccountEmailSender | undefined
@@ -73,11 +139,14 @@ function accountEmails(container: MedusaContainer): AccountEmailSender {
 export async function sendPasswordLink(container: MedusaContainer, email: string): Promise<void> {
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
   try {
-    const identity = await passwordIdentityOf(container, email)
-    if (!identity?.customer_id || identity.user_id) return
-    const { jti } = await container
-      .resolve(Modules.AUTH)
-      .createPasswordResetToken({ entity_id: email, provider: "emailpass" })
+    if (!isShoppers(await passwordIdentityOf(container, email))) return
+    // Medusa ends the earlier token and makes the new one in two steps, so two at once would leave
+    // two links live.
+    const { jti } = await underEmailLock(container, email, () =>
+      container
+        .resolve(Modules.AUTH)
+        .createPasswordResetToken({ entity_id: email, provider: "emailpass" })
+    )
     const http = jwtSettings(container)
     const token = generateResetToken(email, jti, http)
     const resetUrl = new URL(`${RESET_LINK_PATH}/${token}`, storefrontUrl()).href

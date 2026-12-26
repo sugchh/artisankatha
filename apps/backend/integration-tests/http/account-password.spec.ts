@@ -1,7 +1,7 @@
 import { randomInt } from "node:crypto"
 
 import type { MedusaContainer } from "@medusajs/framework/types"
-import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
+import { ContainerRegistrationKeys, Modules, generateJwtToken } from "@medusajs/framework/utils"
 import { createCustomerAccountWorkflow } from "@medusajs/medusa/core-flows"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 import {
@@ -21,7 +21,14 @@ import {
   signInWithGoogle,
   type GoogleFake,
 } from "../helpers/google"
-import { codeIn, eventually, inbox, resetTokenIn } from "../helpers/ses"
+import {
+  codeIn,
+  eventually,
+  inbox,
+  passwordEmailsTo,
+  resetTokenIn,
+  resetTokensIn,
+} from "../helpers/ses"
 import { PASSING_TOKEN, REFUSED_TOKEN, answerSiteverify } from "../helpers/turnstile"
 import { accountHolder } from "../helpers/shopper"
 
@@ -769,6 +776,207 @@ medusaIntegrationTestRunner({
         )
         expect(save.status).toBe(404)
         expect((await signIn(email, NEW_PASSWORD)).status).toBe(200)
+      })
+
+      // What the storefront's Reset asks as it opens (ADR 0215): whether a link can still save. The
+      // answer reads Medusa's own row for the live link, which its types leave out, so these cases
+      // are what says that an upgrade changed it.
+      const PASSWORD_LINK = "/auth/customer/emailpass/reset-password"
+
+      /** What the backend says of a link, asked as Reset asks it: the token in a header alone. */
+      const askAbout = async (token: string) => {
+        const { status, data } = await api.get(PASSWORD_LINK, {
+          headers: bearer(token),
+          ...quietly,
+        })
+        return status === 200 ? data : status
+      }
+
+      /** Asks Forgot for a link, and waits for its email: the token of a link sent after the others. */
+      const newLink = async (email: string): Promise<string> => {
+        const before = (await passwordEmailsTo(email)).length
+        expect((await requestReset(email)).status).toBe(201)
+        await eventually(async () => (await passwordEmailsTo(email)).length > before)
+        return resetTokenIn(email)
+      }
+
+      /** Saves a new password through a link, as Reset's Save does. */
+      const saveThrough = async (token: string, password = NEW_PASSWORD) =>
+        (
+          await api.post(
+            "/auth/customer/emailpass/update",
+            { password },
+            { headers: { ...from().headers, ...bearer(token) }, ...quietly }
+          )
+        ).status
+
+      it("says a link is live however often it is asked, spends nothing, and says it is used once it saved", async () => {
+        const email = fresh("asked")
+        await shopper(email)
+        const link = await newLink(email)
+
+        expect(await askAbout(link)).toEqual({ link: "live" })
+        expect(await askAbout(link)).toEqual({ link: "live" })
+        expect(await saveThrough(link)).toBe(200)
+        expect(await askAbout(link)).toEqual({ link: "used" })
+      })
+
+      it("says a newer link replaced a link, and that the older one is used once the newer one saved", async () => {
+        const email = fresh("replaced")
+        await shopper(email)
+        const older = await newLink(email)
+        const newer = await newLink(email)
+
+        expect(await askAbout(older)).toEqual({ link: "replaced" })
+        expect(await askAbout(newer)).toEqual({ link: "live" })
+        expect(await saveThrough(older)).toBe(401)
+        expect(await saveThrough(newer)).toBe(200)
+        expect(await askAbout(older)).toEqual({ link: "used" })
+        expect(await askAbout(newer)).toEqual({ link: "used" })
+
+        // An earlier save says nothing of the links made after it.
+        await sleep(1_100)
+        const third = await newLink(email)
+        const fourth = await newLink(email)
+        expect(await askAbout(third)).toEqual({ link: "replaced" })
+        expect(await askAbout(fourth)).toEqual({ link: "live" })
+      })
+
+      /**
+       * Two requests for an email at once, as two tabs send them. The live link's row is held in
+       * Postgres for half a second, when it can be read but not ended, so two requests that don't take
+       * turns both find the link live.
+       */
+      const twiceAtOnce = async <T>(email: string, request: (nth: 0 | 1) => Promise<T>) => {
+        const held = await container.resolve(ContainerRegistrationKeys.PG_CONNECTION).transaction()
+        try {
+          const row = await held.raw(
+            "select id from auth_password_reset_token where entity_id = ? for update",
+            [email]
+          )
+          expect(row.rows).toHaveLength(1)
+          const answers = Promise.all([request(0), request(1)])
+          await sleep(500)
+          await held.commit()
+          return await answers
+        } finally {
+          if (!held.isCompleted()) await held.rollback()
+        }
+      }
+
+      it("leaves one link live when Forgot is asked twice at once for one email", async () => {
+        const email = fresh("forgot-twice")
+        await shopper(email)
+        await newLink(email)
+
+        await twiceAtOnce(email, () => requestReset(email))
+
+        const links = await resetTokensIn(email, 3)
+        const said = (await Promise.all(links.map(askAbout))).map(({ link }) => link)
+        expect(said.sort()).toEqual(["live", "replaced", "replaced"])
+      })
+
+      it("saves one password when a link saves two at once, and that one signs in", async () => {
+        const email = fresh("saved-twice")
+        await shopper(email)
+        const link = await newLink(email)
+        const passwords = [NEW_PASSWORD, "copper-monsoon-kettle"] as const
+
+        const answers = await twiceAtOnce(email, (nth) => saveThrough(link, passwords[nth]))
+
+        expect([...answers].sort()).toEqual([200, 401])
+        expect((await signIn(email, passwords[answers[0] === 200 ? 0 : 1])).status).toBe(200)
+      })
+
+      /**
+       * A link as the store signs one, for an email Forgot sends none to, past its time, or made in a
+       * second of the test's own.
+       */
+      const signedLink = async (
+        email: string,
+        { expiresIn = "900s", ...claims }: { expiresIn?: string | number; iat?: number } = {}
+      ) => {
+        const { http } = container.resolve(ContainerRegistrationKeys.CONFIG_MODULE).projectConfig
+        const { jti } = await container
+          .resolve(Modules.AUTH)
+          .createPasswordResetToken({ entity_id: email, provider: "emailpass" })
+        return generateJwtToken(
+          {
+            entity_id: email,
+            provider: "emailpass",
+            actor_type: "customer",
+            purpose: "reset",
+            ...claims,
+          },
+          {
+            secret: http.jwtSecret as string,
+            expiresIn,
+            jwtOptions: { ...http.jwtOptions, jwtid: jti },
+          }
+        )
+      }
+
+      // A token carries whole seconds, so a save within a link's own second reads as no later.
+      it("says a link made in the second of the save is used, and one made in the next is not", async () => {
+        const email = fresh("second")
+        await shopper(email)
+        expect(await saveThrough(await newLink(email))).toBe(200)
+        const [login] = await container
+          .resolve(Modules.AUTH)
+          .listProviderIdentities({ provider: "emailpass", entity_id: email })
+        const savedAt = login!.provider_metadata!.password_updated_at as string
+        const second = Math.floor(Date.parse(savedAt) / 1000)
+
+        const during = await signedLink(email, { iat: second })
+        const after = await signedLink(email, { iat: second + 1 })
+        await signedLink(email)
+
+        expect(await askAbout(during)).toEqual({ link: "used" })
+        expect(await askAbout(after)).toEqual({ link: "replaced" })
+      })
+
+      it("refuses to say anything of a forged link, one past its time, or a token that is no password link", async () => {
+        const email = fresh("forged")
+        await shopper(email)
+        const link = await signedLink(email)
+        expect(await askAbout(link)).toEqual({ link: "live" })
+
+        const [head, , signature] = link.split(".")
+        const claims = { ...claimsOf(link), entity_id: fresh("someone") }
+        const reaimed = Buffer.from(JSON.stringify(claims)).toString("base64url")
+        expect(await askAbout(`${head}.${reaimed}.${signature}`)).toBe(401)
+        expect(await askAbout(await signedLink(email, { expiresIn: -1 }))).toBe(401)
+        expect(await askAbout((await signIn(email, PASSWORD)).data.token)).toBe(401)
+        expect((await api.get(PASSWORD_LINK, quietly)).status).toBe(401)
+      })
+
+      it("refuses a link that Save refuses: the Admin's, a registration nobody finished's, and one spent with nothing saved", async () => {
+        const operator = { email: fresh("operator"), password: "operator-quiet-lantern" }
+        await createOperator(container, operator)
+        const halfway = fresh("halfway")
+        await api.post(
+          "/auth/customer/emailpass/register",
+          { email: halfway, password: PASSWORD },
+          from()
+        )
+        for (const email of [operator.email, halfway]) {
+          const link = await signedLink(email)
+          expect(await askAbout(link)).toBe(401)
+          expect(await saveThrough(link)).toBe(401)
+        }
+
+        // Another spelling of the save spends a link and saves nothing (ADR 0131), as a save that
+        // stopped halfway would: no newer link has its place, so nothing may say that one was sent.
+        const email = fresh("spent")
+        await shopper(email)
+        const spent = await newLink(email)
+        const save = await api.post(
+          "/auth/%63ustomer/emailpas%73/update",
+          { password: NEW_PASSWORD },
+          { headers: { ...from().headers, ...bearer(spent) }, ...quietly }
+        )
+        expect(save.status).toBe(404)
+        expect(await askAbout(spent)).toBe(401)
       })
     })
   },
