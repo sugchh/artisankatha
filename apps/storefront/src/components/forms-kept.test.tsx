@@ -140,6 +140,7 @@ beforeEach(() => {
 })
 
 afterEach(async () => {
+  router.refresh.mockReset()
   await act(async () => root.unmount())
   document.body.replaceChildren()
 })
@@ -264,34 +265,63 @@ describe("the checkout, left and shown again", () => {
     expect(isFolded("phone")).toBe(true)
   })
 
-  it("holds what an accepted Pay sent until the store has drawn the page again, and then what the bag holds by now", async () => {
-    vi.mocked(startPayment).mockImplementation(async (_previous, data) => ({
-      ok: true,
-      fields: addressValuesOf(data),
-      attempt: { id: "pa_1", seconds_left: 582, hold: "We're holding your pieces until 2:32 pm." },
-      handoff: {
-        ...{ key: "rzp_test_1", order_id: "order_1", amount: 119900, currency: "INR" },
-        prefill: { name: "Asha Sen", email: "asha@example.com", contact: "+919876543210" },
-      },
-    }))
-    // Another tab has sent the bag elsewhere since.
-    const elsewhere = { ...TYPED, address_1: "House 22", province: "in-wb" }
-    router.refresh.mockImplementation(() => {
-      page = checkout({ defaults: elsewhere })
-      root.render(<Activity mode="visible">{page}</Activity>)
+  describe("after an accepted Pay, whose window was closed", () => {
+    const CONTACT = ["asha@example.com", "+91 98765 43210"]
+    /** The page as the store draws it for the bag by now, which the return asks for (ADR 0196). */
+    const drawnAgain = (over: Partial<ComponentProps<typeof CheckoutForm>>) =>
+      router.refresh.mockImplementation(() => {
+        page = checkout(over)
+        root.render(<Activity mode="visible">{page}</Activity>)
+      })
+
+    beforeEach(async () => {
+      vi.mocked(startPayment).mockImplementation(async (_previous, data) => ({
+        ok: true,
+        fields: addressValuesOf(data),
+        attempt: {
+          ...{ id: "pa_1", seconds_left: 582 },
+          hold: "We're holding your pieces until 2:32 pm.",
+        },
+        handoff: {
+          ...{ key: "rzp_test_1", order_id: "order_1", amount: 119900, currency: "INR" },
+          prefill: { name: "Asha Sen", email: "asha@example.com", contact: "+919876543210" },
+        },
+      }))
+      await open(checkout())
+      await fill(TYPED)
+      await press()
+      // The answer's own redraw: the bag holds the address, and a phone folds it.
+      await open(checkout({ finished: { contact: CONTACT, address: "Asha Sen, Flat 4B" } }))
+      expect([isFolded("phone"), isFolded("address_1")]).toEqual([true, true])
     })
-    const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false)
-    await open(checkout())
-    await fill(TYPED)
-    await press()
 
-    await leaveAndComeBack()
-    expect(held(names)).toEqual(TYPED)
+    it("holds what was typed, also once the store has drawn the page again with that address among the saved ones", async () => {
+      const kept = { id: "caddr_1", name: "Asha Sen", line: "Flat 4B", pincode: TYPED.postal_code }
+      drawnAgain({
+        finished: { contact: CONTACT, address: "Asha Sen, Flat 4B" },
+        account: { name: "Asha Sen", email: "asha@example.com", saved: [kept], chosen: kept.id },
+      })
 
-    online.mockRestore()
-    await act(async () => window.dispatchEvent(new Event("online")))
-    expect(router.refresh).toHaveBeenCalledOnce()
-    expect(held(names)).toEqual(elsewhere)
+      await leaveAndComeBack()
+
+      expect(router.refresh).toHaveBeenCalledOnce()
+      expect(held(names)).toEqual(TYPED)
+      expect([isFolded("phone"), isFolded("address_1")]).toEqual([true, true])
+    })
+
+    it("opens both on a phone once another tab has sent the bag elsewhere, so a card never says another address than Pay sends", async () => {
+      drawnAgain({
+        defaults: { ...TYPED, address_1: "House 22" },
+        finished: { contact: CONTACT, address: "Asha Sen, House 22" },
+      })
+
+      await leaveAndComeBack()
+      expect([isFolded("phone"), isFolded("address_1")]).toEqual([false, false])
+      expect(held(names)).toEqual(TYPED)
+
+      await leaveAndComeBack()
+      expect([isFolded("phone"), isFolded("address_1")]).toEqual([false, false])
+    })
   })
 })
 

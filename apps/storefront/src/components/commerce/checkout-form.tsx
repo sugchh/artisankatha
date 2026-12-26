@@ -347,9 +347,8 @@ export function CheckoutForm({
   // From a press to its answer, and while the store confirms a payment, the form keeps what was sent.
   const waiting = paying || confirming
   // What was typed outlives the visit, where the answer's words don't: Next shows a page that was left again,
-  // and React writes a default that has changed into its fields. A page that the store has drawn again since
-  // an accepted press has what the bag holds, as its cards say it.
-  const fields = (isReadAgain ? answer : payment)?.fields ?? defaults
+  // and React writes a default that has changed into its fields.
+  const fields = payment?.fields ?? defaults
   const problems = ADDRESS_FIELD_NAMES.flatMap((name) => {
     const message = refused?.errors?.[name]
     return message && !edited.has(name) ? [[name, message] as const] : []
@@ -418,6 +417,16 @@ export function CheckoutForm({
       answer: payment,
       sections: new Set([...heldFor(previous, payment), ...opened]),
     }))
+  // Drawn again on a return, the page can say other details than this form holds, which another tab gave the
+  // bag. Both sections open then, so a card never says another address or number than Pay here sends.
+  const bagHolds = JSON.stringify(finished)
+  const bagHeld = useRef(bagHolds)
+  const openIfElsewhere = useEffectEvent(() => {
+    const isOfReturn = isReadAgain && !paying && answer === null
+    if (isOfReturn && bagHeld.current !== bagHolds) hold(...SECTION_NAMES)
+    bagHeld.current = bagHolds
+  })
+  useEffect(() => openIfElsewhere(), [bagHolds])
   // An accepted press folds nothing until its payment window is open, so the page moves under it. A
   // section that the press found folded stays so, and the words under Pay stay in view.
   const windowOpening = started !== null && !paying && step === "opening"
