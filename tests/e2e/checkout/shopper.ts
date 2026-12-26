@@ -17,7 +17,7 @@ import {
 
 // A shopper whose bags, holds and cash orders are made through the Store API, as on another device of
 // theirs, before or while a page of the checkout stands open (limits.spec.ts, in-view.spec.ts,
-// second-tab.spec.ts).
+// second-tab.spec.ts), or before a browser comes back (last-order.spec.ts).
 
 /** The repo's root, where compose.yaml names the stack's Postgres. */
 const ROOT = path.resolve(__dirname, "../../..")
@@ -37,22 +37,38 @@ const addressAt = (place: Partial<typeof KOLKATA> = {}) => ({
   metadata: { v: 1, landmark: null },
 })
 
+/** Changes rows of these bags in the stack's database, which `change` names by their ids. */
+async function changeRowsOf(bags: readonly string[], change: (named: string) => string) {
+  for (const id of bags) expect(id).toMatch(/^cart_[0-9A-Z]{26}$/)
+  const named = bags.map((id) => `'${id}'`).join(", ")
+  const psql = ["psql", "--username=postgres", "--dbname=artisankatha_e2e", "--set=ON_ERROR_STOP=1"]
+  const command = `--command=${change(named)}`
+  await run("docker", ["compose", "exec", "-T", "postgres", ...psql, command], { cwd: ROOT })
+}
+
 /**
  * Moves these bags' holds back in the stack's database, as hold.spec.ts ends one: the backend counts them
  * by their deadlines, and takes no more than three an hour.
  */
 export async function moveHoldsBack(bags: readonly string[], minutes: number) {
-  for (const id of bags) expect(id).toMatch(/^cart_[0-9A-Z]{26}$/)
-  const named = bags.map((id) => `'${id}'`).join(", ")
   const set = `expires_at = expires_at - interval '${minutes} minutes'`
-  const psql = ["psql", "--username=postgres", "--dbname=artisankatha_e2e", "--set=ON_ERROR_STOP=1"]
-  const command = `--command=UPDATE payment_attempt SET ${set} WHERE cart_id IN (${named})`
-  await run("docker", ["compose", "exec", "-T", "postgres", ...psql, command], { cwd: ROOT })
+  await changeRowsOf(
+    bags,
+    (named) => `UPDATE payment_attempt SET ${set} WHERE cart_id IN (${named})`
+  )
+}
+
+/** Has the order that a bag became placed so many hours earlier, as those hours passing would. */
+export async function moveOrderBack(bag: string, hours: number) {
+  const set = `created_at = created_at - interval '${hours} hours'`
+  const orders = (named: string) => `SELECT order_id FROM order_cart WHERE cart_id IN (${named})`
+  await changeRowsOf([bag], (named) => `UPDATE "order" SET ${set} WHERE id IN (${orders(named)})`)
 }
 
 /** A new shopper's calls to the Store API, as the storefront's server makes them, for bags of one piece. */
 export async function shopperOf(request: APIRequestContext, piece: string) {
-  const token = await signInShopper(request, await registerCiShopper(request))
+  const credentials = await registerCiShopper(request)
+  const token = await signInShopper(request, credentials)
   const headers = {
     "x-publishable-api-key": publishableKey(),
     authorization: `Bearer ${token}`,
@@ -97,6 +113,7 @@ export async function shopperOf(request: APIRequestContext, piece: string) {
   /** The bags whose holds nobody paid for, so that each new one moves the earlier ones on. */
   const bags: string[] = []
   return {
+    credentials,
     bag,
     /** Puts one more of the piece into a bag, as in another tab. */
     async addTo(cartId: string) {
@@ -122,6 +139,10 @@ export async function shopperOf(request: APIRequestContext, piece: string) {
       const body = { provider: "cod", total_paise: Math.round(total * 100) }
       await store(`/store/carts/${id}/payment-attempts`, body)
       return id
+    },
+    /** Settles a payment that Razorpay has, as the store's own job does for a browser that said nothing. */
+    async settle(attemptId: string) {
+      await store(`/store/payment-attempts/${attemptId}/confirm`, {})
     },
     /** Pay pressed for a bag on another device, so many times, its window left open: when its hold ends. */
     async openPayment({ id, total }: Awaited<ReturnType<typeof bag>>, presses = 1): Promise<Date> {
