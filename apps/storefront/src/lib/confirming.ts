@@ -14,12 +14,13 @@ import type { TimelineStepView } from "@/lib/order"
 // outcome that stops the poll has words of its own and the page never loads into another poll.
 // A payment that may still become an order (the shared rule, attemptMaySettle: holding, or
 // expired but not given up) is confirming, here and at the checkout; an attempt with an order is
-// placed, with its order's page, even while the store still takes its money (ADR 0190); a refund is refunding until Razorpay has made it (one Razorpay
-// refused is the operator's to run again, so it is still refunding to the shopper), then
-// refunded; an attempt given up didn't complete; and one that isn't the shopper's, or doesn't
-// exist, is missing. Every word the page and its island show is here, and none says the payment
-// failed. The order's confirmation goes to the email of the shopper's account (ADR 0139), so the
-// words that say where it goes name that address, or say "by email" when the page can't read it.
+// placed, with its order's page, even while the store still takes its money (ADR 0190); a refund is
+// refunding until Razorpay has made it, then refunded (one that Razorpay hasn't taken yet has words
+// of its own while the store tries it again: ADR 0200); an attempt given up didn't complete; and one
+// that isn't the shopper's, or doesn't exist, is missing. Every word the page and its island show is
+// here, and none says the payment failed. The order's confirmation goes to the email of the shopper's
+// account (ADR 0139), so the words that say where it goes name that address, or say "by email" when the
+// page can't read it.
 
 /** Where an attempt stands for its own shopper: what the page says, and whether the poll goes on. */
 export type AttemptOutcome =
@@ -189,12 +190,15 @@ export const CONFIRMING_WORDS = {
 /**
  * What a payment that ended without an order says under its heading: what happens to the money,
  * with the amount where it goes back, never that it failed. A refund is being made until Razorpay
- * has made it, and the refund's email says why.
+ * has made it, and the refund's email says why. While Razorpay hasn't taken it, no day is promised.
  */
 export function endedNotice(kind: EndedKind, attempt: PaymentAttemptDTO): string {
   const amount = formatINR(attempt.amount_paise)
   switch (kind) {
     case "refunding":
+      if (attempt.refund_delayed) {
+        return `Your refund of ${amount} is taking longer than usual. We're on it, and we'll email you when it goes.`
+      }
       return `It couldn't become an order, so ${amount} goes back to the account you paid from. You'll have it within ${REFUND_WORKING_DAYS}. We'll email you the details.`
     case "refunded":
       return `It couldn't become an order, so ${amount} went back to the account you paid from. Your bank may take ${REFUND_WORKING_DAYS} to show it.`
