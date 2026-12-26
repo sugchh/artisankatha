@@ -644,7 +644,7 @@ export function leftToGiveBack(order: OrderMoney): Paise {
   return leftToRefund(givingBack(order))
 }
 
-/** What the same payments have given back, which Cancel order writes on the order first (ADR 0205). */
+/** What the same payments have given back by their rows, with one that the bank then failed (`wentBack`). */
 export function givenBack(order: OrderMoney): Paise {
   return paise(givingBack(order).reduce((sum, payment) => sum + givenOf(payment), 0))
 }

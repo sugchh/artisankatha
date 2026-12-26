@@ -8,6 +8,7 @@ import {
   formatISTTime,
   istDate,
   paise,
+  readOrderMeta,
   toPaise,
   toRupees,
   type Paise,
@@ -54,7 +55,7 @@ import { assertHeld, isGivenUp, isHeld } from "./lease"
 import { isUnderWay, workUnderLock, type LockedRun } from "./locks"
 import { closeEmptyReceive, openChanges } from "./open-changes"
 import { hasTwoSummaries, removeTransactions } from "./order-transactions"
-import { PAID_FOR_ORDER_FIELDS, givenBack, payingPayments } from "./order-view"
+import { PAID_FOR_ORDER_FIELDS, payingPayments } from "./order-view"
 import { redisClient } from "./redis"
 import { MEANT_FOR_MS, RefundUnmeant, refuseUnmeant, type Doubt } from "./refund-meant"
 import {
@@ -81,6 +82,7 @@ import {
   neverSeen,
   standingOf,
   unsentByHand,
+  wentBack,
   type Offer,
   type RefundOrder,
   type RefundPayment,
@@ -1462,7 +1464,8 @@ async function cancelUnderLock(
       const settled = settle(container, order, payment)
       await settled
         .then((look) => {
-          if (look.taken.length > 0) isAsRead = false
+          // The look also writes down which of the refunds before it the bank has failed.
+          if (look.taken.length > 0 || payment.refunds?.length) isAsRead = false
           return tellOfWaiting(container, order, payment.id, look)
         })
         .catch((error: unknown) => {
@@ -1503,8 +1506,9 @@ async function cancelUnderLock(
  * the cancellation has sent the rest, nothing tells the two apart, and the shopper reads of both (ADR 0205).
  */
 async function noteGivenBack(container: MedusaContainer, order: Order): Promise<void> {
-  const refund_earlier_paise = givenBack(order)
-  if (refund_earlier_paise === 0) return
+  const refund_earlier_paise = wentBack(order)
+  // A press before this one, that Medusa refused, wrote it too. Nought then takes back what the bank failed since.
+  if (refund_earlier_paise === (readOrderMeta(order.metadata)?.refund_earlier_paise ?? 0)) return
   assertHeld()
   await container.resolve(Modules.ORDER).updateOrders(order.id, {
     metadata: { ...(order.metadata as object | null), refund_earlier_paise },

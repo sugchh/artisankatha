@@ -125,7 +125,8 @@ export const OrderViewResponse = z.object({
   refund_owed_paise: PaiseAmount.refine((paise) => paise > 0).optional(),
   /**
    * What had gone back before the order was cancelled (ADR 0205), of `refunds` but for those by UPI of an
-   * order paid online. Absent when nothing had, and for an order that was cancelled before this was kept.
+   * order paid online and for one that the bank had failed. Absent when nothing had, and for an order that
+   * was cancelled before this was kept.
    */
   refund_earlier_paise: PaiseAmount.refine((paise) => paise > 0).optional(),
   /**

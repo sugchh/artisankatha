@@ -307,7 +307,7 @@ What the payments by Razorpay of a cancelled order have left to give back, since
 _Avoid_: Waiting refund (the job sends none of those), outstanding (Medusa's own, of the whole order)
 
 **Earlier refund**:
-What had gone back of an order before it was cancelled. Cancel order writes it on the order just before, since nothing tells it from the cancellation's own refund afterwards. The cancelled email and the order's page name the two apart (ADR 0205).
+What had gone back of an order before it was cancelled. Cancel order writes it on the order just before, since nothing tells it from the cancellation's own refund afterwards. The cancelled email and the order's page name the two apart. One that the bank failed isn't in it (ADR 0205).
 _Avoid_: Part refund (it can be all of the order), first refund (there can be several)
 
 **Waiting refund**:

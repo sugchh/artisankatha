@@ -11,7 +11,7 @@ import {
   type RecordedRefund,
 } from "../modules/razorpay/payments"
 import type { OrderOfPayment, PaymentCollections } from "./order-view"
-import { payingPayments } from "./order-view"
+import { givenBack, payingPayments } from "./order-view"
 import { LEAST_REFUND_PAISE, amountOf, leftOf, refundOwed } from "./refunds-owed"
 
 // The rules of an order's refunds (ADR 0191). A refund is in three places: Medusa's row, which the
@@ -449,6 +449,17 @@ export function failedRefunds(
       const left = shortOf(row, recorded)
       return { row, left, ...(byHand && { beside: paise(byHand.amount) }) }
     })
+}
+
+/**
+ * What of an order went back and stands, in paise. What is still to go of one that Razorpay failed isn't in
+ * it: its row says that it went, and the shopper hasn't got it (ADR 0205).
+ */
+export function wentBack(order: RefundOrder): Paise {
+  const waits = payingPayments(order)
+    .flatMap(({ data, refunds }) => failedRefunds(order, present(refunds), recordedRefunds(data)))
+    .reduce((sum, { left }) => sum + left, 0)
+  return paise(givenBack(order) - waits)
 }
 
 /** What a payment's data records of its refunds after a look, and which Razorpay failed since the last. */

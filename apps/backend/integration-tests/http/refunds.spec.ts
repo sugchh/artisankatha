@@ -1287,6 +1287,54 @@ medusaIntegrationTestRunner({
           expect(await told(all)).toEqual({ earlier: 1598, owed: 0 })
         })
 
+        it("never says that the shopper has one that their bank had failed before the cancellation, whoever knew of it, and still names what did go", async () => {
+          const lastFails = ({ razorpay_order }: Placed) => {
+            razorpay.refundsOf(razorpay_order).at(-1)!.status = "failed"
+          }
+          const [unknown, known, beside] = [await paidOrder(), await paidOrder(), await paidOrder()]
+          await refund(beside, 100)
+          for (const order of [unknown, known, beside]) await refund(order, 250)
+          lastFails(known)
+          later(11 * MINUTE)
+          await job()
+          for (const order of [unknown, beside]) lastFails(order)
+          for (const order of [unknown, known, beside]) {
+            expect(await cancel(order)).toEqual({ status: 200, said: "" })
+          }
+          await eventsHaveRun()
+
+          for (const order of [unknown, known]) {
+            expect(givenBack(order)).toEqual([1348])
+            expect(await told(order)).toEqual({ earlier: null, owed: 0 })
+            expect(await cancelledEmail(order)).toContain(
+              "We've started a refund of everything you paid, ₹1,598, back to the account you paid from."
+            )
+            expect(await shown(order)).not.toMatch(/earlier/)
+          }
+          expect(givenBack(beside)).toEqual([100, 1248])
+          expect(await told(beside)).toEqual({ earlier: 100, owed: 0 })
+          expect(await cancelledEmail(beside)).toContain(
+            "We sent back ₹100 earlier. We've started a refund of the other ₹1,498, back to the account you paid from."
+          )
+        })
+
+        it("forgets what a press that Medusa refused had written, once the bank has failed that refund", async () => {
+          const order = await paidOrder()
+          await refund(order, 250)
+          expect((await shipOrder(api, admin.headers, order.id)).status).toBe(200)
+          expect((await cancel(order)).status).toBe(400)
+          const [parcel] = await container
+            .resolve<LogisticsModuleService>(LOGISTICS_MODULE)
+            .listShipments({ order_id: order.id })
+          const unpack = `/admin/orders/${order.id}/fulfillments/${parcel!.fulfillment_id}/cancel`
+          expect((await press(unpack, {})).status).toBe(200)
+          razorpay.refundsOf(order.razorpay_order)[0]!.status = "failed"
+          expect(await cancel(order)).toEqual({ status: 200, said: "" })
+          await eventsHaveRun()
+          expect(await told(order)).toEqual({ earlier: null, owed: 0 })
+          expect(await shown(order)).not.toMatch(/earlier/)
+        })
+
         it("takes none of the cancellation's own refund for an earlier one, when it stopped once that had gone and the job finished it", async () => {
           const order = await paidOrder()
           await refund(order, 250)
