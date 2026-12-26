@@ -82,9 +82,9 @@ What a press of Pay or Place order comes to stands 16 px under the button. On a 
 - **A section that the press found folded stays folded while the window opens** (ADR 0097). A phone opened it for that moment, which moved everything under it.
 - **The error page asks "Were you paying?" at every width.** The store can stop answering in the middle of a payment on a laptop too, and the notice sends the shopper to their email before they pay twice.
 
-How it is built: one effect in `checkout-form.tsx` scrolls the region under the button into view, `block: "nearest"`, when a refusal or a step of the payment window takes its place there. The focus of the refusals above goes apart from it, and the form's own `focus` and `change` events say that the shopper has gone on.
+How it is built: one effect in `checkout-form.tsx` scrolls the region under the button into view, `block: "nearest"`, when a refusal or a step of the payment window takes its place there. The focus of the refusals above goes apart from it, and the form's own `focus` and `change` events say that the shopper has gone on. The form keeps which refusal gave its place to the reasons, so one that stands under the button again is no new answer.
 
-`in-view.spec.ts` puts the button at the foot of a screen of 360 by 740 px, with the browser's own scroll anchoring off, and reads each answer whole. `checkout-form-focus.test.tsx` has where the focus is once neither way is open, and `error-state.test.tsx` the notice. Each case failed first, or on a copy without its rule.
+`in-view.spec.ts` puts the button at the foot of a screen of 360 by 740 px, with the browser's own scroll anchoring off, and reads each answer whole. `checkout-form-focus.test.tsx` has where the focus is once neither way is open, and that a refusal which comes back takes neither it nor the page, and `error-state.test.tsx` the notice. Each case failed first, or on a copy without its rule.
 
 On a store with the real Razorpay in test mode, 26 December 2026, at 360 by 740 and at 1,280 by 800 px, a payment open for another bag, the hour's pause, an address deleted in another tab and Razorpay's own window as it opened each left their words whole on the screen, with room under them. So did the window's closing on the phone. With the backend stopped, the search page asked "Were you paying?" at 360, 768 and 1,280 px.
 
