@@ -315,7 +315,7 @@ A payment on an attempt's Razorpay order that isn't for the attempt's amount, so
 _Avoid_: Wrong payment, extra payment (that is a second one of the right amount)
 
 **Reconciler**:
-The store's own job, every two minutes, that finishes what the shopper's browser and Razorpay left undone: it turns paid attempts nobody confirmed into orders or refunds, ends holds whose time ran out, and follows each refund until Razorpay has made it. Once an attempt's 72 hours are over it takes the **last look**: Razorpay is asked once more, so that no money stays on an attempt that nobody comes back to (ADR 0190).
+The store's own job, every two minutes, that finishes what the shopper's browser and Razorpay left undone: it turns paid attempts nobody confirmed into orders or refunds, ends holds whose time ran out, and follows each refund until Razorpay has made it. A refund that Razorpay refuses it tries again for 30 days, and one that Razorpay took and then failed it leaves to the operator (ADR 0200). Once an attempt's 72 hours are over it takes the **last look**: Razorpay is asked once more, so that no money stays on an attempt that nobody comes back to (ADR 0190).
 _Avoid_: Cron, payment sync, payment scan
 
 **Follow-up job**:
@@ -327,7 +327,7 @@ An order that stands without all that an order has: one with no payment of its o
 _Avoid_: Failed order, orphan order, unpaid order (nobody has paid that one yet)
 
 **Payment-confirming page**:
-The page that waits while a payment has reached the store but isn't an order yet: it says the payment is being confirmed, opens the order by itself once there is one, and never calls the payment failed. When the payment can't become an order, it says it is being refunded.
+The page that waits while a payment has reached the store but isn't an order yet: it says the payment is being confirmed, opens the order by itself once there is one, and never calls the payment failed. When the payment can't become an order, it says it is being refunded, or that the refund takes longer than usual while Razorpay hasn't taken it (ADR 0200).
 _Avoid_: Processing screen, payment failed
 
 **Customer account**:

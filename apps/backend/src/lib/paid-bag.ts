@@ -5,8 +5,18 @@ import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 
 import { CHECKOUT_MODULE } from "../modules/checkout"
-import { CHECKOUT_EVENTS, settleableAt, type PaymentAttemptRow } from "../modules/checkout/attempt"
-import { holdsSessionOf, readAttemptCart } from "../modules/checkout/cart"
+import {
+  CHECKOUT_EVENTS,
+  makingLockKey,
+  settleableAt,
+  type PaymentAttemptRow,
+} from "../modules/checkout/attempt"
+import {
+  holdsSessionOf,
+  readAttemptCart,
+  readCartOrder,
+  type CartOrder,
+} from "../modules/checkout/cart"
 import { findGatewayPayments } from "../modules/checkout/gateway"
 import type CheckoutModuleService from "../modules/checkout/service"
 import { settlePaymentAttemptWorkflow } from "../workflows/checkout/settle-payment-attempt"
@@ -49,6 +59,29 @@ export async function readBagPayment(
   if (attempt.status === "settling") return { attempt, paid: true }
   const payments = await findGatewayPayments(attempt)
   return { attempt, paid: payments === "unavailable" ? "unread" : payments.length > 0 }
+}
+
+/** How long the read of a bag's order waits for whatever has the bag: as long as Medusa's cart writes do. */
+const ORDER_READ_LOCKS = { timeout: 2, expire: 30 } as const
+
+/**
+ * The order that a bag became, or null, read while nobody is making one of it or undoing it (ADR 0167).
+ * Medusa links the order to its bag before it takes the payment, and deletes it when that fails, so a read
+ * beside the making could name an order that is gone a moment later. One that goes on for longer than the
+ * wait throws, which the routes answer as 409.
+ */
+export async function readMadeOrder(
+  container: MedusaContainer,
+  cart_id: string
+): Promise<CartOrder | null> {
+  const query = container.resolve(ContainerRegistrationKeys.QUERY)
+  return container
+    .resolve(Modules.LOCKING)
+    .execute(
+      [cart_id, makingLockKey(cart_id)],
+      () => readCartOrder(query, cart_id),
+      ORDER_READ_LOCKS
+    )
 }
 
 /**

@@ -419,7 +419,7 @@ medusaIntegrationTestRunner({
         expect(await ordersOf(cartId)).toHaveLength(1)
       })
 
-      it("raises a refused refund in Sentry, never retries it, and refund-attempt re-drives it under the same receipt", async () => {
+      it("raises a refused refund in Sentry, leaves it alone for the next hour, and refund-attempt re-drives it under the same receipt", async () => {
         const { cartId, email, attempt, orderId } = await pressedPay("refund-refused")
         pay(orderId)
         razorpay.refundMode(orderId, "refused")
@@ -440,7 +440,7 @@ medusaIntegrationTestRunner({
         expect(logged(attempt.id)).toEqual([
           `refund_failed attempt_id=${attempt.id} cause=razorpay_refused`,
         ])
-        // No refund started, so no email yet; and the reconciler leaves it to the operator.
+        // No refund started, so no email yet; and the reconciler's next run leaves it alone (ADR 0200).
         await sleep(1_000)
         expect(await refundEmails(email)).toEqual([])
         advance(3 * MINUTE_MS)
