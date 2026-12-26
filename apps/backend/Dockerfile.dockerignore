@@ -38,10 +38,11 @@ docs
 apps/backend/Dockerfile
 apps/backend/Dockerfile.dockerignore
 
-# Data that never ships: the seed's photographs and catalogue (a seed run mounts the folder), and
-# photographs uploaded on the Mac without R2
+# Data that never ships: the seed's photographs and catalogue (a seed run mounts the folder),
+# photographs uploaded on the Mac without R2, and what Admin exported there
 apps/backend/seed
 apps/backend/static
+apps/backend/private
 
 # Tests, in every workspace
 **/__tests__

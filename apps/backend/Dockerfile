@@ -54,8 +54,9 @@ RUN npm ci --omit=dev --ignore-scripts -w apps/backend -w packages/shared
 
 # The runtime, laid out as the workspace, so every package resolves as it does under npm ci. All of
 # it belongs to node, since medusa db:migrate makes a migrations folder inside each module package
-# that has none, and Medusa keeps a photograph uploaded without R2 in static/. The compiled server
-# takes the backend's place, where Medusa runs from.
+# that has none, Medusa keeps a photograph uploaded without R2 in static/, and the backend keeps
+# Admin's exports in private/ for an hour (ADR 0214). The compiled server takes the backend's place,
+# where Medusa runs from.
 FROM base AS runtime
 ENV NODE_ENV=production \
     PORT=9000

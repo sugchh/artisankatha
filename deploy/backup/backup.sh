@@ -78,7 +78,7 @@ failed=""
 keep "$r2" || failed+=" $r2"
 keep "$mumbai" || failed+=" $mumbai"
 # A photograph's name is never used twice, so one that is there already is the same photograph. Only
-# photographs: Admin's exports land in the same bucket, and they hold customers' details.
+# photographs go, by the endings of their names.
 rclone copy --ignore-existing --include '*.{jpg,jpeg,png,webp}' "$photographs" "$mumbai/photographs" &&
   echo "Every photograph is in $mumbai" || failed+=" $mumbai/photographs"
 [ -z "$failed" ] || refuse "not everything was copied. What failed, with the reason above:$failed"
