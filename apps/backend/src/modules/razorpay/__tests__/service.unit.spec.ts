@@ -73,13 +73,24 @@ function scripted(api: Partial<RazorpayApi>) {
 type StoredSession = { id: string; provider_id: string; data: Record<string, unknown> }
 const HELD = { id: SESSION_ID, provider_id: RAZORPAY, data: { razorpay_order_id: ORDER_ID } }
 
-function provider(api: Partial<RazorpayApi> = {}, sessions: StoredSession[] = [HELD]) {
+// The payment module's refunds: Medusa writes the row, with its note, before it asks the provider.
+type StoredRefund = { id: string; note: string | null }
+
+function provider(
+  api: Partial<RazorpayApi> = {},
+  sessions: StoredSession[] = [HELD],
+  refunds: StoredRefund[] = []
+) {
   const { client, calls } = scripted(api)
   const paymentSessionService = {
     list: async ({ id }: { id: string }) => sessions.filter((session) => session.id === id),
   }
+  const refundService = {
+    list: async ({ $or: [{ id: ids }] }: { $or: [{ id: string[] }, object] }) =>
+      refunds.filter(({ id }) => ids.includes(id)),
+  }
   const razorpay = new RazorpayPaymentProviderService(
-    { paymentSessionService },
+    { paymentSessionService, refundService },
     {},
     { api: client, keyId: "rzp_test_unitKey", keySecret: KEY_SECRET, webhookSecret: WEBHOOK_SECRET }
   )
@@ -561,7 +572,7 @@ describe("the razorpay payment provider", () => {
       ...overrides,
     })
 
-    it("refunds under a receipt unique to the refund, at optimum speed, and records Razorpay's answer", async () => {
+    it("refunds under a receipt unique to the refund, at normal speed, and records Razorpay's answer", async () => {
       const { razorpay, calls } = provider({
         paymentRefunds: async () => [],
         refund: async () => refund({ status: "processed", utr_or_arn: "74836215403928" }),
@@ -577,7 +588,7 @@ describe("the razorpay payment provider", () => {
             {
               amount: 50000,
               receipt: "ref_01REFUND",
-              speed: "optimum",
+              speed: "normal",
               notes: {},
             },
           ],
@@ -595,6 +606,20 @@ describe("the razorpay payment provider", () => {
           },
         ],
       })
+    })
+
+    // The store's own case (ADR 0199): the note is the one that Medusa's workflow writes.
+    it.each([
+      ["optimum", "for a payment that made no order", "Refunded due to cart completion failure"],
+      ["normal", "for an order's, whatever the operator noted", "Broken on the way"],
+    ])("goes at %s speed %s", async (speed, _, note) => {
+      const { razorpay, calls } = provider(
+        { paymentRefunds: async () => [], refund: async () => refund() },
+        [HELD],
+        [{ id: "ref_01REFUND", note }]
+      )
+      await refundOf(razorpay, "500")
+      expect(calls.at(-1)).toMatchObject({ name: "refund", args: [PAYMENT_ID, { speed }] })
     })
 
     it("records when Razorpay made it, by Razorpay's own clock", async () => {

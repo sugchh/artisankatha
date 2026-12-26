@@ -402,7 +402,7 @@ medusaIntegrationTestRunner({
         const [message] = await refundEmails()
         expect(message!.subject).toBe(`We've started your ₹500 refund for order AK-${display_id}`)
         expect(message!.text).toContain(
-          `We've started a ₹500 refund for order AK-${display_id}, back to the account you paid from. It should reach you within 5 to 7 working days, often sooner.`
+          `We've started a ₹500 refund for order AK-${display_id}, back to the account you paid from. It should reach you within 5 to 7 working days.`
         )
 
         // Medusa's bus may hand the event over again: the refund keeps its

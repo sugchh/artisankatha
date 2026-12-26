@@ -184,10 +184,9 @@ export async function refundGatewayPayment(
   }
   if (!account) throw notConfigured()
   const { api } = account
+  const notes = { attempt_id: attempt.id }
   const refund = async (amount: number) =>
-    gatewayRefundOf(
-      await refundOnce(api, paymentId, { amount, receipt, notes: { attempt_id: attempt.id } })
-    )
+    gatewayRefundOf(await refundOnce(api, paymentId, { amount, receipt, speed: "optimum", notes }))
   try {
     return await refund(attempt.amount_paise)
   } catch (error) {

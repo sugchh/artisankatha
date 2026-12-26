@@ -8,7 +8,7 @@ Your order is cancelled, Asha
 
 We've cancelled order AK-1042, so nothing will be sent.
 
-We've started a refund of everything you paid, ₹4,912.63, back to the account you paid from. It should reach you within 5 to 7 working days, often sooner.
+We've started a refund of everything you paid, ₹4,912.63, back to the account you paid from. It should reach you within 5 to 7 working days.
 
 Kantha stole, indigo
 
@@ -872,7 +872,7 @@ exports[`the order emails the provider sends keeps the cancelled email whole, a 
                               paid,
                               <!-- -->₹4,912.63<!-- -->, back to the account you
                               paid from. It should reach you within
-                              <!-- -->5 to 7 working days<!-- -->, often sooner.
+                              <!-- -->5 to 7 working days<!-- -->.
                             </p>
                             <table
                               role="presentation"

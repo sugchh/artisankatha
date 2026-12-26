@@ -671,8 +671,7 @@ exports[`refund-initiated keeps its whole email for an online refund: html 1`] =
                               style='font-size:16px;line-height:25px;font-family:"Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;color:#221C16;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0'>
                               We&#x27;ve started a ₹450 refund for order
                               AK-1042, back to the account you paid from. It
-                              should reach you within 5 to 7 working days, often
-                              sooner.
+                              should reach you within 5 to 7 working days.
                             </p>
                             <table
                               align="center"
@@ -744,7 +743,7 @@ exports[`refund-initiated keeps its whole email for an online refund: text 1`] =
 
 Your refund has started, Asha
 
-We've started a ₹450 refund for order AK-1042, back to the account you paid from. It should reach you within 5 to 7 working days, often sooner.
+We've started a ₹450 refund for order AK-1042, back to the account you paid from. It should reach you within 5 to 7 working days.
 
 See your order https://artisankatha.example/order/tok.sig
 
@@ -761,7 +760,7 @@ exports[`refund-initiated says an online refund has started, where it goes and h
 
 Your refund has started, Asha
 
-We've started a ₹450 refund for order AK-1042, back to the account you paid from. It should reach you within 5 to 7 working days, often sooner.
+We've started a ₹450 refund for order AK-1042, back to the account you paid from. It should reach you within 5 to 7 working days.
 
 See your order https://artisankatha.example/order/tok.sig
 

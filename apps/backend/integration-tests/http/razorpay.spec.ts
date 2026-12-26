@@ -410,7 +410,7 @@ medusaIntegrationTestRunner({
 
         const refunds = razorpay.asked.filter(({ call }) => call.includes("/refund"))
         const receipt = expect.stringMatching(/^ref_/)
-        const body = { amount: 10000, receipt, speed: "optimum", notes: {} }
+        const body = { amount: 10000, receipt, speed: "normal", notes: {} }
         expect(refunds).toEqual([
           { call: "GET /payments/pay_Test1/refunds", body: {} },
           { call: "POST /payments/pay_Test1/refund", body },
