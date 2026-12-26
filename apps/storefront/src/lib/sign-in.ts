@@ -3,7 +3,7 @@ import { z } from "zod"
 
 import { claimsOf, customerIdOf, tokenPayload } from "@/lib/account"
 import { readAccount } from "@/lib/data/account"
-import { readCart } from "@/lib/data/bag"
+import { readCart, readOrderedBagId } from "@/lib/data/bag"
 import { bearer, type Session } from "@/lib/data/session"
 import type { GoogleAnswer } from "@/lib/details-form"
 import { clearCartId } from "@/lib/medusa/cookies"
@@ -20,13 +20,15 @@ export async function transferBag(cartId: string, token: string): Promise<void> 
  * Moves the shopper's open bag, if any, to the customer who just signed in. The bag is read with
  * the new token, so Medusa answers it only when it is nobody's or already theirs (ADR 0098).
  * Another customer's cart, left in a shared browser, keeps its owner and its address, and this
- * browser forgets it (ADR 0092).
+ * browser forgets it (ADR 0092). A bag that is an order of theirs by now is kept, since the empty bag
+ * names that order (ADR 0203).
  */
 export async function moveBagToCustomer(token: string): Promise<void> {
-  // The session cookie is written after this, so the read carries the token that just came back.
-  const cart = await readCart([], bearer({ token }))
+  // The session cookie is written after this, so each read carries the token that just came back.
+  const as = bearer({ token })
+  const cart = await readCart([], as)
   if (cart) await transferBag(cart.id, token)
-  else await clearCartId()
+  else if (!(await readOrderedBagId(as))) await clearCartId()
 }
 
 // Google sign-in with Medusa, on the server (ADR 0134). Medusa starts the sign-in and keeps its

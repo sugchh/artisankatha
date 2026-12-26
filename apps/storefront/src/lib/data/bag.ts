@@ -73,8 +73,8 @@ export async function readCart(more: readonly string[] = [], as?: Bearer) {
 }
 
 /** The id of the cart that the cookie names once it is an order, or null. */
-export async function readOrderedBagId(): Promise<string | null> {
-  const cart = await readStoredCart()
+export async function readOrderedBagId(as?: Bearer): Promise<string | null> {
+  const cart = await readStoredCart([], as)
   return cart?.completed_at ? cart.id : null
 }
 
