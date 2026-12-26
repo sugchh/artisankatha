@@ -698,7 +698,9 @@ export async function lookForPayment(
       await openWhatBecameOf(attempt.cart_id, as)
     } catch (error) {
       unstable_rethrow(error)
-      reportFailure("checkout_confirm_failed", error)
+      // Its order is being made that very moment, and the next press waits for it (ADR 0203).
+      const isBusy = error instanceof FetchError && error.status === 409
+      if (!isBusy) reportFailure("checkout_confirm_failed", error)
       return "unknown"
     }
   }

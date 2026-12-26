@@ -208,6 +208,13 @@ describe("lookForPayment", () => {
     expect(client.fetch.mock.lastCall![0]).toBe(`/store/carts/${attempt.cart_id}/order`)
     expect(reportFailure).toHaveBeenCalledWith("checkout_confirm_failed", refused)
 
+    // The bag's order is being made that very moment, which is nobody's fault.
+    vi.mocked(reportFailure).mockClear()
+    const busy = new FetchError("The bag is busy", "Conflict", 409)
+    client.fetch.mockResolvedValueOnce(REPLACED).mockRejectedValueOnce(busy)
+    expect(await lookForPayment(ATTEMPT_ID)).toBe("unknown")
+    expect(reportFailure).not.toHaveBeenCalled()
+
     client.fetch.mockResolvedValueOnce(REPLACED).mockResolvedValueOnce({ order: null })
     expect(await lookForPayment(ATTEMPT_ID)).toBe("unpaid")
   })
