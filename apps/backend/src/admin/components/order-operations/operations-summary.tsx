@@ -4,6 +4,7 @@ import {
   formatDayRange,
   formatINR,
   type OrderOperationsDTO,
+  type Paise,
 } from "@artisankatha/shared"
 import { Button, Text } from "@medusajs/ui"
 import type { ReactNode } from "react"
@@ -16,6 +17,7 @@ import {
   creditNoteLineOf,
   documentHref,
   failedRefundLineOf,
+  unsentRefundLineOf,
   whenOf,
 } from "../../lib/order-operations"
 
@@ -26,8 +28,10 @@ import {
 // fulfilment's AWB, label, tracking link and dates, and the courier's last status (ADR 0143). Only
 // what the order has is listed. A cancelled order says so first, in place of the promise, the phone
 // confirmation and an e-way bill still needed: there is nothing to ship. A parcel that came back says
-// first that its pieces are to be received (ADR 0192). Above the list too is each refund that Razorpay
-// failed, with its Send it again (ADR 0199): Admin's own Refund is off once a payment was refunded in full.
+// first that its pieces are to be received (ADR 0192). Above the list too is each refund that waits for the
+// operator, with a Dismiss that ends its daily report (ADR 0200): one that Razorpay failed, with its Send it
+// again (ADR 0199), since Admin's own Refund is off once a payment was refunded in full, and one that never
+// reached Razorpay.
 
 type Row = Readonly<{ label: string; value: ReactNode }>
 
@@ -192,19 +196,64 @@ function rowsOf(orderId: string, dto: OrderOperationsDTO): Row[] {
   return rows.filter((row): row is Row => row !== null)
 }
 
-/** The press of Send it again: on which refund, which one is being sent, and whether it has to wait. */
-export type SendAgain = Readonly<{
+/** A press on one of the refunds that wait: its button, which refund it is on now, and whether it has to wait. */
+export type RefundPress = Readonly<{
   press: (refundId: string) => void
-  sending: string | null
+  pressed: string | null
   disabled: boolean
 }>
+
+/** A refund that waits for the operator: what of it is so, and the presses that it takes. */
+function WaitingRefund({
+  refund: { id, amount_paise },
+  line,
+  presses,
+}: Readonly<{
+  refund: Readonly<{ id: string; amount_paise: Paise }>
+  line: string
+  presses: readonly Readonly<{
+    label: string
+    variant: "secondary" | "transparent"
+    on: RefundPress
+  }>[]
+}>) {
+  return (
+    <div className="flex flex-col items-start gap-y-3 px-6 py-4">
+      <Text size="small" leading="compact">
+        {line}
+      </Text>
+      <div className="flex flex-wrap items-center gap-2">
+        {presses.map(({ label, variant, on }) => (
+          <Button
+            key={label}
+            size="small"
+            variant={variant}
+            isLoading={on.pressed === id}
+            disabled={on.disabled}
+            onClick={() => on.press(id)}
+          >
+            {label}
+            <span className="sr-only"> ({formatINR(amount_paise)})</span>
+          </Button>
+        ))}
+      </div>
+    </div>
+  )
+}
 
 export function OperationsSummary({
   orderId,
   dto,
   sendAgain,
-}: Readonly<{ orderId: string; dto: OrderOperationsDTO; sendAgain: SendAgain }>) {
+  dismiss,
+}: Readonly<{
+  orderId: string
+  dto: OrderOperationsDTO
+  sendAgain: RefundPress
+  dismiss: RefundPress
+}>) {
   const said = cancelledLineOf(dto) ?? cameBackLineOf(dto)
+  const dismissing = { label: "Dismiss", variant: "transparent", on: dismiss } as const
   return (
     <>
       {said ? (
@@ -215,21 +264,23 @@ export function OperationsSummary({
         </div>
       ) : null}
       {dto.failed_refunds?.map((refund) => (
-        <div key={refund.id} className="flex flex-col items-start gap-y-3 px-6 py-4">
-          <Text size="small" leading="compact">
-            {failedRefundLineOf(refund)}
-          </Text>
-          <Button
-            size="small"
-            variant="secondary"
-            isLoading={sendAgain.sending === refund.id}
-            disabled={sendAgain.disabled || sendAgain.sending !== null}
-            onClick={() => sendAgain.press(refund.id)}
-          >
-            Send it again
-            <span className="sr-only"> ({formatINR(refund.amount_paise)})</span>
-          </Button>
-        </div>
+        <WaitingRefund
+          key={refund.id}
+          refund={refund}
+          line={failedRefundLineOf(refund)}
+          presses={[
+            { label: "Send it again", variant: "secondary", on: sendAgain },
+            ...(refund.dismissed_at ? [] : [dismissing]),
+          ]}
+        />
+      ))}
+      {dto.unsent_refunds?.map((refund) => (
+        <WaitingRefund
+          key={refund.id}
+          refund={refund}
+          line={unsentRefundLineOf(refund)}
+          presses={[dismissing]}
+        />
       ))}
       <dl className="divide-y">
         {rowsOf(orderId, dto).map((row, index) => (
