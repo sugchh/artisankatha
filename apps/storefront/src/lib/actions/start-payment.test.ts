@@ -400,14 +400,16 @@ describe("startPayment and the payment hold", () => {
 
     it("opens the order of the page's own bag, beside a newer bag and without one, at Pay and at Place order", async () => {
       client.fetch.mockResolvedValue({ order: { id: "order_7" } })
-      for (const _cookie of ["a newer bag", "no bag"]) {
+      const pressBoth = async () => {
         for (const payment_mode of ["razorpay", "cod"]) {
           await expect(
             startPayment(null, press({ ...OLD_FORM, payment_mode, postal_code: "" }))
           ).rejects.toThrow("NEXT_REDIRECT;/order/confirmed/order_7")
         }
-        await noBag()
       }
+      await pressBoth()
+      await noBag()
+      await pressBoth()
       expect(calls()).toEqual([ORDER, ORDER, ORDER, ORDER])
       expect(client.fetch).toHaveBeenLastCalledWith(
         ORDER,
