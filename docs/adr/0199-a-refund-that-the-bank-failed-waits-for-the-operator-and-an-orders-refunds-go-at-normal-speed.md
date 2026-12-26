@@ -24,7 +24,7 @@ Razorpay can take a refund and fail it days later, when the shopper's bank sends
 - It goes under the refund's receipt with the number of the try, which Razorpay takes once. After no answer the operator reads that nobody knows yet. The job then looks at its next run, and tells them if it didn't go.
 - The answer is that it was sent, so a press of Refund for the same amount afterwards is another refund, and isn't asked about. After an answer in words it is (ADR 0198).
 
-A press of Refund for its amount still sends it, and says in words that it sent no other. That is what an operator without this page open does.
+A press of Refund for its amount still sends it, and says in words that it sent no other. It is what an operator does who reads of the failure in Razorpay's dashboard.
 
 ### Tests
 
@@ -33,11 +33,11 @@ A press of Refund for its amount still sends it, and says in words that it sent 
 - The browser's `order-operations.spec.ts` cancels an order paid online whose refund the bank fails, finds Admin's Refund off, and presses the button.
 - `refund-work.unit.spec.ts` has the rule (`failedRefunds`), and the widget's unit cases its words.
 - Old cases that change, all of them about the job's own sending: seven of `refunds.spec.ts` ("is told with its order …", "is looked at in the job's next run …", "goes once when the job sends it again and hears nothing …", "is left to the operator's own press …", "holds back nothing when the operator gave it back …", "isn't at its end when the dashboard gave a part of it …" and "of a cancelled order is sent again too …"), and "stops the parcel, is written on the order once …" of `money-together.spec.ts`.
-  TRIAL
+- Razorpay's Test Mode can't have a bank fail a refund. Tried there on 26 December 2026 with a refund of ₹3 that Razorpay's own list named as failed only on its way to the store. The job told of it at its next run and sent nothing. The button in Admin then sent ₹3, and Razorpay held a second refund, under the receipt with `_2`. The same on that order once it was cancelled, with a third.
 
 ### Considered
 
 - The job sends it and only tells. Rejected: above.
 - Admin's Refund alone. Rejected: Medusa turns it off where it is needed most.
 - A question before the button sends, as the gate of ADR 0198 asks. Rejected: the button is on one refund that failed, and names what is still to go, so it can't be a slip about another amount.
-- Razorpay's `refund.failed` event. Left for the row that hears its refund events. Until then the job's look finds one within the hour in the refund's first three days, and within a day after them.
+- Razorpay's `refund.failed` event. Not yet: it needs a setting in Razorpay's dashboard, and one that is lost would need the job all the same. The job's look finds one within the hour in the refund's first three days, and within a day after them.
