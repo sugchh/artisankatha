@@ -271,6 +271,33 @@ export function standingOf(
   }
 }
 
+/**
+ * The refunds that Razorpay took and then failed before the store had heard that it took them. Medusa hides
+ * the one that Cancel order asked for, so of a cancelled order those count too: the last first, for as long
+ * as the payment has room for them. On an order that stands a hidden one stays out of its books: the operator
+ * read that nothing went.
+ */
+export function failedUnheard(
+  order: Pick<RefundOrder, "status">,
+  rows: readonly RefundRow[],
+  held: readonly RazorpayRefund[],
+  captured: number
+): RefundRow[] {
+  const answersOf = (row: RefundRow) => held.filter((one) => isTheRefundOf(receiptOf(row), one))
+  const stands = (row: RefundRow) => answersOf(row).some(({ status }) => status !== "failed")
+  const failed = rows.filter((row) => !succeeded(row) && answersOf(row).length > 0 && !stands(row))
+  const counted = rows.filter((row) => !row.deleted_at || stands(row))
+  let room = counted.reduce((left, row) => left - amountOf(row), captured)
+  const hidden = isCancelled(order) ? failed.filter((row) => row.deleted_at) : []
+  hidden.sort((a, b) => time(b.created_at) - time(a.created_at))
+  const fitting = hidden.filter((row) => {
+    if (amountOf(row) > room) return false
+    room -= amountOf(row)
+    return true
+  })
+  return [...failed.filter(asked), ...fitting]
+}
+
 /** A refund that Razorpay failed, and how much of it is still to go. */
 type Bounced = Readonly<{ row: RefundRow; left: number }>
 type Shared = Readonly<{ replaced: Standing["replaced"]; rest: readonly RazorpayRefund[] }>
