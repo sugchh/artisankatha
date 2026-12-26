@@ -30,6 +30,29 @@ Considered:
 
 The bag's id is in the page now, where only the cookie had it, and that cookie is closed to scripts. The id opens nothing by itself: a bag with a customer answers that customer's session alone (ADR 0098), and no script reads a session.
 
+## Once the payment window is gone
+
+A shopper closes Razorpay's window in one tab after they paid in another, or while the bank still has them. That tab can't tell whether they paid. On 25 December 2026 the owner decided that the page asks the store before it says anything, and what it says then.
+
+- **An order opens.** So does one that another press made of the bag, such as a cash order in another tab.
+- **A payment with no order yet goes to the payment-confirming page** (ADR 0138), and Back never shows its checkout with Pay again. So does one that goes back for a reason that isn't the shopper's. When it goes back since the bag changed, the checkout says so, as it does for a payment of its own window.
+- **Only when nobody has paid does the page say that the window was closed**: "You closed the payment window. If you haven't paid in another tab, press Pay to open it again." It says the same while nobody can tell: Razorpay or the store is away, the storefront is starting again, the connection is gone, or the shopper was signed out meanwhile.
+- **Until the store answers, Pay is turned off and says "Checking payment"**, as it does at Back (ADR 0196), and nothing stands under it. The focus goes to Pay as the window closes (ADR 0194), and from there on it is the shopper's. The pieces stay held and the hold bar counts on.
+- **The page waits ten seconds at the most**, and then gives Pay back with the words above. An answer that comes later still opens the order. The browser sends the store one press or ask at a time, so a press of Pay before that answer waits for it, as "Opening the payment window.", and then goes on by itself. A hold that runs out meanwhile says so in its dialog, and "Try paying again" there presses Pay.
+- **"Nothing is ordered" is said only where the store has checked it.** A window that didn't open has the page ask the same way. "The payment window didn't open, so nothing is ordered. Try again, or choose cash on delivery." stands once the store has answered that nobody has paid. While nobody can tell, the same words stand without "so nothing is ordered". So they do for a Pay that was sent before the page's script ran, since that page can't ask.
+
+How it is built: `lookForPayment` in `lib/actions/checkout.ts` confirms the attempt with no fields, which settles it as a press does (ADR 0196). An attempt that is `settling` has a payment. One that is `expired` has lost its place or its hold, so what became of its bag is asked too, as above. The confirm's answer says `unread` when Razorpay couldn't be asked. The ask costs one confirm at each closing, and one read of Razorpay.
+
+`closed-window.spec.ts` has these in a browser. Each failed first, or on a copy without its rule. `paid-unheard.spec.ts` has the confirm's `unread`. `finish-payment.test.ts` has the answers that no stand-in of the browser's gives, and `start-payment.test.ts` the Pay without a script. The cases that read the old words of a closed window, in `hold.spec.ts` and `addresses.spec.ts`, read the new ones.
+
+On a store with the real Razorpay in test mode, 26 December 2026, Razorpay's own window was closed in one tab before anybody had paid. Pay read "Checking payment", and the store answered in 1.0 s. The words came with the focus on Pay, and Pay opened the window again for the same Razorpay order. Then a second tab paid in a window of its own and read AK-1001. The first tab's window was closed after that, and AK-1001 opened there 1.6 s later. Razorpay had one payment, and the bag one order.
+
+Considered:
+
+- The read of the bag's order, above, asked in place of the confirm. Rejected: it knows the payment that the bag still holds, and not one for a bag that has changed since. And it settles nothing, so the shopper would wait on another page for an order that can be made at once.
+- The words at once, and the order when the answer comes. Rejected: the shopper would press Pay on them.
+- Word from tab to tab in the browser. Rejected: it hears nothing of a payment on another device, or of one that came from the bank after its window had closed.
+
 ## A shopper who comes back
 
 A browser that was closed before it showed the order still has the order's bag in its cookie, as when a shopper leaves at the bank. The bag's page then read "Your bag is empty", and nothing said that the order was placed.

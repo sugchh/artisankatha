@@ -9,8 +9,8 @@ import { FAKES } from "../stack/addresses"
 // Razorpay fake of the stack (tests/fakes/razorpay, published on the runner's
 // loopback) through a binding Playwright exposes, then calls the page's
 // handler with the signed fields; or it closes without paying; or it stays
-// open until the test pays (`hold`), so the bag can change in another tab
-// meanwhile; or, in redirect mode, it opens the fake's redirect page, which
+// open until the test pays or closes it (`hold`), so the bag can change, or be
+// paid for, in another tab meanwhile; or, in redirect mode, it opens the fake's redirect page, which
 // posts the fields to the storefront's return handler as Razorpay would, a
 // cross-site POST that carries only the SameSite=None attempt cookie
 // (ADR-236). The fields each payment was signed with are kept, so a journey
@@ -35,6 +35,7 @@ window.Razorpay = class {
     if (scenario === "dismiss") { setTimeout(() => o.modal.ondismiss(), 50); return }
     if (scenario === "hold") {
       window.__payHeldCheckout = () => window.__payAtFake(o.order_id).then((handler) => o.handler(handler))
+      window.__closeHeldCheckout = () => o.modal.ondismiss()
       return
     }
     if (o.redirect && o.callback_url) {
@@ -153,4 +154,27 @@ export function payHeldCheckout(page: Page) {
   return page.evaluate(() =>
     (window as Window & { __payHeldCheckout?: () => Promise<void> }).__payHeldCheckout?.()
   )
+}
+
+/** The shopper closes the Checkout that the `hold` scenario keeps open, and pays nothing in it. */
+export async function closeHeldCheckout(page: Page) {
+  const close = () => {
+    const held = window as Window & { __closeHeldCheckout?: () => void }
+    held.__closeHeldCheckout?.()
+    return held.__closeHeldCheckout !== undefined
+  }
+  if (!(await page.evaluate(close))) throw new Error("the fake Checkout isn't open")
+}
+
+/**
+ * Razorpay down for the order's payments once `after` more reads of them were answered, slower than the
+ * checkout may wait, or back up (the fake's outage control).
+ */
+export async function razorpayReads(orderId: string, reads: "down" | "slow" | "up", after = 0) {
+  const response = await fetch(`${RAZORPAY_FAKE}/_fake/orders/${orderId}/outage`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ reads, after }),
+  })
+  if (!response.ok) throw new Error(`the Razorpay fake answered ${response.status} for ${orderId}`)
 }
