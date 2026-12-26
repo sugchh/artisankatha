@@ -95,7 +95,14 @@ export default async function RegisterPage({ searchParams }: Props) {
           </Notice>
         ) : null}
         <GoogleSignIn returnTo={returnTo} inAppBrowser={inAppBrowser} or="or with your email" />
-        <form action={register} aria-labelledby="register-heading" className="flex flex-col gap-5">
+        <form
+          // Next keeps the form of a page that was left. Drawn for another email, or for none, it begins
+          // anew, as Sign in's does (ADR 0095).
+          key={registration?.email ?? ""}
+          action={register}
+          aria-labelledby="register-heading"
+          className="flex flex-col gap-5"
+        >
           <input type="hidden" name="next" value={returnTo} />
           <div>
             {/* Side by side while each name has 9rem, so with the text enlarged they take a row each. */}

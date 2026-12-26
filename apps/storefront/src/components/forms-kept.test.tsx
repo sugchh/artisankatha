@@ -1,28 +1,36 @@
 // @vitest-environment happy-dom
-import { Activity, act, type ComponentProps, type ReactNode } from "react"
+import { Activity, act, type ComponentProps, type ReactElement, type ReactNode } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
+import ConfirmEmail from "@/app/register/confirm/page"
+import RegisterPage from "@/app/register/page"
 import { AddressForm } from "@/components/account/address-form"
+import { PasswordField } from "@/components/auth/password-field"
 import { SignInForm } from "@/components/auth/sign-in-form"
+import { ForgotPasswordForm } from "@/components/auth/forgot-password-page"
 import { AddToBag } from "@/components/commerce/add-to-bag"
 import { BagForms, BagLineForm } from "@/components/commerce/bag-line-forms"
 import { CheckoutForm } from "@/components/commerce/checkout-form"
+import { ThisVisit } from "@/components/feedback/this-visit"
 import { lookupAddressPin, saveAddress } from "@/lib/actions/addresses"
 import { addToBag, changeBagLine } from "@/lib/actions/bag"
 import { lookupDeliveryPin, startPayment } from "@/lib/actions/checkout"
 import { signIn } from "@/lib/actions/password"
 import { EMPTY_ADDRESS_VALUES, addressValuesOf } from "@/lib/addresses"
+import { readRegistration, readTypedEmail } from "@/lib/medusa/cookies"
 
 // A form on a page that the shopper left and came back to, the store's own cases. Next.js keeps such a
 // page in the document, hidden, inside React's <Activity>, and shows it again with its state: these cases
 // hide a form and show it as Next.js does. It holds what was typed, and says nothing of a refusal that was
 // given before. The forms run their actions as React does, and each case answers them as the store would.
-// kept-forms.spec.ts has the pages in a browser, and who gets to see them.
+// form.spec.ts, and in account/ addresses.spec.ts, details.spec.ts, register.spec.ts and sign-in.spec.ts,
+// have the pages in a browser, and who gets to see them.
 
 vi.mock("lucide-react", () => {
   const icon = (props: ComponentProps<"svg">) => <svg {...props} />
   return {
+    ArrowLeftIcon: icon,
     CheckIcon: icon,
     ChevronDownIcon: icon,
     CircleAlertIcon: icon,
@@ -31,6 +39,7 @@ vi.mock("lucide-react", () => {
     EyeOffIcon: icon,
     InfoIcon: icon,
     LockIcon: icon,
+    MailCheckIcon: icon,
     MinusIcon: icon,
     PauseIcon: icon,
     PlusIcon: icon,
@@ -54,7 +63,18 @@ vi.mock("@/lib/actions/bag", () => ({
   updateBag: vi.fn(),
 }))
 vi.mock("@/lib/actions/checkout", () => ({ lookupDeliveryPin: vi.fn(), startPayment: vi.fn() }))
-vi.mock("@/lib/actions/password", () => ({ signIn: vi.fn() }))
+vi.mock("@/lib/actions/password", () => ({ requestReset: vi.fn(), signIn: vi.fn() }))
+vi.mock("@/lib/actions/register", () => ({
+  confirmCode: vi.fn(),
+  register: vi.fn(),
+  resendCode: vi.fn(),
+}))
+// What a page drawn on the server reads of a request: nobody is signed in.
+vi.mock("next/headers", () => ({ headers: vi.fn(async () => new Headers()) }))
+vi.mock("next/server", () => ({ connection: vi.fn(async () => {}) }))
+vi.mock("@/lib/data/account", () => ({ isSignedIn: vi.fn(async () => false) }))
+vi.mock("@/lib/env", () => ({ env: () => ({ public: {} }) }))
+vi.mock("@/lib/medusa/cookies", () => ({ readRegistration: vi.fn(), readTypedEmail: vi.fn() }))
 vi.mock("@/components/commerce/razorpay-window", () => ({
   openRazorpay: vi.fn(),
   loadRazorpay: vi.fn(async () => true),
@@ -431,6 +451,25 @@ describe("Sign in, left and shown again", () => {
     expect(field("password").hasAttribute("aria-describedby")).toBe(false)
   })
 
+  it("says nothing of it either once the store has drawn the page again, with that refusal in its address", async () => {
+    const refused = () => (
+      <>
+        <ThisVisit of="google">
+          <p>We couldn&apos;t sign you in with Google.</p>
+        </ThisVisit>
+        {signInForm({ email: "asha@example.com", refusal: { password: NO_MATCH } })}
+      </>
+    )
+    await open(refused())
+    expect(document.body.textContent).toContain("We couldn't sign you in with Google.")
+
+    await show("hidden")
+    await open(refused())
+
+    expect(document.body.textContent).not.toContain("We couldn't sign you in with Google.")
+    expect(document.body.textContent).not.toContain(NO_MATCH)
+  })
+
   it("doesn't bring that refusal back either, once a later press got no answer", async () => {
     vi.mocked(signIn).mockRejectedValue(new TypeError("Failed to fetch"))
     await open(signInForm({ email: "asha@example.com", refusal: { password: NO_MATCH } }))
@@ -441,6 +480,74 @@ describe("Sign in, left and shown again", () => {
     await leaveAndComeBack()
 
     expect(form().textContent).not.toContain(NO_MATCH)
+  })
+})
+
+describe("the forms that the server draws for nobody signed in, left and shown again", () => {
+  type Page = (props: { searchParams: Promise<Record<string, string>> }) => Promise<ReactElement>
+  const drawn = (page: Page) => page({ searchParams: Promise.resolve({}) })
+  const registration = (email: string) => ({
+    ...{ first_name: "Asha", last_name: "Sen", email, next: "/account", token: "a.b.c" },
+  })
+  const typed = { first_name: "Ashalata", last_name: "Sengupta", email: "a.sen@example.com" }
+
+  it("Register holds the names and the email as they were typed, and nothing of them once it is drawn without them", async () => {
+    vi.mocked(readRegistration).mockResolvedValue(registration("asha@example.com"))
+    await open(await drawn(RegisterPage))
+    await fill({ ...typed, password: "quiet lantern river" })
+    await leaveAndComeBack()
+    expect(held([...Object.keys(typed), "password"])).toEqual({ ...typed, password: "" })
+
+    vi.mocked(readRegistration).mockResolvedValue(null)
+    await open(await drawn(RegisterPage))
+    expect(held(Object.keys(typed))).toEqual({ first_name: "", last_name: "", email: "" })
+  })
+
+  it("the code's page holds no code that was typed for another email", async () => {
+    vi.mocked(readRegistration).mockResolvedValue(registration("asha@example.com"))
+    await open(await drawn(ConfirmEmail))
+    await fill({ code: "123456" })
+    await leaveAndComeBack()
+    expect(field("code").value).toBe("123456")
+
+    vi.mocked(readRegistration).mockResolvedValue(registration("priya@example.com"))
+    await open(await drawn(ConfirmEmail))
+    expect(field("code").value).toBe("")
+  })
+
+  it("Forgot holds the email as it was typed, and nothing of it once it is drawn without one", async () => {
+    vi.mocked(readTypedEmail).mockResolvedValue("asha@example.com")
+    await open(await drawn(ForgotPasswordForm))
+    await fill({ email: typed.email })
+    await leaveAndComeBack()
+    expect(field("email").value).toBe(typed.email)
+
+    vi.mocked(readTypedEmail).mockResolvedValue(undefined)
+    await open(await drawn(ForgotPasswordForm))
+    expect(field("email").value).toBe("")
+  })
+
+  it("a new password is never held, shown or not", async () => {
+    await open(
+      <form>
+        <PasswordField
+          id="reset-password"
+          autoComplete="new-password"
+          maxLength={128}
+          describedBy={undefined}
+          invalid={false}
+        />
+      </form>
+    )
+    await fill({ password: "quiet lantern river" })
+    await leaveAndComeBack()
+    expect(field("password").value).toBe("")
+
+    await act(async () => form().querySelector("button")!.click())
+    expect(field("password").getAttribute("type")).toBe("text")
+    await fill({ password: "quiet lantern river" })
+    await leaveAndComeBack()
+    expect(field("password").value).toBe("")
   })
 })
 

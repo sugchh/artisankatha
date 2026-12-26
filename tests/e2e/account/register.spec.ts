@@ -9,6 +9,7 @@ import {
   expectTextInsideBoxes,
 } from "../browse/checks"
 import { installTurnstileFake, recordCloudflare } from "../checkout/fakes"
+import { registerCiShopper, type Credentials } from "../ci-shopper"
 import { codeFor } from "../inbox"
 import { BACKEND, CLIENT_IP_HEADER, EDGE_IP_HEADER, freshAddress } from "../stack/addresses"
 
@@ -176,4 +177,90 @@ test("Register asks Cloudflare for its security check on the first touch of the 
   await expect(token).toHaveValue("")
   await main.getByLabel("Password", { exact: true }).fill(PASSWORD)
   await expect(token).toHaveValue("XXXX.DUMMY.TOKEN.XXXX")
+})
+
+// Next.js keeps a page that was left and shows it at Back (ADR 0095), with the fields that the server drew.
+// It keeps earlier pages in the document too, hidden, so these cases read the visible one's.
+const seen = (page: Page) => {
+  const main = page.getByRole("main")
+  return {
+    field: (label: string) => main.getByLabel(label, { exact: true }).filter({ visible: true }),
+    follow: (name: string) =>
+      main.getByRole("link", { name, exact: true }).filter({ visible: true }).first().click(),
+    goBackTo: async (heading: string) => {
+      await page.goBack()
+      await expectPageHeading(page, heading)
+    },
+  }
+}
+
+/** The shopper signs in on the Sign in that is open, and signs out in another tab. */
+async function signInAndOut(page: Page, { email, password }: Credentials) {
+  await seen(page).field("Email").fill(email)
+  await seen(page).field("Password").fill(password)
+  await page.getByRole("main").getByRole("button", { name: "Sign in" }).click()
+  await expectPageHeading(page, "Your orders")
+  const other = await page.context().newPage()
+  await other.goto("/account/details")
+  const signOut = other.getByRole("region", { name: "Sign out" })
+  await signOut.getByRole("button", { name: "Sign out" }).click()
+  await expect(other).toHaveURL("/")
+  await other.close()
+}
+
+test("Register holds the names and the email at Back, never the password, and none of them once the shopper has signed in and out", async ({
+  page,
+  request,
+}) => {
+  const shopper = await registerCiShopper(request)
+  const { field, follow, goBackTo } = seen(page)
+  await page.goto("/register")
+  await fill(page, shopper.email, PASSWORD)
+  await expect(page).toHaveURL("/register?error=account_exists")
+  await field("First name").fill("Ashalata")
+  await field("Password").fill(PASSWORD)
+
+  await follow("Sign in")
+  await expectPageHeading(page, "Sign in")
+  await goBackTo("Create an account")
+  await expect(field("First name")).toHaveValue("Ashalata")
+  await expect(field("Email")).toHaveValue(shopper.email)
+  await expect(field("Password")).toHaveValue("")
+  await expectAccessible(page)
+
+  await follow("Sign in")
+  await expectPageHeading(page, "Sign in")
+  await signInAndOut(page, shopper)
+  await goBackTo("Sign in")
+  await goBackTo("Create an account")
+  for (const label of ["First name", "Last name", "Email", "Password"]) {
+    await expect(field(label)).toHaveValue("")
+  }
+})
+
+test("Forgot holds the email at Back, and nothing of it once the shopper has signed in and out", async ({
+  page,
+  request,
+}) => {
+  const shopper = await registerCiShopper(request)
+  const { field, follow, goBackTo } = seen(page)
+  await page.goto("/forgot-password")
+  await field("Email").fill(shopper.email)
+  await page.getByRole("button", { name: "Send the link" }).click()
+  await follow("send it again")
+  await expect(field("Email")).toHaveValue(shopper.email)
+  await field("Email").fill("asha.sen@example.com")
+
+  await follow("Back to sign in")
+  await expectPageHeading(page, "Sign in")
+  await goBackTo("Forgot your password?")
+  await expect(field("Email")).toHaveValue("asha.sen@example.com")
+  await expectAccessible(page)
+
+  await follow("Back to sign in")
+  await expectPageHeading(page, "Sign in")
+  await signInAndOut(page, shopper)
+  await goBackTo("Sign in")
+  await goBackTo("Forgot your password?")
+  await expect(field("Email")).toHaveValue("")
 })

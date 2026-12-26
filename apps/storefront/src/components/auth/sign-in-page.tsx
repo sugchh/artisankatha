@@ -77,8 +77,8 @@ export async function SignInChoice({ searchParams }: { searchParams: SearchParam
         <h1 className="text-h1">{heading.title}</h1>
         <p className="mt-2 text-lead text-dust">{heading.lead}</p>
       </div>
-      {answer?.field === null ? (
-        <ThisVisit>
+      {refusal && answer?.field === null ? (
+        <ThisVisit of={refusal}>
           <Notice kind="danger" id={noticeId}>
             <CircleAlertIcon aria-hidden="true" focusable="false" />
             <p>{answer.message}</p>

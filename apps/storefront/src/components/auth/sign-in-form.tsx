@@ -2,7 +2,6 @@
 
 import { EMAIL_MAX, PASSWORD_LENGTH } from "@artisankatha/shared"
 import Link from "next/link"
-import { useEffect, useRef } from "react"
 
 import { PasswordField } from "@/components/auth/password-field"
 import { ActionFailure } from "@/components/feedback/action-failure"
@@ -54,23 +53,15 @@ export function SignInForm({
 }) {
   const [state, signInAction, pending] = useGuardedActionState(signIn, null, failedSignIn)
   const answer = useAnswerOfThisVisit(state)
-  const form = useRef<HTMLFormElement>(null)
-  // Next keeps what a page's fields hold once it was left, and a password never comes back.
-  useEffect(() => {
-    const password = form.current?.elements.namedItem("password")
-    return () => {
-      if (password instanceof HTMLInputElement) password.value = ""
-    }
-  }, [])
+  // By its words, which are the same when the store draws the page again from the same address.
+  const isThisVisits = useAnswerOfThisVisit(refusal && JSON.stringify(refusal)) !== null
   // A press with no answer never reached the server, so the last refusal no longer stands.
-  const lastRefusal = useAnswerOfThisVisit(refusal)
-  const refused = state ? null : lastRefusal
+  const refused = state || !isThisVisits ? null : refusal
   const emailLine = refused?.email
   const fieldError = refused?.password
   const describedBy = [refused?.noticeId, fieldError && "sign-in-password-error"]
   return (
     <form
-      ref={form}
       className="flex flex-col gap-5"
       action={signInAction}
       onSubmit={(event) => {
