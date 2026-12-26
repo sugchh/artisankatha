@@ -3,6 +3,7 @@ import type { RecordedRefund } from "../../modules/razorpay/payments"
 import {
   creditedTwice,
   failedRefunds,
+  failedUnheard,
   heldFor,
   largerByHand,
   madeByHandSince,
@@ -215,6 +216,58 @@ describe("standingOf", () => {
   it("takes no refund from the dashboard that failed for one that went", () => {
     const byHand = held("rfnd_9", 400, null, { status: "failed" })
     expect(standing([], [], [byHand])).toEqual(nothing)
+  })
+})
+
+describe("failedUnheard", () => {
+  const [STANDS, CANCELLED] = [{ status: "pending" }, { status: "canceled" }]
+  // The payment took ₹1,598.
+  const unheard = (...[order, rows, list]: [{ status: string }, RefundRow[], RazorpayRefund[]]) =>
+    failedUnheard(order, rows, list, 159_800)
+  const failed = (id: string, rupees: number, receipt: string) =>
+    held(id, rupees, receipt, { status: "failed" })
+  const hidden = { status: "failed", deleted_at: DAY }
+
+  it("finds the refund that waits for an answer and that Razorpay took and failed, until another under its receipt stands", () => {
+    const waits = row("ref_A", 500, { status: "pending" })
+    const first = failed("rfnd_1", 500, "ref_A")
+    expect(unheard(STANDS, [waits], [first])).toEqual([waits])
+    expect(unheard(STANDS, [waits], [held("rfnd_2", 500, "ref_A_2"), first])).toEqual([])
+  })
+
+  it("finds none that Razorpay never got, that is on its way, or that the order has already", () => {
+    const waits = row("ref_A", 500, { status: "pending" })
+    expect(unheard(CANCELLED, [waits], [])).toEqual([])
+    const onItsWay = held("rfnd_1", 500, "ref_A", { status: "pending" })
+    expect(unheard(CANCELLED, [waits], [onItsWay])).toEqual([])
+    expect(unheard(CANCELLED, [row("ref_A", 500)], [failed("rfnd_1", 500, "ref_A")])).toEqual([])
+  })
+
+  it("finds one that Medusa hid on a cancelled order alone: on one that stands the operator read that nothing went", () => {
+    const refused = row("ref_A", 1598, hidden)
+    const list = [failed("rfnd_1", 1598, "ref_A")]
+    expect(unheard(CANCELLED, [refused], list)).toEqual([refused])
+    expect(unheard(STANDS, [refused], list)).toEqual([])
+  })
+
+  it("finds of the hidden ones the last first, and none that the payment has no room for beside the others", () => {
+    const [early, whole, rest] = [
+      row("ref_A", 500, hidden),
+      row("ref_B", 1598, { ...hidden, created_at: at("22T09:00") }),
+      row("ref_C", 1098, { ...hidden, created_at: at("23T09:00") }),
+    ]
+    const list = [
+      failed("rfnd_3", 1098, "ref_C"),
+      failed("rfnd_2", 1598, "ref_B"),
+      failed("rfnd_1", 500, "ref_A"),
+    ]
+    expect(unheard(CANCELLED, [early, whole], list)).toEqual([whole])
+    expect(unheard(CANCELLED, [early, whole, rest], list)).toEqual([rest, early])
+    const went = row("ref_D", 500)
+    expect(unheard(CANCELLED, [early, whole, rest, went], list)).toEqual([rest])
+    // The whole went after all, which this look finds too.
+    const landed = held("rfnd_4", 1598, "ref_B")
+    expect(unheard(CANCELLED, [early, whole], [landed, list[2]!])).toEqual([])
   })
 })
 
