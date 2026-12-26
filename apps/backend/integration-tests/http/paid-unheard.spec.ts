@@ -117,6 +117,15 @@ medusaIntegrationTestRunner({
         return BagOrderResponse.parse(data)
       }
 
+      /** The attempt as the confirm answers it to the storefront, which has nothing that Razorpay signed. */
+      async function confirmed({ started, as }: Pick<Pressed, "started" | "as">) {
+        const from = { [CLIENT_IP_HEADER]: clientIp() }
+        const headers = { ...as.headers, ...from }
+        const { attempt_id } = started
+        const url = `/store/payment-attempts/${attempt_id}/confirm`
+        return PaymentAttemptResponse.parse((await api.post(url, {}, { headers })).data)
+      }
+
       /** The orders a cart became. */
       async function ordersOf(cartId: string): Promise<string[]> {
         const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
@@ -523,6 +532,24 @@ medusaIntegrationTestRunner({
           const opened = await pressAgain(pressed, "cod")
           expect(opened).toMatchObject({ attempt_id, status: "converted" })
           expect(await ordersOf(pressed.cartId)).toEqual([opened.order!.id])
+        })
+
+        // The checkout asks this way once its payment window is gone (ADR 0203), and says that nothing is
+        // ordered only where the store knows it.
+        it("says so at a confirm of an attempt with no word of a payment, and names a payment that it knows of all the same", async () => {
+          const pressed = await pressedPay()
+          const { razorpay: handoff, attempt_id } = pressed.started
+          expect(await confirmed(pressed)).toEqual(pressed.started)
+          razorpay.outage(handoff.order_id, "down")
+          expect(await confirmed(pressed)).toEqual({ ...pressed.started, unread: true })
+
+          razorpay.pay({ order_id: handoff.order_id, status: "authorized" })
+          razorpay.outage(handoff.order_id, "up")
+          razorpay.captureFault(handoff.order_id, "refused")
+          const known = { attempt_id, status: "settling", razorpay: null, order: null }
+          expect(await confirmed(pressed)).toMatchObject(known)
+          razorpay.outage(handoff.order_id, "down")
+          expect(await confirmed(pressed)).toMatchObject(known)
         })
       })
     })
