@@ -20,6 +20,8 @@ Razorpay sends a refund at one of two speeds. `normal` takes the banks' 5 to 7 w
 
 - `refund-speed.spec.ts`, on the booted backend: an order's refund from Refund, sent again, after a return and from Cancel order, and Medusa's own by the shopper's confirm and by Razorpay's event. Each failed first. An upgrade that changes Medusa's note fails the last two.
 - `service.unit.spec.ts` has the speed by the row's note.
+- Tried on 25 December 2026 in Razorpay's Test Mode, and read back from Razorpay. A Refund and a Cancel order of an order that was paid had asked for `normal`. A payment whose bag had changed, and one whose order the database refused, had asked for `optimum`. Test Mode sent all of them at normal speed, so an instant one was not seen.
+- Admin's Refund on a payment that made no order answers 404, as Medusa's own does, so no such refund goes at `normal`.
 - Old cases that change: the two that had a refund of an order at `optimum` (`service.unit.spec.ts` and `razorpay.spec.ts`), the snapshots of the two emails, and the sentence that `credit-note.spec.ts` quotes.
 
 ### Considered options
