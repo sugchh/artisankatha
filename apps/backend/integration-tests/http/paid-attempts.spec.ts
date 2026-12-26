@@ -19,6 +19,8 @@ import type CheckoutModuleService from "../../src/modules/checkout/service"
 import { runCompareRazorpay } from "../../src/scripts/compare-razorpay"
 import { runRefundAttempt } from "../../src/scripts/refund-attempt"
 import { setupStore } from "../../src/scripts/setup-store"
+import { settlePaymentAttemptWorkflow } from "../../src/workflows/checkout/settle-payment-attempt"
+import { startPaymentAttemptWorkflow } from "../../src/workflows/checkout/start-payment-attempt"
 import { checkoutAddress } from "../helpers/address"
 import { signInOperator } from "../helpers/admin"
 import { catalogFixture, createPiece, type CreatedPiece } from "../helpers/catalog"
@@ -1195,6 +1197,131 @@ medusaIntegrationTestRunner({
           expect(await rows()).toEqual(before)
           expect(razorpay.asked).toHaveLength(asked)
           expect((await press(pressed)).status).toBe(200)
+        })
+      })
+
+      // A shopper who paid online and then chose cash for the same bag (ADR 0205). Razorpay hears of the
+      // money after Place order was pressed, or the press would have opened the online order (ADR 0196).
+      describe("a payment that a cash order took the place of", () => {
+        it.each([
+          ["the shopper's own confirm", "confirm"],
+          ["Razorpay's word", "event"],
+          ["the job's visit", "visit"],
+        ] as const)(
+          "goes back in words of its own, in the email and in the answer that the page reads, and never as a bag that changed: at %s",
+          async (_, heard) => {
+            const pressed = await pressedPay()
+            const { cartId, as, started, email } = pressed
+            const { attempt_id } = started
+            const { order_id } = started.razorpay
+            const placed = await pressAgain(pressed, "cod")
+            razorpay.pay({ order_id })
+
+            if (heard === "confirm") await confirm(attempt_id, as)
+            if (heard === "event") {
+              await deliver("order.paid")
+              await medusaHears()
+              await storeHears()
+            }
+            advance(3 * MINUTE)
+            await visit(attempt_id)
+            const { data } = await api.get(`/store/payment-attempts/${attempt_id}`, as)
+            expect(PaymentAttemptResponse.parse(data)).toMatchObject({
+              ...{ status: heard === "visit" ? "refund_pending" : "refunded", order: null },
+              refund_reason: "paid_in_cash_instead",
+            })
+            expect(givenBack(order_id)).toEqual([{ amount: 159800, receipt: `late_${attempt_id}` }])
+            expect(await ordersOf(cartId)).toEqual([placed.order!.id])
+
+            await eventsHaveRun()
+            const [told, ...more] = await refundEmails(email)
+            expect(more).toEqual([])
+            expect(told!.subject).toBe("We're refunding your online payment")
+            const words =
+              "You chose cash on delivery after paying online, so we're refunding your ₹1,598 online payment."
+            expect(told!.text).toContain(words)
+            expect(told!.text).not.toMatch(/\bbag\b/i)
+            expect(await sentry.reported(attempt_id)).toEqual([])
+          }
+        )
+
+        it("says so too when the order was cancelled since and the operator gave the payment back in Razorpay's dashboard", async () => {
+          const pressed = await pressedPay()
+          const { as, started, email } = pressed
+          const { order_id } = started.razorpay
+          const placed = await pressAgain(pressed, "cod")
+          await api.post(`/admin/orders/${placed.order!.id}/cancel`, {}, admin)
+          razorpay.made(razorpay.pay({ order_id }).id, 159800)
+
+          expect(await confirm(started.attempt_id, as)).toMatchObject({
+            ...{ status: "refund_pending", refund_reason: "paid_in_cash_instead" },
+          })
+          expect(givenBack(order_id)).toHaveLength(1)
+          await eventsHaveRun()
+          const subjects = (await refundEmails(email)).map(({ subject }) => subject)
+          expect(subjects).toEqual(["We're refunding your online payment"])
+        })
+
+        // Place order holds the pieces first and makes the order a moment later.
+        it("waits while the cash order is being placed, since nobody can say yet why it would go back", async () => {
+          const pressed = await pressedPay()
+          const { cartId, as, started } = pressed
+          const { attempt_id } = started
+          const { order_id } = started.razorpay
+          const { result: placing } = await startPaymentAttemptWorkflow(container).run({
+            input: { cart_id: cartId, provider: "cod", total_paise: 159800 },
+          })
+          razorpay.pay({ order_id })
+
+          const asked = await confirm(attempt_id, as)
+          expect(asked).toMatchObject({ status: "expired", unread: true })
+          expect(givenBack(order_id)).toEqual([])
+
+          await settlePaymentAttemptWorkflow(container).run({
+            input: { attempt_id: placing.attempt.id, place_cod_order: true },
+          })
+          expect(await ordersOf(cartId)).toHaveLength(1)
+          expect(await confirm(attempt_id, as)).toMatchObject({
+            ...{ status: "refund_pending", refund_reason: "paid_in_cash_instead" },
+          })
+          expect(givenBack(order_id)).toHaveLength(1)
+        })
+
+        it("keeps the words of a changed bag when the cash order wasn't made", async () => {
+          const pressed = await pressedPay()
+          const { cartId, as, started, email } = pressed
+          const fail = jest
+            .spyOn(container.resolve(Modules.ORDER), "createOrders")
+            .mockRejectedValueOnce(new Error("Connection terminated unexpectedly"))
+          expect((await press(pressed, "cod")).status).toBe(500)
+          fail.mockRestore()
+          razorpay.pay({ order_id: started.razorpay.order_id })
+
+          expect(await confirm(started.attempt_id, as)).toMatchObject({
+            ...{ status: "refund_pending", order: null, refund_reason: "bag_changed" },
+          })
+          expect(await ordersOf(cartId)).toEqual([])
+          await eventsHaveRun()
+          const [told, ...more] = await refundEmails(email)
+          expect(more).toEqual([])
+          expect(told!.subject).toBe("We've started your ₹1,598 refund")
+          expect(told!.text).toContain("Your bag changed while you paid")
+          expect(told!.text).not.toMatch(/cash on delivery/i)
+        })
+
+        it("keeps them too when another payment online made the bag's order", async () => {
+          const pressed = await pressedPay()
+          const { cartId, as, started } = pressed
+          await changedAndPutBack(pressed)
+          const again = await pressAgain(pressed)
+          razorpay.pay({ order_id: again.razorpay!.order_id })
+          const { order } = await confirm(again.attempt_id, as)
+          expect(await ordersOf(cartId)).toEqual([order!.id])
+
+          razorpay.pay({ order_id: started.razorpay.order_id })
+          expect(await confirm(started.attempt_id, as)).toMatchObject({
+            ...{ status: "refund_pending", refund_reason: "bag_changed" },
+          })
         })
       })
     })

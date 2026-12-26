@@ -15,9 +15,9 @@ import type { Run } from "./tries"
 // account's first name. Never the cart's own email or address: Medusa lets a signed-in shopper set
 // a cart's email to anyone's. It goes once for each attempt, under its key, so an event that comes
 // twice, or the operator's rerun after a refused refund, sends it once. Its words follow the reason
-// settle wrote on the attempt (`refundReasonOf`): a bag that changed while the shopper paid, pieces
-// that had gone by the time the payment came, or an order the store couldn't make (ADR 0190). The
-// amount is the attempt's, and the pieces are the ones it held.
+// settle wrote on the attempt (`refundReasonOf`): a bag that changed while the shopper paid, a bag that
+// they ordered in cash instead (ADR 0205), pieces that had gone by the time the payment came, or an order
+// the store couldn't make (ADR 0190). The amount is the attempt's, and the pieces are the ones it held.
 //
 // The follow-up job calls it too (ADR 0168), and its rule leaves out a cart with no account as this
 // does (follow-ups.ts): a check that changes here changes there.

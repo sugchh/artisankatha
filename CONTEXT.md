@@ -319,7 +319,7 @@ A payment that arrives after its hold ran out. It becomes an order if the pieces
 _Avoid_: Failed payment, orphan payment
 
 **Unhonoured payment**:
-A payment that reached the store but can't become the order it paid for: the bag, its address or the way to pay changed while the shopper paid, the pieces were gone when it arrived, or the store couldn't make the order (ADR 0190). It is refunded in full, once, and the shopper's account gets an email that says which.
+A payment that reached the store but can't become the order it paid for: the bag or its address changed while the shopper paid, the bag was ordered in cash (ADR 0205), the pieces were gone when it arrived, or the store couldn't make the order (ADR 0190). It is refunded in full, once, and the shopper's account gets an email that says which.
 _Avoid_: Failed payment, rejected payment, late refund (a late payment is only one kind)
 
 **Unmatched payment**:

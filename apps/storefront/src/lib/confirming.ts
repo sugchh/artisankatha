@@ -2,6 +2,7 @@ import {
   REFUND_WORKING_DAYS,
   attemptMaySettle,
   formatINR,
+  paidInCashSentence,
   type PaymentAttemptDTO,
 } from "@artisankatha/shared"
 
@@ -190,18 +191,28 @@ export const CONFIRMING_WORDS = {
 /**
  * What a payment that ended without an order says under its heading: what happens to the money,
  * with the amount where it goes back, never that it failed. A refund is being made until Razorpay
- * has made it, and the refund's email says why. While Razorpay hasn't taken it, no day is promised.
+ * has made it, and the refund's email says why; so does the page to a shopper who chose cash after paying
+ * (ADR 0205). While Razorpay hasn't taken it, no day is promised.
  */
 export function endedNotice(kind: EndedKind, attempt: PaymentAttemptDTO): string {
   const amount = formatINR(attempt.amount_paise)
+  const inCash = attempt.refund_reason === "paid_in_cash_instead"
   switch (kind) {
-    case "refunding":
+    case "refunding": {
       if (attempt.refund_delayed) {
         return `Your refund of ${amount} is taking longer than usual. We're on it, and we'll email you when it goes.`
       }
-      return `It couldn't become an order, so ${amount} goes back to the account you paid from. You'll have it within ${REFUND_WORKING_DAYS}. We'll email you the details.`
-    case "refunded":
-      return `It couldn't become an order, so ${amount} went back to the account you paid from. Your bank may take ${REFUND_WORKING_DAYS} to show it.`
+      const goes = inCash
+        ? `${paidInCashSentence(attempt.amount_paise)} It goes`
+        : `It couldn't become an order, so ${amount} goes`
+      return `${goes} back to the account you paid from. You'll have it within ${REFUND_WORKING_DAYS}. We'll email you the details.`
+    }
+    case "refunded": {
+      const went = inCash
+        ? `You chose cash on delivery after paying online, so your ${amount} online payment went`
+        : `It couldn't become an order, so ${amount} went`
+      return `${went} back to the account you paid from. Your bank may take ${REFUND_WORKING_DAYS} to show it.`
+    }
     case "unpaid":
       return `If any money left your account, it comes back within ${REFUND_WORKING_DAYS}.`
   }

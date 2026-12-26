@@ -1,6 +1,7 @@
 import {
   PAYMENT_HOLD_MINUTES,
   attemptMaySettle,
+  isErrorCode,
   paise,
   type AttemptEndReason,
   type ErrorCode,
@@ -162,16 +163,20 @@ export function refundReceiptOf(attemptId: string): string {
  */
 export const ORDER_NOT_MADE = "order_not_made"
 
+/** Why a payment is given back whose bag became a cash order (ADR 0205). */
+export const PAID_IN_CASH_INSTEAD = "paid_in_cash_instead"
+
 /** What `last_error` says of an attempt whose Razorpay order holds a payment of another amount. */
 export const PAYMENT_UNMATCHED = "razorpay_unmatched_payment"
 
 /** Why a payment can't be honoured, as `last_error` keeps it: a refusal's code, or the store's own. */
-export type UnhonouredReason = ErrorCode | typeof ORDER_NOT_MADE
+export type UnhonouredReason = ErrorCode | typeof ORDER_NOT_MADE | typeof PAID_IN_CASH_INSTEAD
 
 /** Why a refunded attempt's money goes back, in the words the shopper's email and pages go by. */
 export function refundReasonOf(lastError: string | null): RefundReason {
   if (lastError === "attempt_superseded") return "bag_changed"
-  return lastError === ORDER_NOT_MADE ? "order_not_made" : "unavailable"
+  if (lastError === ORDER_NOT_MADE || lastError === PAID_IN_CASH_INSTEAD) return lastError
+  return "unavailable"
 }
 
 /** The columns settle writes, all at once. */
@@ -195,8 +200,9 @@ export type AttemptColumns = Readonly<{
 export type SettlePlan =
   | Readonly<{
       /**
-       * `stored` answers it as it stands. `unread` is one whose payments Razorpay couldn't be asked
-       * about, and `unmatched` one that Razorpay holds a payment of another amount for.
+       * `stored` answers it as it stands. `unread` is one that nothing can be decided of yet: Razorpay
+       * couldn't be asked about its payments, or its bag is being ordered in cash (ADR 0205). `unmatched`
+       * is one that Razorpay holds a payment of another amount for.
        */
       outcome: "stored" | "unpaid" | "unread" | "unmatched"
       attempt_id: string
@@ -396,7 +402,7 @@ export function settleOutcome(
 
 /** The refusal a cash order answers with, which only the shared codes are. */
 function refusalOf(reason: UnhonouredReason): ErrorCode | null {
-  return reason === ORDER_NOT_MADE ? null : reason
+  return isErrorCode(reason) ? reason : null
 }
 
 /**
