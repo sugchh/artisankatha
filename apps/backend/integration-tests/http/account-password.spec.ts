@@ -21,7 +21,14 @@ import {
   signInWithGoogle,
   type GoogleFake,
 } from "../helpers/google"
-import { codeIn, eventually, inbox, resetTokenIn } from "../helpers/ses"
+import {
+  codeIn,
+  eventually,
+  inbox,
+  passwordEmailsTo,
+  resetTokenIn,
+  resetTokensIn,
+} from "../helpers/ses"
 import { PASSING_TOKEN, REFUSED_TOKEN, answerSiteverify } from "../helpers/turnstile"
 import { accountHolder } from "../helpers/shopper"
 
@@ -787,13 +794,9 @@ medusaIntegrationTestRunner({
 
       /** Asks Forgot for a link, and waits for its email: the token of a link sent after the others. */
       const newLink = async (email: string): Promise<string> => {
-        const links = async () =>
-          (await inbox(email)).filter(
-            ({ subject }) => subject === "Your link to set a new password"
-          )
-        const before = (await links()).length
+        const before = (await passwordEmailsTo(email)).length
         expect((await requestReset(email)).status).toBe(201)
-        await eventually(async () => (await links()).length > before)
+        await eventually(async () => (await passwordEmailsTo(email)).length > before)
         return resetTokenIn(email)
       }
 
@@ -837,6 +840,52 @@ medusaIntegrationTestRunner({
         const fourth = await newLink(email)
         expect(await askAbout(third)).toEqual({ link: "replaced" })
         expect(await askAbout(fourth)).toEqual({ link: "live" })
+      })
+
+      /**
+       * Two requests for an email at once, as two tabs send them. The live link's row is held in
+       * Postgres for half a second, when it can be read but not ended, so two requests that don't take
+       * turns both find the link live.
+       */
+      const twiceAtOnce = async <T>(email: string, request: (nth: 0 | 1) => Promise<T>) => {
+        const held = await container.resolve(ContainerRegistrationKeys.PG_CONNECTION).transaction()
+        try {
+          const row = await held.raw(
+            "select id from auth_password_reset_token where entity_id = ? for update",
+            [email]
+          )
+          expect(row.rows).toHaveLength(1)
+          const answers = Promise.all([request(0), request(1)])
+          await sleep(500)
+          await held.commit()
+          return await answers
+        } finally {
+          if (!held.isCompleted()) await held.rollback()
+        }
+      }
+
+      it("leaves one link live when Forgot is asked twice at once for one email", async () => {
+        const email = fresh("forgot-twice")
+        await shopper(email)
+        await newLink(email)
+
+        await twiceAtOnce(email, () => requestReset(email))
+
+        const links = await resetTokensIn(email, 3)
+        const said = (await Promise.all(links.map(askAbout))).map(({ link }) => link)
+        expect(said.sort()).toEqual(["live", "replaced", "replaced"])
+      })
+
+      it("saves one password when a link saves two at once, and that one signs in", async () => {
+        const email = fresh("saved-twice")
+        await shopper(email)
+        const link = await newLink(email)
+        const passwords = [NEW_PASSWORD, "copper-monsoon-kettle"] as const
+
+        const answers = await twiceAtOnce(email, (nth) => saveThrough(link, passwords[nth]))
+
+        expect([...answers].sort()).toEqual([200, 401])
+        expect((await signIn(email, passwords[answers[0] === 200 ? 0 : 1])).status).toBe(200)
       })
 
       /**

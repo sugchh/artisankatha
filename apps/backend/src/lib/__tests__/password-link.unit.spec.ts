@@ -21,6 +21,7 @@ it("reports a password link that SES didn't take, by its template alone, and ans
   const warnings: string[] = []
   const parts: Record<string, unknown> = {
     [Modules.AUTH]: { createPasswordResetToken: async () => ({ jti: "jti_01" }) },
+    [Modules.LOCKING]: { execute: (_key: string, job: () => Promise<unknown>) => job() },
     [ContainerRegistrationKeys.CONFIG_MODULE]: {
       projectConfig: { http: { jwtSecret: "a-test-secret-of-at-least-32-characters" } },
     },
