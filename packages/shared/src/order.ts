@@ -242,11 +242,18 @@ export type RefundSince = Readonly<{
 /** An amount that goes back, and the words for it. */
 type PartBack = Readonly<{ amount: number; said: (amount: string) => string }>
 
-/** Each part that has an amount, in its words. The last is "the other ₹1,348", since they add up. */
-function partsInWords(parts: readonly PartBack[]): string[] {
+/**
+ * Each part that has an amount, in its words. The last is "the other ₹1,348" when all that is named comes
+ * to what was paid. It doesn't when some had gone by UPI before, which had an email of its own.
+ */
+function partsInWords(
+  { paid, started, owed, by_upi }: RefundSince,
+  parts: readonly PartBack[]
+): string[] {
   const there = parts.filter(({ amount }) => amount > 0)
+  const last = started + owed + by_upi >= paid ? there.length - 1 : -1
   return there.map(({ amount, said }, index) =>
-    said(`${index === there.length - 1 ? "the other " : ""}${formatINR(paise(amount))}`)
+    said(`${index === last ? "the other " : ""}${formatINR(paise(amount))}`)
   )
 }
 
@@ -266,7 +273,7 @@ export function refundSinceSentence(method: PaymentProvider, since: RefundSince)
   const cash = method === "cod"
   // A cash order's money all goes back by UPI, so while some of it is owed that is one part.
   const waits = cash && owed > 0 ? by_upi : 0
-  const parts = partsInWords([
+  const parts = partsInWords(since, [
     {
       amount: started - earlier,
       said: (amount) =>
@@ -289,7 +296,7 @@ export function refundSinceLine(method: PaymentProvider, since: RefundSince): st
   const { earlier, started, owed, by_upi } = since
   const cash = method === "cod"
   const refunded = started - earlier + owed
-  const parts = partsInWords([
+  const parts = partsInWords(since, [
     {
       amount: cash ? 0 : refunded,
       said: (amount) => `${amount} goes back to the account you paid from`,

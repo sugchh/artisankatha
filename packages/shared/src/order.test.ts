@@ -243,6 +243,18 @@ describe("refundSinceSentence and refundSinceLine", () => {
     expect(words({})).toEqual(["We sent back ₹250 earlier.", "We sent back ₹250 earlier."])
   })
 
+  it("calls no part the other while what is named comes to less than was paid", () => {
+    // Of ₹3,097, the ₹1,499 that was marked as paid had gone by UPI before, all of it or ₹500 of it.
+    expect(words({ paid: 309_700, started: 159_800 })).toEqual([
+      "We sent back ₹250 earlier. We've started a refund of ₹1,348, back to the account you paid from. It should reach you within 5 to 7 working days.",
+      "We sent back ₹250 earlier, and ₹1,348 goes back to the account you paid from.",
+    ])
+    expect(words({ paid: 309_700, started: 159_800, by_upi: 99_900 })).toEqual([
+      "We sent back ₹250 earlier. We've started a refund of ₹1,348, back to the account you paid from. It should reach you within 5 to 7 working days. We'll send ₹999 to you by UPI.",
+      "We sent back ₹250 earlier, ₹1,348 goes back to the account you paid from, and ₹999 goes back to you by UPI.",
+    ])
+  })
+
   it("speaks of UPI to a shopper who paid in cash, and promises an email only for what isn't sent yet", () => {
     const other = "We sent back ₹250 earlier, and the other ₹1,348 goes back to you by UPI."
     expect(words({ owed: 134_800 }, "cod")).toEqual([

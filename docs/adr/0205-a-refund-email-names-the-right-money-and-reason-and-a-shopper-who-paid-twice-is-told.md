@@ -12,7 +12,7 @@ An order can be cancelled after a part of it went back, such as ₹250 for a fla
 - **While Razorpay hasn't taken the rest:** "We sent back ₹250 earlier. The refund of the other ₹1,400 hasn't started yet. It goes to the account you paid from. We'll email you as soon as it has started." The page changes to the words above once it has, and the refund email goes then (ADR 0191).
 - **When all of it had gone back before:** "We sent back everything you paid, ₹1,650, earlier." Nothing more is promised.
 - **The preview line** has the same in one sentence, begun or not: "We sent back ₹250 earlier, and the other ₹1,400 goes back to the account you paid from." The subject names no money, as before.
-- **A part by UPI** keeps ADR 0191's rules: what was marked as paid and is still to send comes last, "We'll send the other ₹1,499 to you by UPI", and what went by UPI before the cancellation had an email of its own and isn't named. To a shopper who paid in cash, all of the words speak of UPI.
+- **A part by UPI** keeps ADR 0191's rules: what was marked as paid and is still to send comes last, "We'll send the other ₹1,499 to you by UPI", and what went by UPI before the cancellation had an email of its own and isn't named. The amounts then come to less than was paid, so none of them is called "the other". To a shopper who paid in cash, all of the words speak of UPI.
 - **A refund that the bank failed before the cancellation** isn't named as sent earlier, since the shopper hasn't got it. It counts with what goes back now, as a refund that the bank fails later does.
 - **With no earlier refund** every word is as before.
 
