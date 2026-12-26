@@ -478,6 +478,16 @@ medusaIntegrationTestRunner({
         expect(await look()).toEqual(BOTH)
       })
 
+      it("is told though its last run ended by a clock that has been set back since", async () => {
+        await runBoth()
+        later(-5 * 60 * MINUTE_MS)
+        const look = watchForSilence()
+        later(14 * MINUTE_MS)
+        expect(await look()).toEqual([])
+        later(2 * MINUTE_MS)
+        expect(await look()).toEqual(BOTH)
+      })
+
       it("isn't told of again by a backend that was restarted, until a day has passed or it has run", async () => {
         await runBoth()
         const before = watchForSilence()

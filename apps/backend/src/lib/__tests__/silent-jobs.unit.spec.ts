@@ -63,6 +63,16 @@ it("tells of none as a machine wakes that stood still for hours, and counts from
   expect(told()).toEqual(silentSince("3 pm"))
 })
 
+it("counts from the moment that the machine's clock was set back, since no job runs until the time that its schedule had", async () => {
+  lookAfterJobs()
+  await jest.advanceTimersByTimeAsync(5 * MINUTE_MS)
+  jest.setSystemTime(new Date("2026-12-25T23:30:00Z"))
+  await jest.advanceTimersByTimeAsync(15 * MINUTE_MS)
+  expect(told()).toEqual([])
+  await jest.advanceTimersByTimeAsync(MINUTE_MS)
+  expect(told()).toEqual(silentSince("5 am"))
+})
+
 it("knows every job of the store, and how often its schedule runs it", () => {
   const folder = path.join(__dirname, "../../jobs")
   const everyMinutes = readdirSync(folder).map((file) => {

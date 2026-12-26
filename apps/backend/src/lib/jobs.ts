@@ -17,11 +17,17 @@ import { reportFailure } from "./report"
 // Three things don't read as a job that stopped. The time counts from the backend's own start, so not the
 // hours that it was off. It counts anew once the whole process stood still, as on a laptop that slept. And
 // a time that Redis has lost reads as now.
+//
+// A clock that is set back does stop them: the next runs wait in Redis for the time that it had. So the time
+// counts anew there too, and an end that is still to come by the clock says nothing.
 
 const MINUTE_MS = 60_000
 const DAY_MS = 24 * 60 * MINUTE_MS
-/** The timer looks every 30 seconds, so this long after its last look the whole backend stood still. */
-const STOOD_STILL_MS = 2 * MINUTE_MS
+/**
+ * The timer looks every 30 seconds, so this long after its last look the whole backend stood still, or its
+ * clock was set. This long before it, the clock was set back.
+ */
+const CLOCK_MOVED_MS = 2 * MINUTE_MS
 
 /** The store's jobs, each with the minutes from one run to the next, as its schedule has them (src/jobs). */
 export const JOBS = { "finish-follow-ups": 5, "reconcile-payment-attempts": 2 } as const
@@ -91,13 +97,14 @@ export function watchForSilence(): () => Promise<JobName[]> {
   return async () => {
     const kept = await readKept()
     const at = now().getTime()
-    if (Date.now() - lookedAt > STOOD_STILL_MS) runsSince = at
+    if (Math.abs(Date.now() - lookedAt) > CLOCK_MOVED_MS) runsSince = at
     lookedAt = Date.now()
 
     const silent: JobName[] = []
     for (const [name, job] of jobs) {
       if (kept) remember(job, kept[name], at)
-      const since = Math.max(runsSince, job.ended ?? job.forgotten ?? 0)
+      const last = job.ended ?? job.forgotten ?? 0
+      const since = last > at + CLOCK_MOVED_MS ? runsSince : Math.max(runsSince, last)
       if (at - since <= Math.max(INTERVALS * JOBS[name], LEAST_MINUTES) * MINUTE_MS) continue
       if (job.told !== undefined && at - job.told < DAY_MS) continue
       job.told = at
