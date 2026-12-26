@@ -417,13 +417,13 @@ export function CheckoutForm({
       answer: payment,
       sections: new Set([...heldFor(previous, payment), ...opened]),
     }))
-  // Drawn again on a return, the page can say other details than this form holds, which another tab gave the
+  // On a return after a press, the page can say other details than this form holds, which another tab gave the
   // bag. Both sections open then, so a card never says another address or number than Pay here sends.
   const bagHolds = JSON.stringify(finished)
   const bagHeld = useRef(bagHolds)
   const openIfElsewhere = useEffectEvent(() => {
-    const isOfReturn = isReadAgain && !paying && answer === null
-    if (isOfReturn && bagHeld.current !== bagHolds) hold(...SECTION_NAMES)
+    const isReturn = payment !== null && answer === null && !paying
+    if (isReturn && bagHeld.current !== bagHolds) hold(...SECTION_NAMES)
     bagHeld.current = bagHolds
   })
   useEffect(() => openIfElsewhere(), [bagHolds])
