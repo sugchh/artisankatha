@@ -503,6 +503,7 @@ describe("ordersToTellOf", () => {
   it("leaves one for an hour after a look that told nothing though it was due", () => {
     expect(told(DAY, DUE, at("22T09:05"))).toEqual([])
     expect(told(DAY, DUE, at("22T10:00"))).toEqual(["order_1"])
+    expect(told(null, DAY, at("21T09:05"))).toEqual([])
     // A look from before it was due was at something else.
     expect(told(DAY, at("22T08:30"), DUE)).toEqual(["order_1"])
   })
