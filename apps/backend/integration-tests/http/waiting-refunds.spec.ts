@@ -455,6 +455,19 @@ medusaIntegrationTestRunner({
         }
         const bank = (id: string, mode: "refused" | "processed" | "failed" | "away") =>
           razorpay.refundMode(desk.razorpayOrderOf(id), mode)
+        /** A cancelled order of ₹1,598 whose cash the store has. */
+        async function cancelledInCash() {
+          const id = await desk.placedCod()
+          const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
+            entity: "order",
+            fields: ["payment_collections.payments.id"],
+            filters: { id },
+          })
+          const payment_id = String(data[0]!.payment_collections![0]!.payments![0]!.id)
+          await capturePaymentWorkflow(container).run({ input: { payment_id } })
+          await cancelled(id)
+          return id
+        }
 
         it("is what Razorpay refused at Cancel order, until the job has given it back", async () => {
           const id = await desk.placedPrepaid()
@@ -486,17 +499,26 @@ medusaIntegrationTestRunner({
           await job()
           expect(await still(id)).toBeUndefined()
 
-          const cash = await desk.placedCod()
-          const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
-            entity: "order",
-            fields: ["payment_collections.payments.id"],
-            filters: { id: cash },
-          })
-          const payment_id = String(data[0]!.payment_collections![0]!.payments![0]!.id)
-          await capturePaymentWorkflow(container).run({ input: { payment_id } })
-          await cancelled(cash)
+          const cash = await cancelledInCash()
           expect((await desk.pageOf(cash)).refund_owed_paise).toBe(159_800)
           expect(await still(cash)).toBeUndefined()
+        })
+
+        it("isn't said by Refund to be sent by itself either, of cash or of less than Razorpay refunds", async () => {
+          const cash = await cancelledInCash()
+          const note = "AXIS123456789012"
+          expect((await operator.refund(cash, 1000, { note })).data.message).toBe(
+            "This order is cancelled, so everything left of it goes back. It was paid in cash, and nobody sends that by itself: send the shopper the ₹1,598 by UPI first, if you haven't yet, then refund ₹1,598 with only the transfer's UTR (12 to 22 letters and digits) as the note. Nothing was written down."
+          )
+          expect((await operator.refund(cash, 1598, { note })).status).toBe(200)
+
+          const id = await desk.placedPrepaid()
+          await refunded(id, 1597.5)
+          await cancelled(id)
+          expect(await still(id)).toBeUndefined()
+          expect((await operator.refund(id, 1598)).data.message).toBe(
+            "This order is cancelled, and everything paid for it has gone back. Nothing was sent."
+          )
         })
 
         it("isn't a refund that the bank failed, whose own line has its button, but the rest", async () => {
