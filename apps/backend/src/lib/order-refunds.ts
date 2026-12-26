@@ -39,6 +39,7 @@ import {
   recordedRefunds,
   refundCodeOf,
   isRefundId,
+  isTheRefundOf,
   refundOnce,
   type RecordedRefund,
 } from "../modules/razorpay/payments"
@@ -71,6 +72,7 @@ import {
   isSettledReturn,
   offerOf,
   receiptOf,
+  failedUnheard,
   recordOf,
   recordsAfter,
   recordsTold,
@@ -977,10 +979,17 @@ async function settle(
   payment: RefundPayment
 ): Promise<Look> {
   const held = await api().paymentRefunds(razorpayIdOf(payment)!)
-  const rows = await rowsOf(container, payment.id)
   const captured = (payment.captures ?? []).reduce((sum, one) => sum + (one ? amountOf(one) : 0), 0)
-  const standing = standingOf(rows, recordedRefunds(payment.data), held, captured)
   const taken: string[] = []
+  let rows = await rowsOf(container, payment.id)
+  // First of all, so that the rest of the look finds them as it finds any other that Razorpay failed.
+  const unheard = failedUnheard(order, rows, held, captured, now())
+  for (const row of unheard) {
+    await takeFailed(container, order, payment, row, held)
+    taken.push(receiptOf(row))
+  }
+  if (unheard.length > 0) rows = await rowsOf(container, payment.id)
+  const standing = standingOf(rows, recordedRefunds(payment.data), held, captured)
   // Before anything is written: Medusa counts a refund that waits, and would refuse the ones that went.
   for (const row of standing.lost) {
     const made = standing.unknown.map(({ amount }) => paise(amount))
@@ -1059,6 +1068,27 @@ async function askMedusa(
     if (row) await keepAsked(container, row)
     throw error
   }
+}
+
+/**
+ * Writes down a refund that Razorpay took and failed before the store had heard that it took it. It is on the
+ * order's books from now on, as when the answer had come, and waits for the operator's press (ADR 0199).
+ * The payment's data has it first: by that the provider sends none, and a run that stops after it is
+ * finished by the next look.
+ */
+async function takeFailed(
+  container: MedusaContainer,
+  order: Order,
+  payment: RefundPayment,
+  row: RefundRow,
+  held: readonly RazorpayRefund[]
+): Promise<void> {
+  const receipt = receiptOf(row)
+  await changeRecords(container, payment.id, (records) => [
+    ...records.filter((entry) => entry.receipt !== receipt),
+    ...held.filter((one) => isTheRefundOf(receipt, one)).map((one) => recordOf(receipt, one)),
+  ])
+  await askAgain(container, order, payment, row)
 }
 
 /**
