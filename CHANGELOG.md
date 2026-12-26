@@ -135,6 +135,8 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 - A shopper who presses Pay or Place order while their payment for another bag is open, as on another phone, reads "You have another payment open. Finish it, or try again after 8:05 pm.", with the time at which that payment's 10 minutes are over. Until now one press was called a lot of tries.
 - A shopper who was signed out while paying online, as by Sign out in another tab, reads on Sign in: "We're checking your payment. Sign in to see your order, and don't pay again." Signing in opens the payment's page, and then the order. Until now Sign in said nothing of the payment.
 - The checkout says that paying online is paused for the hour before the shopper presses Pay, and from when it goes on, as it does for a limit of a day. Cash on delivery is chosen then, where the bag can have it. When neither way to pay is open, the checkout gives the reason for each, and when paying online opens again. Until now the pause was said only after a press, and cash on delivery's reason could send the shopper to pay online while that was closed.
+- What the checkout answers to Pay or Place order comes into view as it appears, on a phone with the button at the foot of the screen too: why the press was refused, and what the payment window is waiting for. Until now it could stand below the screen, and the press seemed to do nothing.
+- The page that says "Something went wrong on our side" asks "Were you paying?" on a computer too, and points to the email that says whether the payment came. Until now only a phone showed it.
 
 ### Removed
 
