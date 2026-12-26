@@ -9,6 +9,7 @@ import {
 import { adminApi, signInToAdmin } from "./admin-api"
 import { expectAccessible, expectNoOverflow } from "./browse/checks"
 import { installCheckoutFakes } from "./checkout/fakes"
+import { shopperOf } from "./checkout/shopper"
 import { signInCiShopper } from "./ci-shopper"
 import { BACKEND } from "./stack/addresses"
 
@@ -200,6 +201,31 @@ test("while ordering is paused with a date, every place says so, Add to bag stil
     await expectAccessible(page)
     await expectNoOverflow(page)
     await page.close()
+  }
+})
+
+test("while ordering is paused, the checkout inside Instagram says nothing of paying online", async ({
+  browser,
+  request,
+}, testInfo) => {
+  await waitForPause(request, true)
+  const { baseURL } = testInfo.project.use
+  const { viewport, isMobile } = WIDTHS[1]
+  // What Instagram's own browser sends (ADR 0212).
+  const userAgent =
+    "Mozilla/5.0 (Linux; Android 16; SM-S938U Build/BP2A.250605.031.A3; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/142.0.7444.102 Mobile Safari/537.36 Instagram 408.0.0.51.78 Android (36/16; 450dpi; 1080x2340; samsung; SM-S938U; pa3q; qcom; en_US; 832162521; IABMV/1)"
+  const context = await browser.newContext({ baseURL, viewport, isMobile, userAgent })
+  try {
+    const shopper = await shopperOf(request, "pink-rim-round-lidded-basket")
+    const page = await context.newPage()
+    await shopper.open(page, (await shopper.bag(1)).id)
+    await page.goto("/checkout")
+    const main = page.getByRole("main")
+    await expect(main.getByRole("radio", { name: "Pay online", exact: true })).toBeVisible()
+    await expect(main.getByText(REOPENS.notice)).toBeVisible()
+    await expect(main.getByText(/may not open inside/)).toHaveCount(0)
+  } finally {
+    await context.close()
   }
 })
 
