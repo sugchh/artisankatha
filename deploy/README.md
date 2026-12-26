@@ -415,6 +415,7 @@ Close it only for an email that comes from the account's own address. In Admin o
 - **"Nothing was deleted."** says why: a payment of theirs is open or being checked, could still arrive, or is going back to them. Press Delete again when it says. For one that hasn't gone back, see to that refund first, by its `attempt_id`, as "Refunds" below has it.
 - **"An unknown error occurred."**, or a customer who is still there after Delete: press it again. It goes on from where it stopped.
 - **Delete by hand what the store can't**: their letters in your inbox, the new-order alerts once those orders have arrived, their WhatsApp chat, and any export from Admin with their details in it that you saved on your computer.
+- **After you add a piece to one of their orders**, Customers lists their email again, as a guest without an account: Medusa makes that record for the edit. Delete it there once the order is done with.
 - **Razorpay and Shiprocket** keep what they were given for a payment or a parcel, by their own rules.
 - Accounts of the same mailbox, such as one with a `+` in its email, are accounts of their own: delete each that the shopper names.
 

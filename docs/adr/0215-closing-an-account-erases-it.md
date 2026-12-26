@@ -51,6 +51,7 @@ Found on 26 December 2026 by reading Medusa's code, and by looking for one shopp
 - **An order stays whole.** It arrives, is cancelled, is taken back and is refunded, and Admin's page for it reads as before. Admin's list of orders shows a dash as its customer, since Medusa reads the name there from the customer.
 - **Its emails go on, to the email that the order itself holds**, and greet nobody by name. While the account was open they went to the account's own email (ADR 0139). An order whose email came from its bag and isn't the account's gets the account's own as the account closes. An email that the operator put on the order in Admin stays, and is the one that counts. The follow-up job goes by the same rule (ADR 0168).
 - An order whose guest's record was deleted has nobody to write to, as before.
+- **A piece that the operator adds to such an order in Admin** makes a guest's record of the email that the order holds: Medusa looks for a customer of that email as it prices the piece, and makes one when there is none (2.23.1). Nothing goes by that record. Delete on it erases it, as any guest's.
 
 ## A payment that isn't over
 
