@@ -365,6 +365,33 @@ medusaIntegrationTestRunner({
           expect(givenBack(id)).toEqual([500])
         })
 
+        it("is told of again when it fails again, days after it was sent again and long after the job's 30 days", async () => {
+          const id = await bounced()
+          const order = desk.razorpayOrderOf(id)
+          later(11 * MINUTE)
+          await job()
+          later(40 * DAY)
+          razorpay.refundMode(order, "working")
+          expect(await sentAgain(id)).toBe(50_000)
+          for (const wait of [DAY, DAY]) {
+            later(wait)
+            expect(await job()).toEqual([])
+          }
+          expect(await told(id)).toEqual([waits])
+
+          razorpay.refundMode(order, "failed")
+          later(DAY)
+          expect(await job()).toEqual(tookUp(id, "reported"))
+          expect(await told(id)).toEqual([waits, waits])
+
+          razorpay.refundMode(order, "processed")
+          expect(await sentAgain(id)).toBe(50_000)
+          later(DAY)
+          expect(await job()).toEqual([])
+          expect((await kept(id)).filter(({ ended_at }) => !ended_at)).toEqual([])
+          expect(givenBack(id)).toEqual([500])
+        })
+
         it("is told on a cancelled order as well, whose rest goes by itself", async () => {
           const id = await bounced()
           await cancelled(id)

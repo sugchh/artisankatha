@@ -32,11 +32,12 @@ type Refund = {
 /**
  * What Razorpay does with the refunds of an order's payments: takes each `pending` and has
  * processed it, with the bank's ARN, by the next read (`processed`, the default) or failed it
- * (`failed`), or refuses every one (`refused`). It can also leave the store without its answer: it
- * makes the refund and the answer is lost (`unheard`), and its list doesn't have it either for as long as
- * that lasts (`unlisted`), or it is away and makes none (`away`).
+ * (`failed`), goes on working on it (`working`), or refuses every one (`refused`). It can also leave the
+ * store without its answer: it makes the refund and the answer is lost (`unheard`), and its list doesn't have
+ * it either for as long as that lasts (`unlisted`), or it is away and makes none (`away`).
  */
-export type RefundMode = "processed" | "failed" | "refused" | "unheard" | "unlisted" | "away"
+export type RefundMode =
+  "processed" | "failed" | "working" | "refused" | "unheard" | "unlisted" | "away"
 /**
  * What Razorpay does with the next capture of an order's payment: refuses it, takes it and its answer
  * is lost (`unheard`), or is away and takes nothing (`away`).
@@ -121,10 +122,11 @@ export function standInRazorpay() {
   const orderOf = (paymentId: string) => payments.find(({ id }) => id === paymentId)?.order_id ?? ""
 
   // Razorpay processes a refund after answering it pending, or fails it in the order's `failed`
-  // mode, by the time anyone reads it again.
+  // mode, by the time anyone reads it again. In its `working` mode it stays pending.
   function settled(refund: Refund): Refund {
-    if (refund.status !== "pending") return refund
-    if (refundModes.get(orderOf(refund.payment_id)) === "failed") {
+    const mode = refundModes.get(orderOf(refund.payment_id))
+    if (refund.status !== "pending" || mode === "working") return refund
+    if (mode === "failed") {
       refund.status = "failed"
     } else {
       refund.status = "processed"
