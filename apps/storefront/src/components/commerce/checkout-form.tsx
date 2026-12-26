@@ -349,7 +349,9 @@ export function CheckoutForm({
   const confirming = step === "confirming" || step === "unconfirmed"
   // From a press to its answer, and while the store confirms a payment, the form keeps what was sent.
   const waiting = paying || confirming
-  const fields = answer?.fields ?? defaults
+  // What was typed outlives the visit, where the answer's words don't: Next shows a page that was left again,
+  // and React writes a default that has changed into its fields.
+  const fields = payment?.fields ?? defaults
   const problems = ADDRESS_FIELD_NAMES.flatMap((name) => {
     const message = refused?.errors?.[name]
     return message && !edited.has(name) ? [[name, message] as const] : []
