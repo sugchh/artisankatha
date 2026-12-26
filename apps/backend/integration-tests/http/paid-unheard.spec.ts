@@ -1,3 +1,5 @@
+import { setTimeout as sleep } from "node:timers/promises"
+
 import {
   BagOrderResponse,
   CLIENT_IP_HEADER,
@@ -112,9 +114,13 @@ medusaIntegrationTestRunner({
       /** What a page that was drawn from the bag hears of its order (ADR 0203). */
       async function bagOrder({ cartId, as }: Pick<Pressed, "cartId" | "as">) {
         const asked = { ...as, validateStatus: () => true }
-        const { status, data } = await api.get(`/store/carts/${cartId}/order`, asked)
-        if (status !== 200) throw new Error(`The bag's order answered ${status}`)
-        return BagOrderResponse.parse(data)
+        // While something has the bag it answers 409, and the storefront's press asks again.
+        for (let tries = 1; ; tries += 1) {
+          const { status, data } = await api.get(`/store/carts/${cartId}/order`, asked)
+          if (status === 409 && tries < 8) continue
+          if (status !== 200) throw new Error(`The bag's order answered ${status}`)
+          return BagOrderResponse.parse(data)
+        }
       }
 
       /** The orders a cart became. */
@@ -462,6 +468,28 @@ medusaIntegrationTestRunner({
           razorpay.outage(handoff.order_id, "down")
           expect(await bagOrder(pressed)).toEqual({ order: null })
           expect(await attemptsOf(pressed)).toEqual([attempt_id])
+        })
+
+        it("names no order while it is being made, since that one can still be undone, but what came of it", async () => {
+          const pressed = await pressedPay()
+          const { attempt_id, razorpay: handoff } = pressed.started
+          const { order_id } = handoff
+          razorpay.pay({ order_id })
+          // Settle hears of the payment. Medusa saves the order, and asks once more before it keeps it.
+          razorpay.slow(order_id, 700)
+          razorpay.outage(order_id, "down", 2)
+          const making = pressAgain(pressed)
+          while ((await ordersOf(pressed.cartId)).length === 0) await sleep(20)
+
+          const heard = await bagOrder(pressed)
+
+          expect((await making).order).toBeNull()
+          expect(await ordersOf(pressed.cartId)).toEqual([])
+          expect(heard).toMatchObject({ order: null, paid_attempt: { attempt_id, paid: true } })
+
+          razorpay.outage(order_id, "up")
+          const { order } = await pressAgain(pressed)
+          expect(await bagOrder(pressed)).toEqual({ order: { id: order!.id } })
         })
       })
 
