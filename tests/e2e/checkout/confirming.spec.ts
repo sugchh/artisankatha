@@ -259,6 +259,49 @@ test("a payment for a bag that changed in another tab is refunded with an apolog
   }
 })
 
+// The store's own (ADR 0200).
+test("a refund that Razorpay refuses reads on the payment-confirming page as taking longer, with an email to come when it goes", async ({
+  browser,
+  baseURL,
+}) => {
+  const context = await browser.newContext({ baseURL })
+  await installCheckoutFakes(context, "hold")
+  const page = await context.newPage()
+  try {
+    await checkoutFrom(page, PIECE)
+    await fillAddress(page)
+    await payButton(page).click()
+    await expect(async () => expect(await openedCheckouts(page)).toHaveLength(1)).toPass()
+    const { order_id, amount } = (await openedCheckouts(page))[0]!
+    const refused = await fetch(`${RAZORPAY_FAKE}/_fake/orders/${order_id}/refunds`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ mode: "refused" }),
+    })
+    expect(refused.ok).toBe(true)
+
+    const other = await context.newPage()
+    await other.goto(PHONE_PIECE)
+    await other.getByRole("main").getByRole("button", { name: "Add to bag", exact: true }).click()
+    await expect(other.getByRole("dialog", { name: "Added to your bag" })).toBeVisible()
+    await other.close()
+    await payHeldCheckout(page)
+    await expect(page.getByRole("main").getByText(/^Your bag changed while you paid/)).toBeVisible()
+    expect((await fakeOrder(order_id)).refunds).toEqual([])
+
+    const attempt = (await context.cookies()).find(({ name }) => name === "ak_paying")?.value
+    await page.goto(`/order/confirmed/pending?attempt=${attempt}`)
+    await expectPageHeading(page, "We're refunding this payment")
+    const words = `Your refund of ${rupees(amount)} is taking longer than usual. We're on it, and we'll email you when it goes.`
+    await expect(page.getByRole("main").getByText(words)).toBeVisible()
+    await expectAccessible(page)
+    await page.setViewportSize({ width: 360, height: 800 })
+    await expectNoOverflow(page)
+  } finally {
+    await context.close()
+  }
+})
+
 test.skip("slice 60: a return the backend cannot settle yet lands on the confirming state, which moves to the order once it converts", async ({
   browser,
   baseURL,

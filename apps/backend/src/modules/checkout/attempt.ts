@@ -437,7 +437,8 @@ type AttemptSource = Pick<
   | "order_id"
   | "razorpay_order_id"
   | "last_error"
->
+> &
+  Partial<Pick<PaymentAttemptRow, "refund_id">>
 
 /** The statuses of an attempt whose payment goes back, or went. */
 export const REFUND_ATTEMPT_STATUSES: readonly PaymentAttemptStatus[] = [
@@ -448,10 +449,11 @@ export const REFUND_ATTEMPT_STATUSES: readonly PaymentAttemptStatus[] = [
 
 /**
  * The answer of the attempt routes: the attempt, Razorpay's fields while a prepaid attempt is live
- * and has its Razorpay order, the order once the attempt became one (ADR 0137), and why its payment
- * goes back once it does (ADR 0190). An attempt that is settling is becoming an order, and one that
- * ended has nothing to pay, so neither opens Razorpay's window. Nor does one that whoever asked found
- * `paid` (ADR 0196), whatever its status: the answer says so until there is the order.
+ * and has its Razorpay order, the order once the attempt became one (ADR 0137), why its payment goes back
+ * once it does (ADR 0190), and whether Razorpay has yet to take that refund (ADR 0200). An attempt that is
+ * settling is becoming an order, and one that ended has nothing to pay, so neither opens Razorpay's window.
+ * Nor does one that whoever asked found `paid` (ADR 0196), whatever its status: the answer says so until
+ * there is the order.
  */
 export function attemptAnswer(
   attempt: AttemptSource,
@@ -479,5 +481,8 @@ export function attemptAnswer(
     ...(REFUND_ATTEMPT_STATUSES.includes(attempt.status) && {
       refund_reason: refundReasonOf(attempt.last_error),
     }),
+    // One that Razorpay took and failed names its refund, and its shopper has had the email.
+    ...(attempt.status === "refund_failed" &&
+      attempt.refund_id === null && { refund_delayed: true as const }),
   }
 }

@@ -145,6 +145,15 @@ describe("each outcome's heading and title", () => {
       expect(endedNotice(kind, paid)).not.toMatch(/fail/i)
     }
   })
+
+  // The store's own (ADR 0200).
+  it("says that a refund that Razorpay hasn't taken yet takes longer, and that an email comes when it goes", () => {
+    const delayed = attempt({ status: "refund_failed", refund_delayed: true })
+    expect(attemptOutcome(delayed)).toEqual({ kind: "refunding" })
+    expect(endedNotice("refunding", delayed)).toBe(
+      "Your refund of ₹1,349 is taking longer than usual. We're on it, and we'll email you when it goes."
+    )
+  })
 })
 
 describe("the words while the payment is confirmed (05 §8.10; boards 4.15, 6.17)", () => {
