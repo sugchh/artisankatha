@@ -22,13 +22,14 @@ Razorpay can take a refund and fail it days later, when the shopper's bank sends
 - One that went meanwhile, by another tab, by an earlier press whose answer was lost or from the dashboard, is sent no second time, and the operator reads so.
 - While Razorpay holds a refund of the payment that no press was answered about, the first press sends nothing and names it, and the next one sends. That is ADR 0191's rule for Refund. All of a cancelled order's money goes back, so there it isn't asked.
 - It goes under the refund's receipt with the number of the try, which Razorpay takes once. After no answer the operator reads that nobody knows yet. The job then looks at its next run, and tells them if it didn't go.
+- What went of it before and stands is counted, and never taken for this press. So when the dashboard gave a part, the press sent the rest, and the bank then fails that part, the next press sends the part.
 - The answer is that it was sent, so a press of Refund for the same amount afterwards is another refund, and isn't asked about. After an answer in words it is (ADR 0198).
 
 A press of Refund for its amount still sends it, and says in words that it sent no other. It is what an operator does who reads of the failure in Razorpay's dashboard.
 
 ### Tests
 
-- `refunds.spec.ts` has it on the booted backend: told once a day and sent by nobody; sent once by the button, on an order that stands and on a cancelled one; the rest of a cancelled order beside it; the dashboard's refund of the same amount, of a part and of more; no answer, a refusal, two presses in one second, and an edit that is open.
+- `refunds.spec.ts` has it on the booted backend: told once a day and sent by nobody; sent once by the button, on an order that stands and on a cancelled one; the rest of a cancelled order beside it; the dashboard's refund of the same amount, of a part, of a part that fails later, and of more; no answer, a refusal, two presses in one second, and an edit that is open.
 - `money-together.spec.ts` has Create shipment, which sends it no more.
 - The browser's `order-operations.spec.ts` cancels an order paid online whose refund the bank fails, finds Admin's Refund off, and presses the button.
 - `refund-work.unit.spec.ts` has the rule (`failedRefunds`), and the widget's unit cases its words.
