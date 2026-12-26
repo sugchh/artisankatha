@@ -13,7 +13,7 @@ import {
 
 import type { CourierEvent } from "../../modules/logistics/tracking"
 import { confirmTrackingStep } from "./steps/confirm-tracking"
-import { readTrackingEventStep } from "./steps/read-tracking-event"
+import { readTrackingEventStep, type TrackingEventRead } from "./steps/read-tracking-event"
 import { recordTrackingStatusStep } from "./steps/record-tracking-status"
 
 // A courier event (ADR 0143), one at a time per AWB under the lock `courier:<awb>`; what it does
@@ -62,13 +62,16 @@ export const applyTrackingEventWorkflow = createWorkflow(
         })),
       })
     })
-    when("record-status", { read }, ({ read }) => read.record || read.stage !== null).then(() => {
+    const changes = ({ read }: { read: TrackingEventRead }) =>
+      read.record || read.stage !== null || read.returning_at !== null
+    when("record-status", { read }, changes).then(() => {
       recordTrackingStatusStep(
         transform({ read }, ({ read }) => ({
           shipment_id: read.shipment_id!,
           label: read.label,
           at: read.at,
           record: read.record,
+          returning_at: read.returning_at,
           stage: read.stage,
         }))
       )

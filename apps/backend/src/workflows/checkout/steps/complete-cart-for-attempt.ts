@@ -49,7 +49,8 @@ const UNHONOURED_CODES: readonly ErrorCode[] = [
 // passed, and no order is made while its money isn't the store's. One that can't be captured is
 // recorded and tried again. A completion that fails after Medusa took the payment has Medusa ask
 // Razorpay to refund it, so the answer says whether that refund stands. The attempt's hold is kept
-// for as long as this can take, so a deadline that passes meanwhile doesn't refuse its own order.
+// for as long as this can take, so a deadline that passes meanwhile doesn't refuse its own order. When no
+// order comes of it, settle writes the deadline that the attempt then has (ADR 0210).
 //
 // It runs under a lock of its own, which is renewed until the order is made or undone (ADR 0167), since
 // settle's two go after two minutes and no other settle may take over an order that can still be undone. A

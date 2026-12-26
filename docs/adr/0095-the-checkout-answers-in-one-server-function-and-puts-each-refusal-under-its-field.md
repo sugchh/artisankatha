@@ -27,3 +27,27 @@ Until lesson 90, the checkout's fields were the page's own HTML, posted to one o
 - Paying online without JavaScript still saves the address, then says the window didn't open.
 - The second address line stays needed, since couriers in India need the locality, where Chrome's guide asks for the first line alone (Issue 51).
 - A landmark, like every line, may hold a line break or a control character posted without the page (Issue).
+
+## A form whose page was left
+
+Next.js keeps a page that a shopper leaves by a link, hidden, and shows it again at Back (ADR 0048). A refused press's fields used to go with its refusal then: a shopper whose Pay was refused, and who looked at the terms and came back, found the fields as the page had first opened. On 25 December 2026 the owner decided that what they typed is still there, on the checkout, an address's form and Sign in alike.
+
+- **Every field holds what was typed**, with or without a press before, and so does the box that makes an address the default. A field that the shopper emptied stays empty, though its PIN code's answer had filled it.
+- **The refusal is gone:** the list of what to fix, the sentence under a field, the words under the button, and what Sign in said of the last try, under a field or over the form, also once the store has drawn the page again meanwhile. The next press says it afresh.
+- **No page holds a password**, not Sign in's, which holds the email (ADR 0092), nor Register's or Reset's. The field is emptied as its page is left (ADR 0132).
+- **On a phone, a section that was open stays open** until the next accepted press (ADR 0097), also one that the refusal opened. Pay sends the fields, which can hold another address than the card would say.
+- **After an accepted Pay it is the same**, also once the store has drawn the page again (ADR 0196). When another tab has sent the bag elsewhere by then, a phone opens both sections.
+- **A form is one shopper's.** Once the store draws the page for another account, its form begins anew. Sign in's, Register's and Forgot's begin anew for another email than they were drawn with, and for none, as once somebody has signed in there and out again. The code's page begins anew for another email. Your details, which the server draws, keeps to this rule as well.
+- Nothing is stored for any of this. The browser holds the last few pages of a visit in the open tab, and a reload forgets them.
+
+How it is built: a form takes its fields from its action's last answer, and its refusal from `useAnswerOfThisVisit`, which forgets an answer once its page was left. Add to bag and the bag's lines go on taking all of theirs from that hook, so no drawer, toast or refusal of theirs comes back. `ThisVisit` does the same for a notice that the server draws. The account's id is the React `key` of the checkout's form, an address's and Your details', and the email that the page was drawn with is that of Sign in's, Register's, the code's and Forgot's. `PasswordField` empties itself. A key is needed since React writes a new default into no field that was typed into, nor into one that it drew in the browser.
+
+`forms-kept.test.tsx` hides and shows each form as Next.js does. `form.spec.ts`, `addresses.spec.ts`, `register.spec.ts`, `sign-in.spec.ts` and `details.spec.ts` have the pages in a browser, and the shopper who signs in after another. Each case failed first, or on a copy without its rule.
+
+On a store with the real Razorpay in test mode, 26 December 2026, at 360 by 740 and at 1,280 by 800 px, a Pay without a house was refused. The terms and the bag were looked at, and at each Back the nine fields read as they were typed, with no word of the refusal. Then Razorpay's own window was opened and closed, and the bag looked at once more. The next Pay was paid, and AK-1001 went to the address that was typed. In one tab a second shopper signed in after the first had signed out. Their details were their own, Add an address was empty, and so was Sign in after them.
+
+Considered:
+
+- The typed fields in the browser's session storage, which a reload keeps too. Rejected: it would hold a home address beyond the page, and would need a rule of its own for whose it is.
+- The hook without its forgetting. Rejected: the bag's drawer and its toast would come back over a bag that has changed since.
+- The kept pages dropped at Sign out alone. Rejected: a session also ends by itself, and another tab can sign somebody else in.

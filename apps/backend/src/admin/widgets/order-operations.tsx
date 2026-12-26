@@ -1,10 +1,17 @@
-import type { OrderOperationsDTO, ParcelReturnDTO, ShipmentBodyInput } from "@artisankatha/shared"
+import {
+  formatINR,
+  type OrderOperationsDTO,
+  type ParcelReturnDTO,
+  type RefundDismissedDTO,
+  type RefundSentAgainDTO,
+  type ShipmentBodyInput,
+} from "@artisankatha/shared"
 import { defineWidgetConfig } from "@medusajs/admin-sdk"
 import type { DetailWidgetProps, HttpTypes } from "@medusajs/framework/types"
 import { Spinner } from "@medusajs/icons"
 import { Button, Container, Heading, Text, toast } from "@medusajs/ui"
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query"
-import { useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 
 import { OperationsSummary } from "../components/order-operations/operations-summary"
 import { ShipmentDialog } from "../components/order-operations/shipment-dialog"
@@ -20,11 +27,16 @@ import { sdk } from "../lib/sdk"
 // delivery, "Confirmed by phone". It reads and presses through the one route, GET and POST
 // /admin/orders/:id/shipments, and sends only its own fields. While a parcel that the courier brought
 // back isn't received, its button is Receive the parcel (ADR 0192): POST /admin/orders/:id/parcel-return
-// opens Medusa's return for it, and the page goes on to Medusa's own Receive items. Built from Medusa's
-// own UI components as they are (ADR 0113), usable at 390 px. A press the route refuses shows the
-// refusal and reads the order again, so the step that stopped is shown.
+// opens Medusa's return for it, and the page goes on to Medusa's own Receive items. A refund that Razorpay
+// took and then failed has Send it again (ADR 0199), POST /admin/orders/:id/refunds/:refund_id/send-again,
+// and each refund that waits for the operator has Dismiss (ADR 0200), /dismiss in its place. Built from
+// Medusa's own UI components as they are (ADR 0113), usable at 390 px. A press the route refuses shows
+// the refusal and reads the order again, so the step that stopped is shown. What a cancelled order has still
+// to refund goes without a press, so the widget reads that again each minute.
 
 const operationsKey = (orderId: string) => ["order-operations", orderId]
+/** How often the widget reads an order again that has money still to refund, which the store's job sends. */
+const READ_AGAIN_MS = 60_000
 /** The button that opens the dialog. The focus goes back to it when the dialog closes. */
 const DIALOG_BUTTON = "order-operations-button"
 /** The widget's heading, which takes the focus instead once a press leaves nothing to press. */
@@ -43,14 +55,25 @@ const OrderOperationsWidget = ({ data: order }: DetailWidgetProps<HttpTypes.Admi
     queryKey: [...operationsKey(order.id), orderStateOf(order)],
     queryFn: () => sdk.client.fetch<OrderOperationsDTO>(path),
     placeholderData: keepPreviousData,
+    refetchInterval: ({ state }) => (state.data?.still_to_refund ? READ_AGAIN_MS : false),
   })
 
-  const refresh = () => {
-    // The widget, and the dashboard's own order queries, whose fulfilment section shows the
-    // fulfilment a press created. "orders" is the dashboard's key for them in Medusa 2.23.1.
-    void queryClient.invalidateQueries({ queryKey: operationsKey(order.id) })
+  // The dashboard's own order queries. "orders" is its key for them in Medusa 2.23.1.
+  const refreshPage = () =>
     void queryClient.invalidateQueries({ queryKey: ["orders", "detail", order.id] })
+  const refresh = () => {
+    // The widget, and the page, whose fulfilment section shows the fulfilment a press created.
+    void queryClient.invalidateQueries({ queryKey: operationsKey(order.id) })
+    refreshPage()
   }
+
+  // Once the job has sent what was still to refund, the page's Payments has that refund too.
+  const owes = data?.still_to_refund !== undefined
+  const owed = useRef(owes)
+  useEffect(() => {
+    if (owed.current && !owes) refreshPage()
+    owed.current = owes
+  }, [owes])
 
   const ship = useAdminMutation({
     mutationFn: (body: ShipmentBodyInput) =>
@@ -86,6 +109,36 @@ const OrderOperationsWidget = ({ data: order }: DetailWidgetProps<HttpTypes.Admi
       toast.error(error.message)
     },
   })
+
+  /** A press's route on one of the refunds that wait for the operator. */
+  const onRefund = (refundId: string, press: "send-again" | "dismiss") =>
+    `/admin/orders/${order.id}/refunds/${refundId}/${press}`
+  const refundPressed = (words: string) => {
+    refresh()
+    // The button goes with what it was for.
+    document.getElementById(HEADING)?.focus()
+    toast.success(words)
+  }
+  const refundRefused = (error: Error) => {
+    refresh()
+    toast.error(error.message)
+  }
+
+  const sendAgain = useAdminMutation({
+    mutationFn: (refundId: string) =>
+      sdk.client.fetch<RefundSentAgainDTO>(onRefund(refundId, "send-again"), { method: "POST" }),
+    onSuccess: ({ amount_paise }) =>
+      refundPressed(`Refund of ${formatINR(amount_paise)} sent again`),
+    onError: refundRefused,
+  })
+
+  const dismiss = useAdminMutation({
+    mutationFn: (refundId: string) =>
+      sdk.client.fetch<RefundDismissedDTO>(onRefund(refundId, "dismiss"), { method: "POST" }),
+    onSuccess: () => refundPressed("Dismissed: Sentry tells you no more of that refund"),
+    onError: refundRefused,
+  })
+  const waits = isPlaceholderData || sendAgain.isPending || dismiss.isPending
 
   const action = data?.action ?? null
   return (
@@ -132,7 +185,20 @@ const OrderOperationsWidget = ({ data: order }: DetailWidgetProps<HttpTypes.Admi
         </div>
       ) : (
         <>
-          <OperationsSummary orderId={order.id} dto={data} />
+          <OperationsSummary
+            orderId={order.id}
+            dto={data}
+            sendAgain={{
+              press: sendAgain.mutate,
+              pressed: sendAgain.isPending ? sendAgain.variables : null,
+              disabled: waits,
+            }}
+            dismiss={{
+              press: dismiss.mutate,
+              pressed: dismiss.isPending ? dismiss.variables : null,
+              disabled: waits,
+            }}
+          />
           {dialogOpen ? (
             <ShipmentDialog
               dto={data}

@@ -1,4 +1,5 @@
 import { customerMessage, paise, type Paise } from "@artisankatha/shared"
+import { FetchError } from "@medusajs/js-sdk"
 import { renderToStaticMarkup } from "react-dom/server"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -14,6 +15,7 @@ import CheckoutPage from "./page"
 // reads are stubbed, and the form too, so that a case reads what the page hands it.
 
 vi.mock("server-only", () => ({}))
+vi.mock("next/headers", () => ({ headers: vi.fn(async () => new Headers()) }))
 vi.mock("@/components/commerce/checkout-form", () => ({ CheckoutForm: vi.fn(() => null) }))
 vi.mock("@/lib/data/checkout", () => ({
   readCheckout: vi.fn(),
@@ -80,6 +82,14 @@ describe("the checkout of a bag that promotions leave nothing to pay for", () =>
   })
 })
 
+// The store's own (ADR 0203): the browser may hold another bag by the time of a press.
+it("has its form carry the bag that the page was drawn from, beside the total that it shows", async () => {
+  const { children } = await formOf(paise(125_000), paise(9_900))
+  expect(renderToStaticMarkup(children)).toBe(
+    '<input type="hidden" name="bag" value="cart_01"/><input type="hidden" name="total" value="134900"/>'
+  )
+})
+
 describe("the checkout as it opens", () => {
   it("shows today's bag, and reads the delivery once the bag has come to today's prices (ADR 0194)", async () => {
     const order: string[] = []
@@ -97,5 +107,13 @@ describe("the checkout as it opens", () => {
 
     expect(readCheckout).toHaveBeenCalledWith("today")
     expect(order).toEqual(["bag", "delivery"])
+  })
+})
+
+it("goes to the check of the session once that is over, though Medusa refuses the delivery's read too", async () => {
+  vi.mocked(readCheckout).mockResolvedValueOnce(null)
+  vi.mocked(readDelivery).mockRejectedValue(new FetchError("Unauthorized", "Unauthorized", 401))
+  await expect(CheckoutPage()).rejects.toMatchObject({
+    digest: expect.stringContaining(";/login/ended?next=%2Fcheckout;"),
   })
 })

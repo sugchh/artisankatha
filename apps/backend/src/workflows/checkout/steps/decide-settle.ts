@@ -11,7 +11,9 @@ import type { Query } from "../../../lib/warehouse"
 import { CHECKOUT_MODULE } from "../../../modules/checkout"
 import {
   ORDER_NOT_MADE,
+  PAID_IN_CASH_INSTEAD,
   PAYMENT_UNMATCHED,
+  deadlineAfterTry,
   firstDeadlineOf,
   ranOutUnpaid,
   settleableAt,
@@ -36,7 +38,7 @@ import {
   readReturn,
   type GatewayMoney,
 } from "../../../modules/checkout/gateway"
-import { HOLDING_STATUSES } from "../../../modules/checkout/holds"
+import { HOLDING_STATUSES, isLiveHold } from "../../../modules/checkout/holds"
 import type CheckoutModuleService from "../../../modules/checkout/service"
 
 export type DecideSettleInput = Readonly<{
@@ -102,7 +104,7 @@ type Facts = Readonly<{
 /** The plan of an attempt that settle leaves as it stands, or whose payment pays for nothing. */
 const as = (
   { id, provider }: PaymentAttemptRow,
-  outcome: "stored" | "unpaid" | "unread" | "unmatched"
+  outcome: "stored" | "unpaid" | "unread" | "placing" | "unmatched"
 ): SettlePlan => ({ attempt_id: id, provider, outcome })
 
 const isLate = ({ attempt, at }: Facts) => new Date(attempt.expires_at).getTime() <= at.getTime()
@@ -151,10 +153,12 @@ async function decideOnline(
   // pay twice) is the operator's to refund in Razorpay's dashboard.
   const [paid] = money.paying
   if (!paid) return decideUnpaid(container, query, facts, money)
+  // Whether the cash order gets made says why this payment goes back, so it waits those moments.
+  if (await isCashOrderUnderWay(container, facts)) return as(attempt, "placing")
   await tell(container, attempt, money, paid.id)
   const cart = await readAttemptCart(query, attempt.cart_id)
   const reason =
-    (await whyNotHonoured(query, facts, cart)) ??
+    (await whyNotHonoured(container, facts, cart)) ??
     (await whyNotToday(container, facts, cart, paid.id))
   const lapsed = ranOutUnpaid(attempt, facts.at)
   if (reason) return { ...base, outcome: "unhonoured", reason, payment_id: paid.id, lapsed }
@@ -166,6 +170,7 @@ async function decideOnline(
     late: isLate(facts),
     payment_id: paid.id,
     authorized: !paid.captured,
+    deadline_after: deadlineAfterTry(attempt, facts.at),
   }
 }
 
@@ -222,7 +227,7 @@ async function decideUnpaid(
     const why = "No order was made, and the payment went back"
     reportFailure(logger, "settle_failed", { attempt_id: attempt.id }, why)
     const cart = await readAttemptCart(query, attempt.cart_id)
-    const reason = movedOn(facts, cart) ? await whyMovedOn(query, facts, cart) : ORDER_NOT_MADE
+    const reason = movedOn(facts, cart) ? await whyMovedOn(container, facts, cart) : ORDER_NOT_MADE
     const lapsed = ranOutUnpaid(attempt, facts.at)
     const { id: attempt_id, provider } = attempt
     const base = { attempt_id, provider, lapsed }
@@ -237,18 +242,41 @@ async function decideUnpaid(
 }
 
 /**
- * Why a bag isn't what the attempt is for any more: the making of its order failed, and the shopper went
- * on from there; the store brought it to today's prices; or else they changed it while they paid. Only the
- * last counts against them (ADR 0195).
+ * Why a bag isn't what the attempt is for any more: it became a cash order (ADR 0205); the making of its
+ * order failed, and the shopper went on from there; the store brought it to today's prices; or else they
+ * changed it while they paid, or pressed Pay again. Only the last counts against them (ADR 0195).
  */
 async function whyMovedOn(
-  query: Query,
+  container: MedusaContainer,
   facts: Facts,
   cart: AttemptCart
 ): Promise<UnhonouredReason> {
+  if (await isCashOrder(container, facts.order)) return PAID_IN_CASH_INSTEAD
   if (isBroughtToDate(facts, cart)) return ORDER_NOT_MADE
+  const query = container.resolve(ContainerRegistrationKeys.QUERY)
   const failed = await makingFailed(query, cart, facts.attempt.id)
   return failed ? ORDER_NOT_MADE : "attempt_superseded"
+}
+
+/** Whether the bag became an order that is paid for in cash: one that a cash attempt made. */
+async function isCashOrder(container: MedusaContainer, order: CartOrder | null): Promise<boolean> {
+  if (!order?.attempt_id) return false
+  const [made] = await container
+    .resolve<CheckoutModuleService>(CHECKOUT_MODULE)
+    .listPaymentAttempts({ id: order.attempt_id }, { select: ["id", "provider"] })
+  return made?.provider === "cod"
+}
+
+/** Whether Place order was pressed for the bag and holds its pieces, and no order is made of it yet. */
+async function isCashOrderUnderWay(
+  container: MedusaContainer,
+  { attempt: { cart_id }, at, order }: Facts
+): Promise<boolean> {
+  if (order) return false
+  const placing = await container
+    .resolve<CheckoutModuleService>(CHECKOUT_MODULE)
+    .listPaymentAttempts({ cart_id, provider: "cod", status: [...HOLDING_STATUSES] })
+  return placing.some((one) => isLiveHold(one, at))
 }
 
 /**
@@ -273,13 +301,13 @@ function isBroughtToDate({ attempt, order, at }: Facts, cart: AttemptCart): bool
 
 /** Why the store can't make an order of a paid attempt, or null when it can. */
 async function whyNotHonoured(
-  query: Query,
+  container: MedusaContainer,
   facts: Facts,
   cart: AttemptCart
 ): Promise<UnhonouredReason | null> {
   const { attempt, open } = facts
   if (movedOn(facts, cart) || !holdsSessionOf(attempt, cart.payment_session_ids)) {
-    return whyMovedOn(query, facts, cart)
+    return whyMovedOn(container, facts, cart)
   }
   return open ? null : ORDER_NOT_MADE
 }

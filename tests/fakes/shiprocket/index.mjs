@@ -39,6 +39,8 @@
 // /webhooks/courier-events with the token. Any label goes, so an unknown
 // one, Delivered and RTO delivered are scenarios of their own; a Delivered
 // the fake never recorded is a webhook the tracking read does not confirm.
+// POST /_fake/shipments/:awb/reassign gives the parcel to another courier, and
+// answers its new AWB (ADR 0207). The old one's scans can still be told of.
 // The fake does not post the webhook itself, because it cannot reach a
 // backend that a test runner booted on the host.
 
@@ -121,6 +123,9 @@ export async function shiprocket(request, response, url) {
   }
   if (request.method === "POST" && (match = path.match(/^\/_fake\/shipments\/(\d+)\/events$/))) {
     return scan(response, match[1], await readJson(request))
+  }
+  if (request.method === "POST" && (match = path.match(/^\/_fake\/shipments\/(\d+)\/reassign$/))) {
+    return reassign(response, match[1])
   }
 
   if (request.method === "POST" && path === "/_fake/forget") {
@@ -249,7 +254,10 @@ function createOrder(response, account, body) {
   const orderId = String((nextId += 1))
   const shipmentId = String((nextId += 1))
   orders.set(orderId, { ...body, account, shipment_id: shipmentId, status: "NEW" })
-  shipments.set(shipmentId, { orderId, awb: null, failedOnce: false, pickup: false, scans: [] })
+  shipments.set(shipmentId, {
+    ...{ orderId, awb: null, failedOnce: false, pickup: false, scans: [] },
+    earlier: [],
+  })
   return json(response, 200, createdOrder(orderId, orders.get(orderId)))
 }
 
@@ -422,6 +430,10 @@ const statusWords = (status) => STATUSES[status]?.words ?? status
 
 const shipmentByAwb = (awb) => [...shipments.entries()].find(([, shipment]) => shipment.awb === awb)
 
+/** What a shipment has of an AWB that was its own until another courier took it: that AWB's scans. */
+const earlierOf = (shipment, awb) => shipment.earlier.find((one) => one.awb === awb)
+const shipmentThatHad = (awb) => [...shipments.entries()].find(([, one]) => earlierOf(one, awb))
+
 // Shiprocket's clock: IST without a zone, day first in the webhook
 // ("23 05 2023 11:43:52"), year first in its scans and the tracking read.
 function istParts(date) {
@@ -456,16 +468,18 @@ const scanEntry = (entry) => ({
 
 // POST /_fake/shipments/:awb/events: the courier scans the parcel. The scan
 // is recorded for the tracking read, and the answer is the webhook body
-// Shiprocket sends for it, in the shape its collection documents.
+// Shiprocket sends for it, in the shape its collection documents. A scan of an
+// AWB that the parcel no longer has names the same order.
 function scan(response, awb, body) {
-  const found = shipmentByAwb(awb)
+  const found = shipmentByAwb(awb) ?? shipmentThatHad(awb)
   const status = typeof body?.status === "string" ? body.status.trim() : ""
   if (!found) return json(response, 404, { message: "no shipment holds this AWB" })
   if (status === "") return json(response, 422, { message: "a status is required" })
   const [shipmentId, shipment] = found
   const order = orders.get(shipment.orderId)
   const at = new Date()
-  shipment.scans.push({ status, at })
+  const { scans } = shipment.awb === awb ? shipment : earlierOf(shipment, awb)
+  scans.push({ status, at })
   return json(response, 200, {
     awb,
     courier_name: "Fake Express",
@@ -480,7 +494,7 @@ function scan(response, awb, body) {
     awb_assigned_date: yearFirst(at),
     pickup_scheduled_date: yearFirst(at),
     etd: yearFirst(new Date(at.getTime() + 3 * 24 * 3600 * 1000)),
-    scans: shipment.scans.map(scanEntry),
+    scans: scans.map(scanEntry),
     is_return: 0,
     channel_id: 1,
     pod_status: "",
@@ -490,10 +504,32 @@ function scan(response, awb, body) {
   })
 }
 
+// POST /_fake/shipments/:awb/reassign: what the panel's change of courier, or
+// Generate AWB with `status: "reassign"`, leaves behind. The order and the
+// shipment stay, and have another AWB from then on
+// (https://apidocs.shiprocket.in/api/v1/ops/assignAwb.md, read on 25 December
+// 2026). Shiprocket's API refuses it once the parcel was picked up. The fake
+// doesn't, so that a test can say when the store first hears of the new AWB.
+function reassign(response, awb) {
+  const [shipmentId, shipment] = shipmentByAwb(awb) ?? []
+  if (!shipment) return json(response, 404, { message: "no shipment holds this AWB" })
+  shipment.earlier.push({ awb, scans: shipment.scans })
+  shipment.awb = `7${String((nextId += 1)).padStart(11, "0")}`
+  shipment.scans = []
+  return json(response, 200, { shipment_id: Number(shipmentId), awb: shipment.awb })
+}
+
 // GET /courier/track/awb/:awb ("Get Tracking through AWB"): the latest scan
-// as the shipment's current status, or track_status 0 before the first.
+// as the shipment's current status, or track_status 0 before the first, and
+// for an AWB that "is no longer the shipment's current AWB"
+// (https://apidocs.shiprocket.in/api/v1/ops/trackAwb.md).
 function track(response, awb) {
   const found = shipmentByAwb(awb)
+  if (!found && shipmentThatHad(awb)) {
+    return json(response, 200, {
+      tracking_data: { track_status: 0, error: "Ohh! AWB has been cancelled." },
+    })
+  }
   const scans = found?.[1].scans ?? []
   const latest = scans[scans.length - 1]
   if (!latest) {

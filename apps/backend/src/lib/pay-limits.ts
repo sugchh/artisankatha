@@ -15,7 +15,7 @@ import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 
 import { CHECKOUT_MODULE } from "../modules/checkout"
 import { REFUND_ATTEMPT_STATUSES, type PaymentAttemptRow } from "../modules/checkout/attempt"
-import { HOLDING_STATUSES, isLiveHold, secondsUntil } from "../modules/checkout/holds"
+import { HOLDING_STATUSES, isLiveHold, openPayment, secondsUntil } from "../modules/checkout/holds"
 import {
   LIMITS_LOOK_BACK_MS,
   hourClosed,
@@ -31,14 +31,17 @@ import type LogisticsModuleService from "../modules/logistics/service"
 import { currentShipment, type ParcelShipmentRow } from "../modules/logistics/shipping"
 import type { CashOrder, CashParcels, CashPayment } from "./cash-owed"
 import { now } from "./clock"
+import { closedOfMailbox } from "./closed-accounts"
 import { Refusal } from "./errors"
+import { accountsOfMailbox } from "./mailbox"
 import { PAYMENT_METHOD_FIELDS, payingPayments } from "./order-view"
 import { reportFailure } from "./report"
 import { notToldYet } from "./report-once"
 
-// The limits on what one account can hold, order in cash and have sent back (ADR 0195): what they are
+// The limits on what one shopper can hold, order in cash and have sent back (ADR 0195): what they are
 // counted from, their refusals, and the operator's word. The arithmetic is modules/checkout's
-// (pay-limits.ts), and the numbers are the business record's.
+// (pay-limits.ts), and the numbers are the business record's. A shopper is a mailbox here: every account
+// whose own email reaches it counts (ADR 0210).
 //
 // The start of a payment counts them under the locks of `payLockKeys`, so two presses at once are counted
 // one after the other. Only a new press meets them. A payment that is made, or under way, is settled as
@@ -61,22 +64,25 @@ export type PayPress = Readonly<{
   phone: string
 }>
 
+/** The lock of a mailbox, by its hash (`mailboxKey`), which its payment limits are counted under. */
+export const mailboxLock = (mailbox: string) => `hold-allowance:${mailbox}`
+
 /**
- * The locks a press is counted under: its account's, and for a cash order that of the mobile number it
- * goes to, since two accounts can order to one number at once. A lock's name is a key in Redis, so the
- * number is in it as its hash (ADR 0167).
+ * The locks a press is counted under: its mailbox's, and for a cash order that of the mobile number it
+ * goes to, since two shoppers can order to one number at once. A lock's name is a key in Redis, so the
+ * mailbox and the number are in it as their hashes (ADR 0167).
  */
 export function payLockKeys({
   input,
   fresh,
 }: Readonly<{
   input: Pick<PayPress, "provider">
-  fresh: Pick<PayPress, "customer_id" | "phone">
+  fresh: Pick<PayPress, "phone"> & Readonly<{ mailbox: string }>
 }>): string[] {
-  const account = `hold-allowance:${fresh.customer_id}`
+  const mailbox = mailboxLock(fresh.mailbox)
   const number = input.provider === "cod" ? normalizeIndianMobile(fresh.phone) : null
-  if (!number) return [account]
-  return [account, `cash-orders:${createHash("sha256").update(number).digest("hex")}`]
+  if (!number) return [mailbox]
+  return [mailbox, `cash-orders:${createHash("sha256").update(number).digest("hex")}`]
 }
 
 /** Refuses a press that passes one of the limits, and tells the operator of one that fills it. */
@@ -85,16 +91,24 @@ export async function refusePastLimits(container: MedusaContainer, press: PayPre
   if (provider === "razorpay" && !fitsOneOnlineOrder(press.pieces)) {
     throw new Refusal("too_many_pieces")
   }
-  if (await isLetThrough(container, customer_id)) return
+  const shopper = await readShopper(container, customer_id)
+  // Closed while the press was on its way (ADR 0217).
+  if (!shopper.stands) throw new Refusal("sign_in_required")
+  if (shopper.let_through) return
+  const { accounts } = shopper
   const at = now()
   const day = await readDay(container, at)
-  const attempts = day.filter((one) => one.cart_id === cart_id || one.customer_id === customer_id)
-  const cash_orders = provider === "cod" ? await countCashOrders(container, press, day, at) : 0
+  const attempts = day.filter((one) => one.cart_id === cart_id || isOf(accounts, one))
+  const whose = { accounts, phone: normalizeIndianMobile(press.phone) }
+  const cash_orders =
+    provider === "cod" ? await countCashOrders(container, press, whose, day, at) : 0
 
-  const back = provider === "cod" ? await countParcelsBack(container, press, at) : 0
+  const back = provider === "cod" ? await countParcelsBack(container, whose, at) : 0
   const reached: ToldKind[] = limitsReached({ provider, attempts, cash_orders }, at)
   if (reached.length === 0 && back >= PARCELS_BACK.told_from) reached.push("parcels_back")
-  await Promise.all(reached.map((kind) => tellOnce(container, kind, customer_id, back)))
+  await Promise.all(
+    reached.map((kind) => tellOnce(container, kind, { ...shopper, customer_id }, back))
+  )
 
   if (provider === "cod") {
     if (cash_orders >= BUSINESS.pay_limits.open_cash_orders) throw new Refusal("cash_orders_open")
@@ -105,45 +119,89 @@ export async function refusePastLimits(container: MedusaContainer, press: PayPre
 }
 
 /** What the checkout says of paying online for an account, before a press of Pay and for a refused one. */
-export type OnlinePaymentNow = Readonly<{ closed: ClosedUntil | null; press: ClosedUntil | null }>
+export type OnlinePaymentNow = Readonly<{
+  closed: ClosedUntil | null
+  press: ClosedUntil | null
+  /** The account's own payment whose hold runs, whichever bag it is for. */
+  open: Pick<PaymentAttemptRow, "expires_at"> | null
+}>
 
 /**
  * Whether paying online is closed to an account now. `press` is what a new press would be refused for:
  * a limit of a day, or the pause after three unpaid holds in an hour, whichever ends last, so that a press
- * once it is over goes through. The checkout says it before a press (`closed`) while a limit of a day
- * stands, but not while one of the account's payments runs, since a press then answers that one.
+ * once it is over goes through. The day's limits are the mailbox's and the hour's the account's (ADR 0210).
+ * `closed` is the same while a limit of a day stands, but not while one of the account's own payments runs,
+ * since a press then answers that one. That payment is `open`: a press for another bag is refused until its
+ * hold ends. The checkout says `closed` before a press, and `press` too while nothing is open (ADR 0204).
  */
 export async function readOnlineClosed(
   container: MedusaContainer,
   customerId: string
 ): Promise<OnlinePaymentNow> {
   const at = now()
-  const attempts = (await readDay(container, at)).filter((one) => one.customer_id === customerId)
-  const ofDay = onlineClosed(attempts, at)
-  const day = ofDay && !(await isLetThrough(container, customerId)) ? ofDay : null
-  const press = laterOf<ClosedUntil["reason"]>([day, hourClosed(attempts, at)])
-  const isPaying = attempts.some((one) => one.provider === "razorpay" && isLiveHold(one, at))
-  return { closed: day && !isPaying ? press : null, press }
+  const [attempts, { let_through, accounts }] = await Promise.all([
+    readDay(container, at),
+    readShopper(container, customerId),
+  ])
+  const day = let_through
+    ? null
+    : onlineClosed(
+        attempts.filter((one) => isOf(accounts, one)),
+        at
+      )
+  const own = attempts.filter((one) => one.customer_id === customerId)
+  const press = laterOf<ClosedUntil["reason"]>([day, hourClosed(own, at)])
+  const open = openPayment(own, at)
+  return { closed: day && !open ? press : null, press, open }
 }
 
 /** Whether an account has as many cash orders on their way as it can, for the checkout to say too. */
 export async function isCashFull(container: MedusaContainer, customerId: string): Promise<boolean> {
-  const orders = await readOpenCashOrders(container, { customer_id: customerId, phone: null })
-  if (orders.length < BUSINESS.pay_limits.open_cash_orders) return false
-  return !(await isLetThrough(container, customerId))
+  const { let_through, accounts } = await readShopper(container, customerId)
+  if (let_through) return false
+  const orders = await readOpenCashOrders(container, { accounts, phone: null })
+  return orders.length >= BUSINESS.pay_limits.open_cash_orders
 }
 
-/** Whether the operator let the account through. */
-async function isLetThrough(container: MedusaContainer, customerId: string): Promise<boolean> {
+/** An account as the limits have it. */
+type Shopper = Readonly<{
+  /** Whether it is an account: one that is being closed, or was, isn't. */
+  stands: boolean
+  /** Whether the operator let this account through. It excuses no other account of its mailbox. */
+  let_through: boolean
+  /** The accounts that count together with it, itself among them (ADR 0210), the closed ones too (ADR 0217). */
+  accounts: readonly string[]
+  /** Which of them were closed. */
+  closed: readonly string[]
+}>
+
+async function readShopper(container: MedusaContainer, customerId: string): Promise<Shopper> {
   const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
     entity: "customer",
-    fields: ["groups.name"],
+    fields: ["email", "groups.name"],
     filters: { id: customerId },
   })
-  const { groups } = (data[0] ?? {}) as Readonly<{ groups?: ({ name?: string } | null)[] | null }>
+  const { email, groups } = (data[0] ?? {}) as Readonly<{
+    email?: string | null
+    groups?: ({ name?: string } | null)[] | null
+  }>
   const wanted = NO_LIMITS_GROUP.toLowerCase()
-  return (groups ?? []).some((group) => group?.name?.trim().toLowerCase() === wanted)
+  const let_through = (groups ?? []).some((group) => group?.name?.trim().toLowerCase() === wanted)
+  const [found, closed] = email
+    ? await Promise.all([accountsOfMailbox(container, email), closedOfMailbox(container, email)])
+    : [[], []]
+  return {
+    stands: Boolean(email) && !closed.includes(customerId),
+    let_through,
+    // The account itself counts, whatever its email. The oldest is the first.
+    accounts: [...new Set([...found, ...closed, customerId])].sort(),
+    closed,
+  }
 }
+
+/** Whether an attempt or an order is of one of these accounts. */
+const isOf = (accounts: readonly string[], { customer_id }: Partial<Placed>) =>
+  Boolean(customer_id && accounts.includes(customer_id))
 
 /** An attempt of the last day, with the account and the mobile number of its bag. */
 type DayAttempt = Pick<
@@ -151,7 +209,7 @@ type DayAttempt = Pick<
   "id" | "cart_id" | "provider" | "status" | "end_reason" | "late" | "expires_at"
 > &
   Pick<PaymentAttemptRow, "last_error" | "refund_taken_at" | "created_at"> &
-  Readonly<{ customer_id: string | null; phone: string | null }>
+  Placed
 
 const DAY_COLUMNS = [
   "id",
@@ -206,17 +264,17 @@ const sameNumber = (one: string | null | undefined, number: string | null) =>
   Boolean(number && one && normalizeIndianMobile(one) === number)
 
 /**
- * The cash orders on their way to the account or to the mobile number, the more of the two, with those
+ * The cash orders on their way to the shopper or to the mobile number, the more of the two, with those
  * that another bag is being placed for right now: their orders don't exist yet.
  */
 async function countCashOrders(
   container: MedusaContainer,
-  { cart_id, customer_id, phone }: PayPress,
+  { cart_id }: Pick<PayPress, "cart_id">,
+  whose: Whose,
   day: readonly DayAttempt[],
   at: Date
 ): Promise<number> {
-  const number = normalizeIndianMobile(phone)
-  const orders = await readOpenCashOrders(container, { customer_id, phone: number })
+  const orders = await readOpenCashOrders(container, whose)
   const made = orders.map(({ metadata }) => readOrderMeta(metadata)?.attempt_id)
   const placing = day.filter(
     (one) =>
@@ -225,18 +283,21 @@ async function countCashOrders(
       isLiveHold(one, at) &&
       !made.includes(one.id)
   )
-  return moreOf([...orders, ...placing], { customer_id, phone: number })
+  return moreOf([...orders, ...placing], whose)
 }
 
-/** How many of these are the account's, or go to the mobile number: the more of the two. */
-const moreOf = (all: readonly Partial<Whose>[], { customer_id, phone }: Whose) =>
+/** How many of these are the shopper's, or go to the mobile number: the more of the two. */
+const moreOf = (all: readonly Partial<Placed>[], { accounts, phone }: Whose) =>
   Math.max(
-    all.filter((one) => one.customer_id === customer_id).length,
+    all.filter((one) => isOf(accounts, one)).length,
     all.filter((one) => sameNumber(one.phone, phone)).length
   )
 
-/** The account and the mobile number that cash orders count for, where there are any. */
-type Whose = Readonly<{ customer_id: string | null; phone: string | null }>
+/** The account that placed an order or an attempt, and the mobile number it goes to. */
+type Placed = Readonly<{ customer_id: string | null; phone: string | null }>
+
+/** The accounts whose cash orders count together, and the mobile number, where there is one. */
+type Whose = Pick<Shopper, "accounts"> & Pick<Placed, "phone">
 
 /** A cash order as the counts read it. */
 type CashOrderRow = CashOrder<CashPayment> &
@@ -248,16 +309,16 @@ type CashOrderRow = CashOrder<CashPayment> &
   }>
 
 /**
- * The cash orders of an account, or to a mobile number. The number is found by its last four digits, since
- * the operator can have written it another way in Admin, and then compared whole.
+ * The cash orders of these accounts, or to a mobile number. The number is found by its last four digits,
+ * since the operator can have written it another way in Admin, and then compared whole.
  */
 async function readCashOrders(
   container: MedusaContainer,
-  { customer_id, phone }: Whose,
+  { accounts, phone }: Whose,
   filters: Readonly<{ status?: OrderStatus[]; id?: string[] }>
-): Promise<(CashOrderRow & Whose)[]> {
+): Promise<(CashOrderRow & Placed)[]> {
   const theirs = [
-    { customer_id },
+    { customer_id: [...accounts] },
     ...(phone ? [{ shipping_address: { phone: { $like: `%${phone.slice(-4)}` } } }] : []),
   ]
   const query = container.resolve(ContainerRegistrationKeys.QUERY)
@@ -279,8 +340,7 @@ async function readCashOrders(
   return (data as unknown as CashOrderRow[])
     .map((order) => ({ ...order, phone: order.shipping_address?.phone ?? null }))
     .filter(
-      (order) =>
-        isPaidInCash(order) && (order.customer_id === customer_id || sameNumber(order.phone, phone))
+      (order) => isPaidInCash(order) && (isOf(accounts, order) || sameNumber(order.phone, phone))
     )
 }
 
@@ -305,11 +365,11 @@ const PARCELS_BACK = { days: 90, told_from: 3 } as const
 
 /**
  * The cash parcels that the courier brought back to the warehouse lately, whatever became of their
- * orders since: the account's, or those to the mobile number, the more of the two.
+ * orders since: the shopper's, or those to the mobile number, the more of the two.
  */
 async function countParcelsBack(
   container: MedusaContainer,
-  { customer_id, phone }: Pick<PayPress, "customer_id" | "phone">,
+  whose: Whose,
   at: Date
 ): Promise<number> {
   const since = new Date(at.getTime() - PARCELS_BACK.days * 24 * 60 * 60_000)
@@ -317,7 +377,6 @@ async function countParcelsBack(
     .resolve<LogisticsModuleService>(LOGISTICS_MODULE)
     .listShipments({ stage: "rto", last_status_at: { $gt: since } }, { select: ["order_id"] })
   if (back.length === 0) return 0
-  const whose = { customer_id, phone: normalizeIndianMobile(phone) }
   const ids = back.map(({ order_id }) => order_id)
   const orders = await readCashOrders(container, whose, { id: [...new Set(ids)] })
   return moreOf(
@@ -338,6 +397,21 @@ const isDelivered = ({ fulfillments }: CashParcels) =>
 const cameBack = (shipments: readonly ParcelShipmentRow[]) =>
   currentShipment(shipments, []).outcome?.stage === "rto"
 
+/**
+ * Whether the limits still count something of a closed account (ADR 0217): an attempt of the last day, a cash
+ * order on its way, or a cash parcel that came back lately. Nothing new of it can come.
+ */
+export async function stillCounts(
+  container: MedusaContainer,
+  { customer_id, closed_at }: Readonly<{ customer_id: string; closed_at: Date | string }>,
+  at: Date
+): Promise<boolean> {
+  if (at.getTime() - new Date(closed_at).getTime() <= LIMITS_LOOK_BACK_MS) return true
+  const whose = { accounts: [customer_id], phone: null }
+  if ((await readOpenCashOrders(container, whose)).length > 0) return true
+  return (await countParcelsBack(container, whose, at)) > 0
+}
+
 /** What the operator is told of: a limit that is filled, or an account at none whose parcels come back. */
 type ToldKind = LimitKind | "parcels_back"
 
@@ -357,16 +431,29 @@ const SENTENCES: Readonly<Record<ToldKind, (back: number) => string>> = {
 }
 
 /**
- * Tells the operator of an account, however often it presses: once a day for each limit it is at, and once
- * a week of parcels that came back.
+ * Tells the operator of the account that pressed, however often it or another of its mailbox presses: once
+ * a day for each limit they are at, and once a week of parcels that came back. The oldest account stands
+ * for the mailbox, and the sentence names them all, so that the operator finds what was counted.
  */
 async function tellOnce(
   container: MedusaContainer,
   kind: ToldKind,
-  customer_id: string,
+  {
+    customer_id,
+    accounts,
+    closed,
+  }: Pick<PayPress, "customer_id"> & Pick<Shopper, "accounts" | "closed">,
   back: number
 ): Promise<void> {
-  if (!(await notToldYet(`limit:${kind}:${customer_id}`, kind === "parcels_back" ? 7 : 1))) return
+  if (!(await notToldYet(`limit:${kind}:${accounts[0]}`, kind === "parcels_back" ? 7 : 1))) return
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
-  reportFailure(logger, "limit_reached", { kind, customer_id }, SENTENCES[kind](back))
+  const names = accounts.map((id) => (closed.includes(id) ? `${id} (closed)` : id))
+  const together =
+    accounts.length > 1 ? `. These accounts of one mailbox count together: ${names.join(", ")}` : ""
+  reportFailure(
+    logger,
+    "limit_reached",
+    { kind, customer_id },
+    `${SENTENCES[kind](back)}${together}`
+  )
 }

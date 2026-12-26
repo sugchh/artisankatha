@@ -80,6 +80,9 @@ export async function ForgotPasswordForm({ searchParams }: { searchParams: Searc
             </Notice>
           ) : null}
           <form
+            // Next keeps the form of a page that was left. Drawn for another email, or for none, it begins
+            // anew, as Sign in's does (ADR 0095).
+            key={typedEmail ?? ""}
             action={requestReset}
             aria-labelledby="forgot-heading"
             className="flex flex-col gap-5"

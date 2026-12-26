@@ -12,7 +12,7 @@ The rule they broke: Razorpay holds money only for an order that stands, or is g
 
 - Medusa deletes a cart's payment sessions whenever its total changes, and never makes one again. The attempt lived on. Pay compared the contents alone, so it answered the old attempt, and the shopper paid its Razorpay order. Settle read "no session" as "no other session", and Medusa refused the order each time: money taken, no order, no refund.
 - Pay now answers an attempt only while the cart holds that attempt's own payment session and no other. Otherwise it starts a new one, and the old one ends as `superseded`. Settle and the check before an order go by the same function, `holdsSessionOf`.
-- A payment that comes to an attempt whose session is gone goes back at once: "Your bag changed while you paid". That is true, though the bag may read as before. An attempt that this had left `settling` goes back at the job's next visit.
+- A payment that comes to an attempt whose session is gone goes back at once: "Your bag changed while you paid". That is true, though the bag may read as before. When the bag was ordered in cash meanwhile, the reason is that instead (ADR 0205). An attempt that this had left `settling` goes back at the job's next visit.
 - Which changes take the session, tried on Medusa 2.23.1: a piece added or taken out, another number of a piece, a promotion, and a price the operator moved once the bag changes next. A new address or delivery keeps it while the total stays, and so does delivery chosen again, which each press of Pay does. Then the contents decide, as before.
 - Cash moves no money, so a cash attempt with no session is left to Medusa's own refusal, as before.
 
@@ -34,14 +34,14 @@ Whether Razorpay captures a payment by itself is a setting of its account. One t
 
 ## When an attempt's time is over
 
-- Its 72 hours count from the deadline it was made with. A late payment takes its pieces again and moves the deadline ten minutes ahead at each visit, and the 72 hours moved with it. So a payment that couldn't make its order was tried every hour without end, and held the piece for ten minutes of each.
+- Its 72 hours count from the deadline it was made with, whatever its status (ADR 0210 has where a try leaves the deadline). A late payment takes its pieces again and moves the deadline ten minutes ahead at each visit, and the 72 hours moved with it. So a payment that couldn't make its order was tried every hour without end, and held the piece for ten minutes of each.
 - Once they are over, the attempt gets one last look at Razorpay, whatever its status. Until now one that was `active` or `settling` by then was never visited again.
   - Money that made no order goes back.
   - An attempt that nobody paid ends as `abandoned`.
   - One that had become an order, or was given up a day after its deadline, is looked at once too, for a payment that its bank answered late. That look is taken in the week after its 72 hours.
   - One whose payment went back, or is still on its way, is looked at once like that too (24 December 2026). A second payment that its bank answers after the first went back is told to the operator then.
   - When Razorpay can't be asked, the look is taken again.
-- Razorpay's own word brings the store back too, at any time: a paid event settles its attempt, whether or not it has ended. The job covers an event that is lost.
+- Razorpay's own word brings the store back too, at any time: a paid event settles its attempt, whether or not it has ended. The job covers an event that is lost. A press of Pay or Place order on the same bag looks too, and so does the checkout as it opens (ADR 0196).
 
 ## Payments that pay for nothing
 

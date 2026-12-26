@@ -3,8 +3,12 @@ import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { beginReturnOrderWorkflow } from "@medusajs/medusa/core-flows"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
+import { overrideClock } from "../../src/lib/clock"
+import { runFollowUpJob } from "../../src/lib/finish-follow-ups"
 import { openChangeOf } from "../../src/lib/open-changes"
 import { runUndoCapture } from "../../src/lib/undo-capture"
+import { LOGISTICS_MODULE } from "../../src/modules/logistics"
+import type LogisticsModuleService from "../../src/modules/logistics/service"
 import { runSetupStore } from "../../src/scripts/setup-store"
 import { signInOperator } from "../helpers/admin"
 import { catalogFixture, type CatalogFixture, type CreatedPiece } from "../helpers/catalog"
@@ -14,6 +18,7 @@ import { operatorOf } from "../helpers/operator"
 import { orderPlacer } from "../helpers/orders"
 import { packingDesk, type PackingDesk } from "../helpers/parcels"
 import { standInRazorpay } from "../helpers/razorpay"
+import { recordSentry } from "../helpers/sentry"
 import { standInShiprocket } from "../helpers/shiprocket"
 
 jest.setTimeout(300_000)
@@ -21,6 +26,9 @@ jest.setTimeout(300_000)
 // A parcel that the courier brought back to the warehouse, taken in again from Order operations (ADR
 // 0192), on the booted backend: Receive the parcel opens Medusa's own return, and Medusa's own Receive
 // items finishes it. Admin's Create return is grey for such a parcel, since none of it was delivered.
+
+const MINUTE = 60_000
+const DAY = 24 * 60 * MINUTE
 
 const razorpay = standInRazorpay()
 standInShiprocket()
@@ -34,9 +42,14 @@ medusaIntegrationTestRunner({
       let desk: PackingDesk
       let operator: ReturnType<typeof operatorOf>
       let headers: Record<string, string>
+      let sentry: ReturnType<typeof recordSentry>
+      let restoreClock: () => void = () => {}
+      let later = 0
 
       beforeAll(async () => {
         container = getContainer()
+        restoreClock = overrideClock(() => new Date(Date.now() + later))
+        sentry = recordSentry()
         const { publishableKey } = await runSetupStore(container, { appEnv: "test", check: false })
         const storefront = { "x-publishable-api-key": String(publishableKey) }
         headers = await signInOperator(container, api)
@@ -49,8 +62,15 @@ medusaIntegrationTestRunner({
         fixture = await catalogFixture(container)
         desk = packingDesk({ api, container, admin: headers, storefront, fixture, place })
       })
-      beforeEach(() => razorpay.reset())
+      beforeEach(() => {
+        later = 0
+        razorpay.reset()
+      })
       afterEach(() => eventsHaveRun())
+      afterAll(async () => {
+        restoreClock()
+        await sentry.close()
+      })
 
       type Way = "cod" | "online"
       /** An order whose parcel left and came back. Its piece, for the count in stock. */
@@ -288,6 +308,235 @@ medusaIntegrationTestRunner({
           "credit_note issued 1598 rto",
         ])
         expect((await operator.moneyOf(orderId)).recorded).toEqual([])
+      })
+
+      /** The shipment of a second parcel, on its way: Create shipment books one alone, so it is written here. */
+      const besideIt = async (orderId: string) => {
+        const fulfillments = container.resolve(Modules.FULFILLMENT)
+        const awb = `9${orderId.slice(-11)}`
+        const tracking_url = `https://shiprocket.co/tracking/${awb}`
+        const label_url = "https://shiprocket.co/label/1"
+        const { id } = await fulfillments.createFulfillment({
+          ...{ location_id: fixture.warehouse_id, provider_id: "shiprocket_shiprocket" },
+          ...{ delivery_address: {}, items: [], order: {} },
+          labels: [{ tracking_number: awb, tracking_url, label_url }],
+          additional_data: {
+            shipment: {
+              ...{ sr_order_ref: orderId, sr_order_id: "1", sr_shipment_id: "1" },
+              ...{ awb, tracking_url, label_url },
+            },
+          },
+        })
+        await fulfillments.updateFulfillment(id, { shipped_at: new Date() })
+        await container.resolve(ContainerRegistrationKeys.LINK).create({
+          [Modules.ORDER]: { order_id: orderId },
+          [Modules.FULFILLMENT]: { fulfillment_id: id },
+        })
+        const row = await container
+          .resolve<LogisticsModuleService>(LOGISTICS_MODULE)
+          .createShipments({ order_id: orderId, fulfillment_id: id, sr_order_ref: orderId, awb })
+        return row.id
+      }
+
+      // ADR 0206: the courier couldn't deliver, and the parcel turned round.
+      describe("as its shopper reads it", () => {
+        const placedBy = { cod: () => desk.placedCod(), online: () => desk.placedPrepaid() }
+
+        it.each(["cod", "online"] as const)(
+          "is coming back from the courier's first return scan on, whatever a later scan says, and is back once the warehouse has it (%s)",
+          async (way) => {
+            const id = await placedBy[way]()
+            const { awb } = await desk.shipped(id)
+            await desk.scanned(awb, "PICKED UP")
+            expect(await desk.pageOf(id)).toMatchObject({ stage: "shipped", parcel: { awb } })
+
+            for (const label of ["RTO INITIATED", "IN TRANSIT", "RTO OFD"]) {
+              await desk.scanned(awb, label)
+              // The courier's words and its page go with the stage.
+              expect(await desk.pageOf(id)).toMatchObject({ stage: "returning", parcel: null })
+            }
+            await desk.scanned(awb, "RTO DELIVERED")
+            expect(await desk.pageOf(id)).toMatchObject({ stage: "returned", parcel: null })
+          }
+        )
+
+        /** An order paid online whose parcel has left, its AWB and its shipment. */
+        const onItsWay = async () => {
+          const id = await desk.placedPrepaid()
+          const { awb } = await desk.shipped(id)
+          await desk.scanned(awb, "PICKED UP")
+          const [row] = await desk.shipmentsOf(id)
+          return { id, awb, row: row!.id }
+        }
+        const stageOf = async (id: string) => (await desk.pageOf(id)).stage
+        const change = (id: string, changes: object) =>
+          container
+            .resolve<LogisticsModuleService>(LOGISTICS_MODULE)
+            .updateShipments({ id, ...changes })
+
+        it("says what of the payment is still to go back, the delivery included, until all of it has", async () => {
+          const { id, awb } = await onItsWay()
+          expect(await desk.pageOf(id)).not.toHaveProperty("refund_owed_paise")
+          expect((await operator.refund(id, 98)).status).toBe(200)
+
+          await desk.scanned(awb, "RTO INITIATED")
+          expect(await desk.pageOf(id)).toMatchObject({ refund_owed_paise: 150_000 })
+          await desk.scanned(awb, "RTO DELIVERED")
+          await received((await pressReceive(id)).id, 1)
+          expect((await operator.refund(id, 1401)).status).toBe(200)
+          expect(await desk.pageOf(id)).toMatchObject({ refund_owed_paise: 9_900 })
+
+          expect((await operator.refund(id, 99)).status).toBe(200)
+          const page = await desk.pageOf(id)
+          expect(page).not.toHaveProperty("refund_owed_paise")
+          expect(page.refunds.map(({ amount_paise }) => amount_paise)).toEqual([
+            ...[9_800, 140_100, 9_900],
+          ])
+          expect(page.stage).toBe("returned")
+        })
+
+        it("asks nothing of a cash order, and says nothing of a refund", async () => {
+          const { id } = await cameBack("cod")
+          const page = await desk.pageOf(id)
+          expect(page).toMatchObject({ stage: "returned", refunds: [] })
+          expect(page).not.toHaveProperty("refund_owed_paise")
+          expect(page.steps.map(({ state }) => state)).not.toContain("current")
+        })
+
+        it("is still on its way after a label that Shiprocket's documents don't give a returned parcel", async () => {
+          const { id, awb } = await onItsWay()
+          for (const label of ["RTO REQUESTED", "RTO LOCK", "RETURNED TO WAREHOUSE", "MISROUTED"]) {
+            await desk.scanned(awb, label)
+            expect(await desk.pageOf(id)).toMatchObject({
+              ...{ stage: "shipped", parcel: { awb, last_status: { label } } },
+            })
+          }
+        })
+
+        it("is delivered when the courier delivered it after all, and comes back though a scan had said delivered", async () => {
+          const { id, awb } = await onItsWay()
+          await desk.scanned(awb, "RTO INITIATED")
+          await desk.scanned(awb, "DELIVERED")
+          expect(await desk.pageOf(id)).toMatchObject({ stage: "delivered", parcel: { awb } })
+
+          // Shiprocket's times count whole seconds, and this scan comes after the delivery.
+          await new Promise((later) => setTimeout(later, 2_100))
+          await desk.scanned(awb, "RTO IN TRANSIT")
+          expect(await stageOf(id)).toBe("returning")
+          await desk.scanned(awb, "RTO DELIVERED")
+          expect(await stageOf(id)).toBe("returned")
+        })
+
+        it("reads right though it came back before the store kept when it turned round", async () => {
+          const { id, awb, row } = await onItsWay()
+          const before = { returning_at: null, last_status_at: new Date(Date.now() - 60_000) }
+          await change(row, { ...before, last_status_label: "RTO_OFD" })
+          expect(await stageOf(id)).toBe("returning")
+          await desk.scanned(awb, "IN TRANSIT")
+          expect(await stageOf(id)).toBe("returning")
+
+          await change(row, { ...before, last_status_label: "RTO DELIVERED", stage: "rto" })
+          expect(await stageOf(id)).toBe("returned")
+        })
+
+        it("leaves the order where its other parcel is: still on its way, or coming back while only one is back", async () => {
+          const { id, awb } = await onItsWay()
+          const newer = await besideIt(id)
+          await change(newer, { returning_at: new Date() })
+          expect(await desk.pageOf(id)).toMatchObject({ stage: "shipped", parcel: { awb } })
+          await change(newer, { stage: "rto" })
+          expect(await desk.pageOf(id)).toMatchObject({ stage: "shipped", parcel: { awb } })
+
+          await desk.scanned(awb, "RTO INITIATED")
+          expect(await stageOf(id)).toBe("returning")
+          await desk.scanned(awb, "RTO DELIVERED")
+          expect(await stageOf(id)).toBe("returned")
+        })
+
+        it("leaves the order delivered when its other parcel was", async () => {
+          const { id, awb } = await onItsWay()
+          const newer = await besideIt(id)
+          await desk.scanned(awb, "DELIVERED")
+          const delivered = { stage: "delivered", parcel: { awb } }
+          expect(await desk.pageOf(id)).toMatchObject(delivered)
+          for (const back of [{ returning_at: new Date() }, { stage: "rto" }]) {
+            await change(newer, back)
+            const page = await desk.pageOf(id)
+            expect(page).toMatchObject(delivered)
+            expect(page).not.toHaveProperty("refund_owed_paise")
+          }
+        })
+      })
+
+      // ADR 0206: its shopper has paid, and the operator starts the refund.
+      describe("whose money hasn't gone back", () => {
+        /** What the operator has been told of the order's money, once the job has run this much later. */
+        const toldAfter = async (orderId: string, ms: number) => {
+          later += ms
+          await runFollowUpJob(container)
+          const reports = await sentry.reported(orderId, "order_id")
+          return reports
+            .filter(({ label }) => label === "returned_not_refunded")
+            .map(({ value }) => value)
+        }
+        const still = (amount: string) =>
+          `A parcel of this order is back in the warehouse, and ${amount} is still to go back to the shopper`
+
+        it("is told once a day until it has gone, in an issue of its own each time", async () => {
+          const { id } = await cameBack("online")
+          await received((await pressReceive(id)).id, 1)
+          const once = [still("₹1,598")]
+          expect(await toldAfter(id, MINUTE)).toEqual(once)
+          expect(await toldAfter(id, 5 * MINUTE)).toEqual(once)
+          expect(await toldAfter(id, 23 * 60 * MINUTE)).toEqual(once)
+          expect(await toldAfter(id, 60 * MINUTE)).toEqual([...once, ...once])
+          const issues = await sentry.issuesOf(id, "order_id")
+          expect(new Set(issues).size).toBe(2)
+
+          expect((await operator.refund(id, 1598)).status).toBe(200)
+          expect(await toldAfter(id, DAY)).toHaveLength(2)
+        })
+
+        it("is told for the delivery alone too, long after the job has stopped looking at the order's emails and refunds", async () => {
+          const { id } = await cameBack("online")
+          expect((await operator.refund(id, 1499)).status).toBe(200)
+          expect(await toldAfter(id, 31 * DAY)).toEqual([still("₹99")])
+          expect((await operator.refund(id, 99)).status).toBe(200)
+          expect(await toldAfter(id, DAY)).toHaveLength(1)
+        })
+
+        it("is told for the pieces that came back alone while another parcel of the order isn't back, from when they are received until their own price has gone", async () => {
+          const partBack = async () => {
+            const { id } = await cameBack("online", 2)
+            await besideIt(id)
+            return id
+          }
+          const receiveOne = async (id: string) => received((await pressReceive(id)).id, 1)
+          const [id, givenBefore] = [await partBack(), await partBack()]
+          expect((await operator.refund(givenBefore, 1499)).status).toBe(200)
+          expect(await toldAfter(id, MINUTE)).toEqual([])
+
+          await receiveOne(id)
+          await receiveOne(givenBefore)
+          expect(await toldAfter(id, DAY)).toEqual([still("₹1,499")])
+          // Admin offers the price of this one a second time, and nothing of it is owed.
+          expect(await toldAfter(givenBefore, 0)).toEqual([])
+
+          expect((await operator.refund(id, 1499)).status).toBe(200)
+          expect(await toldAfter(id, DAY)).toHaveLength(1)
+        })
+
+        it("is never told of a cash order, though the store recorded its cash at a Delivered that was wrong", async () => {
+          const { id } = await cameBack("cod")
+          const recorded = await desk.placedCod()
+          const { awb } = await desk.shipped(recorded)
+          for (const status of ["PICKED UP", "DELIVERED", "RTO DELIVERED"]) {
+            await desk.scanned(awb, status)
+          }
+          expect((await operator.moneyOf(recorded)).recorded).toEqual(["capture 1598"])
+          expect(await toldAfter(id, DAY)).toEqual([])
+          expect(await toldAfter(recorded, 0)).toEqual([])
+        })
       })
     })
   },

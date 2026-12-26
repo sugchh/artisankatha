@@ -5,6 +5,7 @@ import { StepResponse, createStep } from "@medusajs/framework/workflows-sdk"
 import { requireDeliveryAddress } from "../../../lib/addresses"
 import { now } from "../../../lib/clock"
 import { Refusal } from "../../../lib/errors"
+import { mailboxKey } from "../../../lib/mailbox"
 import { refuseWhilePaused } from "../../../lib/ordering"
 import { CHECKOUT_MODULE } from "../../../modules/checkout"
 import type { PaymentAttemptRow } from "../../../modules/checkout/attempt"
@@ -38,6 +39,8 @@ export type StartContext =
       kind: "new"
       /** The account that holds the bag. */
       customer_id: string
+      /** The mailbox of that account's email, hashed (ADR 0210). */
+      mailbox: string
       /** The pieces in the bag, and the mobile number of its delivery address (ADR 0195). */
       pieces: number
       phone: string
@@ -67,22 +70,21 @@ export function findLiveAttempt<
   )
 }
 
-// What the start of a payment decides from (ADR 0137), read under the cart's lock and refused in
-// turn: ordering paused (ADR 0126); paying online on a backend without Razorpay's keys; a bag no
-// account holds, which the route's own rule should already have refused (ADR 0100); an empty bag;
-// a bag without the address the checkout writes (ADR 0099) or without its delivery; a total that
-// moved since the page showed it; a bag that nothing is left to pay of (ADR 0194). A cart that is already an order answers with the attempt its
-// order names, so a second press, or a press that waited for the lock behind its twin, gets the
-// order and never a refusal. A live attempt whose payment session is gone can't become an order, so
-// it is never answered: the shopper would pay for nothing (ADR 0190). A read: nothing to undo.
+// What the start of a payment decides from (ADR 0137), read under the cart's lock. A cart that is already
+// an order answers with the attempt its order names, before anything is refused, so a second press, or a
+// press that waited for the lock behind its twin, gets the order and never a refusal, while ordering is
+// paused too (ADR 0196). Then it refuses in turn: ordering paused (ADR 0126); paying online on a backend
+// without Razorpay's keys; a bag no account holds, which the route's own rule should already have refused
+// (ADR 0100); an empty bag; a bag without the address the checkout writes (ADR 0099) or without its
+// delivery; a total that moved since the page showed it; a bag that nothing is left to pay of (ADR 0194).
+// A live attempt whose payment session is gone can't become an order, so it is never answered: the
+// shopper would pay for nothing (ADR 0190). A read: nothing to undo.
 export const readStartContextStep = createStep(
   "read-start-context",
   async ({ cart_id, provider, total_paise }: ReadStartContextInput, { container }) => {
     const query = container.resolve(ContainerRegistrationKeys.QUERY)
     const checkout = container.resolve<CheckoutModuleService>(CHECKOUT_MODULE)
 
-    await refuseWhilePaused(query)
-    if (provider === "razorpay" && !razorpayAccount()) throw new Refusal("store_not_configured")
     const cart = await readAttemptCart(query, cart_id)
     if (cart.completed) {
       const order = await readCartOrder(query, cart_id)
@@ -99,8 +101,10 @@ export const readStartContextStep = createStep(
       }
       return new StepResponse<StartContext>({ kind: "reuse", attempt: made, ordered: true })
     }
-    const { customer_id } = cart
-    if (!cart.has_account || !customer_id) throw new Refusal("sign_in_required")
+    await refuseWhilePaused(query)
+    if (provider === "razorpay" && !razorpayAccount()) throw new Refusal("store_not_configured")
+    const { customer_id, account_email } = cart
+    if (!customer_id || !account_email) throw new Refusal("sign_in_required")
     if (cart.lines.length === 0) {
       throw new MedusaError(MedusaError.Types.NOT_ALLOWED, "This bag is empty.")
     }
@@ -121,6 +125,7 @@ export const readStartContextStep = createStep(
     return new StepResponse<StartContext>({
       kind: "new",
       customer_id,
+      mailbox: mailboxKey(account_email),
       pieces: cart.lines.reduce((sum, { quantity }) => sum + quantity, 0),
       phone,
       payment_collection_id: cart.payment_collection_id,

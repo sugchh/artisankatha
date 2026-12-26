@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { readOrderedBagId } from "@/lib/data/bag"
 import { readCheckout, readPayments } from "@/lib/data/checkout"
 import { readDelivery } from "@/lib/data/delivery"
+import { clearCartId, writePayingAttempt } from "@/lib/medusa/cookies"
+import { reportFailure } from "@/lib/report"
 import { transferBag } from "@/lib/sign-in"
 
 import { startPayment } from "./checkout"
@@ -37,6 +39,7 @@ vi.mock("@/lib/report", () => ({ reportFailure: vi.fn() }))
 vi.mock("@/lib/medusa/cookies", () => ({
   clearCartId: vi.fn(),
   readSessionToken: vi.fn(async () => "a-token"),
+  writePayingAttempt: vi.fn(),
 }))
 vi.mock("@/lib/medusa/request", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/medusa/request")>()),
@@ -154,6 +157,19 @@ describe("startPayment and the payment hold", () => {
       { fields: "id,total" },
       { authorization: "Bearer a-token" }
     )
+  })
+
+  // The store's own (ADR 0204): what Sign in reads, should the shopper have to sign in after paying.
+  it("keeps the attempt's id in this browser once Pay is accepted, and after no other press", async () => {
+    client.fetch.mockResolvedValueOnce({ ...attempt, razorpay: null })
+    await startPayment(null, press(PAY))
+    client.fetch.mockRejectedValueOnce(refusal("temporarily_reserved"))
+    await startPayment(null, press(PAY))
+    await startPayment(null, press({ ...PAY, payment_mode: "cod" }))
+    expect(writePayingAttempt).not.toHaveBeenCalled()
+
+    expect(await startPayment(null, press(PAY))).toMatchObject({ ok: true })
+    expect(vi.mocked(writePayingAttempt).mock.calls).toEqual([[ATTEMPT_ID]])
   })
 
   it("answers Pay with the backend's refusal of a PIN code nobody serves, every field kept", async () => {
@@ -286,12 +302,205 @@ describe("startPayment and the payment hold", () => {
     expect(client.fetch).not.toHaveBeenCalled()
   })
 
+  // Nobody asks the store after it, so it doesn't say that nothing is ordered (ADR 0203).
+  it("says of that Pay only that its window didn't open", async () => {
+    vi.mocked(headers).mockResolvedValueOnce(new Headers() as never)
+    expect(await startPayment(null, press(PAY))).toMatchObject({
+      message: "The payment window didn't open. Try again, or choose cash on delivery.",
+    })
+  })
+
   it("opens the order that Razorpay's webhook made before this press", async () => {
     client.fetch.mockResolvedValue({ ...attempt, status: "converted", order: { id: "order_9" } })
 
     await expect(startPayment(null, press(PAY))).rejects.toThrow(
       "NEXT_REDIRECT;/order/confirmed/order_9"
     )
+  })
+
+  // The store's own (ADR 0196): the payment is there, and no order is made of it yet.
+  it("goes to the payment-confirming page for a bag that is paid for already, at Pay and at Place order", async () => {
+    client.fetch.mockResolvedValue({ ...attempt, razorpay: null, paid: true })
+
+    for (const payment_mode of ["razorpay", "cod"]) {
+      await expect(startPayment(null, press({ ...PAY, payment_mode }))).rejects.toThrow(
+        `NEXT_REDIRECT;/order/confirmed/pending?attempt=${ATTEMPT_ID}`
+      )
+    }
+    // The bag stays this browser's until that page has the order.
+    expect(clearCartId).not.toHaveBeenCalled()
+    expect(reportFailure).not.toHaveBeenCalled()
+  })
+
+  describe("of a bag that the checkout's read finds paid for", () => {
+    const CONFIRM = `/store/payment-attempts/${ATTEMPT_ID}/confirm`
+    const settling = { ...attempt, status: "settling", razorpay: null }
+
+    beforeEach(async () => {
+      const read = await vi.mocked(readCheckout)()
+      vi.mocked(readCheckout).mockResolvedValue({ ...read!, paidAttempt: ATTEMPT_ID })
+    })
+
+    it("opens the order before it writes anything to the bag, whatever was typed, at Pay and at Place order", async () => {
+      client.fetch.mockResolvedValue({ ...settling, status: "converted", order: { id: "order_9" } })
+
+      for (const payment_mode of ["razorpay", "cod"]) {
+        await expect(
+          startPayment(null, press({ ...PAY, payment_mode, postal_code: "", address_id: "gone" }))
+        ).rejects.toThrow("NEXT_REDIRECT;/order/confirmed/order_9")
+      }
+      // Settled as the window's confirm settles it, with nothing that a browser signed.
+      expect(client.fetch.mock.calls.map(([path, { body }]) => [path, body])).toEqual([
+        [CONFIRM, {}],
+        [CONFIRM, {}],
+      ])
+      expect(transferBag).not.toHaveBeenCalled()
+      expect(cart.update).not.toHaveBeenCalled()
+      expect(cart.addShippingMethod).not.toHaveBeenCalled()
+    })
+
+    it("goes to the payment-confirming page while there is no order yet, or nobody can say", async () => {
+      client.fetch.mockResolvedValueOnce(settling)
+      client.fetch.mockRejectedValueOnce(new Error("no answer"))
+
+      for (let presses = 0; presses < 2; presses += 1) {
+        await expect(startPayment(null, press(PAY))).rejects.toThrow(
+          `NEXT_REDIRECT;/order/confirmed/pending?attempt=${ATTEMPT_ID}`
+        )
+      }
+      expect(cart.update).not.toHaveBeenCalled()
+      expect(clearCartId).not.toHaveBeenCalled()
+    })
+
+    it("starts afresh with what was typed once the payment goes back, since the bag changed after it", async () => {
+      const refunded = { ...settling, status: "refund_pending", refund_reason: "bag_changed" }
+      client.fetch.mockResolvedValueOnce(refunded)
+
+      expect(await startPayment(null, press(PAY))).toMatchObject({ ok: true, fields: ADDRESS })
+      expect(cart.update).toHaveBeenCalledTimes(1)
+      expect(client.fetch).toHaveBeenLastCalledWith(
+        `/store/carts/${CART_ID}/payment-attempts`,
+        expect.anything()
+      )
+    })
+  })
+
+  // The store's own (ADR 0203): a tab that stayed open on the checkout while another one ordered its bag. The
+  // cookie names the bag of now, and the form the bag that its page was drawn from.
+  describe("on a page that was drawn from another bag than the cookie names now", () => {
+    const OLDER = "cart_01JDRYAZQ4H5NB6V2W3X4Y5Z7A"
+    const ORDER = `/store/carts/${OLDER}/order`
+    const OLD_FORM = { ...PAY, bag: OLDER }
+    const CHANGED = "Your bag has changed. Go back to your bag and check it."
+    const calls = () => client.fetch.mock.calls.map(([path]) => path)
+
+    /** The browser's cookie names no bag any more, since another tab opened its order. */
+    const noBag = async () => {
+      const read = await vi.mocked(readCheckout)()
+      vi.mocked(readCheckout).mockResolvedValue({ ...read!, bag: null })
+    }
+    /** No bag was written to, or paid for. */
+    const expectNothingStarted = () => {
+      expect(transferBag).not.toHaveBeenCalled()
+      expect(cart.update).not.toHaveBeenCalled()
+      expect(calls().filter((path) => path.endsWith("/payment-attempts"))).toEqual([])
+    }
+
+    it("opens the order of the page's own bag, beside a newer bag and without one, at Pay and at Place order", async () => {
+      client.fetch.mockResolvedValue({ order: { id: "order_7" } })
+      const pressBoth = async () => {
+        for (const payment_mode of ["razorpay", "cod"]) {
+          await expect(
+            startPayment(null, press({ ...OLD_FORM, payment_mode, postal_code: "" }))
+          ).rejects.toThrow("NEXT_REDIRECT;/order/confirmed/order_7")
+        }
+      }
+      await pressBoth()
+      await noBag()
+      await pressBoth()
+      expect(calls()).toEqual([ORDER, ORDER, ORDER, ORDER])
+      expect(client.fetch).toHaveBeenLastCalledWith(
+        ORDER,
+        expect.objectContaining({ headers: { authorization: "Bearer a-token" } })
+      )
+      // Only the cookie of the bag that is the order goes.
+      expect(vi.mocked(clearCartId).mock.calls).toEqual([[OLDER], [OLDER], [OLDER], [OLDER]])
+      expectNothingStarted()
+    })
+
+    it("settles a payment that is there for the page's own bag, and goes where that is confirmed", async () => {
+      const paid_attempt = { ...attempt, cart_id: OLDER, razorpay: null, paid: true }
+      client.fetch
+        .mockResolvedValueOnce({ order: null, paid_attempt })
+        .mockResolvedValueOnce({ ...attempt, cart_id: OLDER, status: "settling", razorpay: null })
+
+      await expect(startPayment(null, press(OLD_FORM))).rejects.toThrow(
+        `NEXT_REDIRECT;/order/confirmed/pending?attempt=${ATTEMPT_ID}`
+      )
+      expect(calls()).toEqual([ORDER, `/store/payment-attempts/${ATTEMPT_ID}/confirm`])
+      expectNothingStarted()
+    })
+
+    // Another shopper's bag answers as one that doesn't exist does, so the store has one answer for both.
+    it("says that the bag has changed when its own bag is no order, isn't the shopper's or never was a bag, and pays for neither", async () => {
+      const notFound = new FetchError(`Cart with id '${OLDER}' not found`, "Not Found", 404)
+      client.fetch.mockResolvedValueOnce({ order: null }).mockRejectedValueOnce(notFound)
+      for (const bag of [OLDER, OLDER, "../orders", " "]) {
+        expect(await startPayment(null, press({ ...OLD_FORM, bag }))).toEqual({
+          ok: false,
+          code: "bag_changed",
+          message: CHANGED,
+          fields: ADDRESS,
+        })
+      }
+      // Only what can be a bag's id is asked about.
+      expect(calls()).toEqual([ORDER, ORDER])
+      expect(clearCartId).not.toHaveBeenCalled()
+      expectNothingStarted()
+    })
+
+    it("goes to the bag's page when there is no bag any more, and its own became nothing", async () => {
+      await noBag()
+      client.fetch.mockResolvedValue({ order: null })
+      await expect(startPayment(null, press(OLD_FORM))).rejects.toThrow("NEXT_REDIRECT;/bag")
+      expectNothingStarted()
+    })
+
+    it("leaves a press to the error page while nobody can say what became of its bag", async () => {
+      const away = new FetchError("Service Unavailable", "Service Unavailable", 503)
+      client.fetch.mockRejectedValue(away)
+      await expect(startPayment(null, press(OLD_FORM))).rejects.toBe(away)
+      expectNothingStarted()
+    })
+
+    it("asks no start for the bag that the cookie names, though that one is an order by now", async () => {
+      await noBag()
+      vi.mocked(readOrderedBagId).mockResolvedValue(CART_ID)
+      client.fetch.mockResolvedValueOnce({ order: null })
+      await expect(startPayment(null, press(OLD_FORM))).rejects.toThrow("NEXT_REDIRECT;/bag")
+
+      const away = new FetchError("Service Unavailable", "Service Unavailable", 503)
+      client.fetch.mockRejectedValueOnce(away)
+      await expect(startPayment(null, press(OLD_FORM))).rejects.toBe(away)
+      vi.mocked(readOrderedBagId).mockResolvedValue(null)
+      expect(calls()).toEqual([ORDER, ORDER])
+      expectNothingStarted()
+    })
+
+    it("asks again while something has the page's bag, and opens the order that came of it", async () => {
+      const busy = new FetchError("The request conflicted with another request.", "Conflict", 409)
+      client.fetch.mockRejectedValueOnce(busy).mockResolvedValueOnce({ order: { id: "order_7" } })
+      await expect(startPayment(null, press(OLD_FORM))).rejects.toThrow(
+        "NEXT_REDIRECT;/order/confirmed/order_7"
+      )
+      expect(calls()).toEqual([ORDER, ORDER])
+      expectNothingStarted()
+    })
+
+    it("asks nothing about a page of the bag that the cookie still names", async () => {
+      expect(await startPayment(null, press({ ...PAY, bag: CART_ID }))).toMatchObject({ ok: true })
+      expect(calls()).toEqual([`/store/carts/${CART_ID}/payment-attempts`])
+    })
   })
 
   it("answers a payment start that fails, as a wrong courier password makes it, as a payment to try again, every field kept", async () => {
@@ -419,6 +628,42 @@ describe("startPayment and the payment hold", () => {
     })
   })
 
+  // The owner's words of 25 December 2026 (ADR 0204). The refusal comes with no time in it, as a limit's.
+  it("names a payment that is open for another bag, with the time its hold ends, at Pay and at Place order", async () => {
+    vi.useFakeTimers({ now: new Date("2026-12-25T14:28:00.000Z"), toFake: ["Date"] })
+    const open = new FetchError(
+      customerMessage("rate_limited", { reason: "payment_open" }),
+      "Too Many Requests",
+      429
+    )
+    const open_payment = { ends_at: "2026-12-25T14:34:12.000Z" }
+
+    for (const payment_mode of ["razorpay", "cod"]) {
+      client.fetch
+        .mockRejectedValueOnce(open)
+        .mockResolvedValueOnce({ closed: null, press: null, open_payment })
+      expect(await startPayment(null, press({ ...PAY, payment_mode }))).toEqual({
+        ok: false,
+        code: "rate_limited",
+        message: "You have another payment open. Finish it, or try again after 8:05 pm.",
+        fields: ADDRESS,
+      })
+      expect(client.fetch).toHaveBeenLastCalledWith(
+        "/store/customers/me/online-payment",
+        expect.objectContaining({ headers: { authorization: "Bearer a-token" } })
+      )
+    }
+
+    // The hold ended meanwhile, or nobody can say.
+    const unsaid = "You have another payment open. Finish it, or try again in 10 minutes."
+    client.fetch
+      .mockRejectedValueOnce(open)
+      .mockResolvedValueOnce({ closed: null, press: null, open_payment: null })
+    expect(await startPayment(null, press(PAY))).toMatchObject({ message: unsaid })
+    client.fetch.mockRejectedValueOnce(open).mockRejectedValueOnce(new Error("no answer"))
+    expect(await startPayment(null, press(PAY))).toMatchObject({ message: unsaid })
+  })
+
   it("answers too many pieces, and too many cash orders on their way, in the shared words", async () => {
     client.fetch.mockRejectedValueOnce(refusal("too_many_pieces"))
     expect(await startPayment(null, press(PAY))).toMatchObject({
@@ -454,6 +699,20 @@ describe("startPayment and the payment hold", () => {
       message: customerMessage("phone_invalid"),
     })
     expect(client.fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it("says a refused cash order's reason alone while a payment is open, which paying online may be refused for", async () => {
+    const pause = { reason: "holds_an_hour", opens_at: "2026-12-25T14:35:00.000Z" }
+    const open_payment = { ends_at: "2026-12-25T14:28:00.000Z" }
+    client.fetch
+      .mockRejectedValueOnce(refusal("cash_orders_open"))
+      .mockResolvedValueOnce({ closed: null, press: pause, open_payment })
+
+    expect(await startPayment(null, press({ ...PAY, payment_mode: "cod" }))).toMatchObject({
+      code: "cash_orders_open",
+      message:
+        "Up to 3 cash on delivery orders can be on their way to one account or mobile number.",
+    })
   })
 
   // The store's own (ADR 0100): Medusa changes no bag that is an order, so a press whose twin placed it
@@ -534,5 +793,22 @@ describe("startPayment and the payment hold", () => {
       await expect(startPayment(null, press(CASH))).rejects.toBe(away)
       expect(client.fetch).not.toHaveBeenCalled()
     })
+  })
+})
+
+// The store's own (ADR 0217): the account was closed, or its password saved, as the shopper pressed Pay.
+describe("a press whose session ends on its way", () => {
+  it("goes to Sign in and back to the checkout, wherever Medusa refuses it", async () => {
+    const ended = () => new FetchError("Unauthorized", "Unauthorized", 401)
+    const refused = [
+      () => vi.mocked(transferBag).mockRejectedValueOnce(ended()),
+      () => cart.update.mockRejectedValueOnce(ended()),
+      () => cart.addShippingMethod.mockRejectedValueOnce(ended()),
+      () => client.fetch.mockRejectedValueOnce(ended()),
+    ]
+    for (const refuse of refused) {
+      refuse()
+      await expect(startPayment(null, press(PAY))).rejects.toThrow("/login?next=%2Fcheckout")
+    }
   })
 })

@@ -84,7 +84,7 @@ const OrderViewRefund = z.object({
 })
 
 // The parcel, from the moment the shipment is booked (ADR 0141): its AWB, the courier's tracking
-// page, and the courier's last status, null before the first scan (ADR 0143).
+// page, and the courier's last status, null before the first scan (ADR 0143). None once it comes back.
 const OrderViewParcel = z.object({
   awb: z.string().min(1),
   // The page links to it, so only a web address: z.url() also takes javascript: and data:.
@@ -119,10 +119,16 @@ export const OrderViewResponse = z.object({
   /** Each refund of the order, the oldest first. */
   refunds: z.array(OrderViewRefund),
   /**
-   * What a cancelled order took and hasn't given back yet, which its refunds leave out. Absent when
-   * nothing is owed (ADR 0191).
+   * What a cancelled order took and hasn't given back yet, which its refunds leave out, or an order paid
+   * online whose parcel comes back or is back (ADR 0206). Absent when nothing is owed (ADR 0191).
    */
   refund_owed_paise: PaiseAmount.refine((paise) => paise > 0).optional(),
+  /**
+   * What had gone back before the order was cancelled (ADR 0205), of `refunds` but for those by UPI of an
+   * order paid online and for one that the bank had failed. Absent when nothing had, and for an order that
+   * was cancelled before this was kept.
+   */
+  refund_earlier_paise: PaiseAmount.refine((paise) => paise > 0).optional(),
   /**
    * What the operator still sends back by UPI of a cancelled order, since it had been marked as paid
    * (ADR 0191): its refunds and `refund_owed_paise` leave it out. Nought for an order paid online of

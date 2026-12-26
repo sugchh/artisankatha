@@ -5,6 +5,7 @@ import { z } from "zod"
 
 import { isToken, sessionCookie } from "@/lib/account"
 import { cartCookie, isCartId } from "@/lib/bag"
+import { payingCookie } from "@/lib/confirming"
 import { env } from "@/lib/env"
 import { StartedSignIn, googleSignInCookie } from "@/lib/google-sign-in"
 import { isOrderLinkToken, orderCookie } from "@/lib/order"
@@ -40,11 +41,16 @@ export async function readSessionToken(): Promise<string | null> {
   return token && isToken(token) ? token : null
 }
 
-/** Sets the session cookie to a shopper's token. Only a Server Function or a route handler can. */
+/**
+ * Signs a shopper in: sets the session cookie to their token, and drops the payment that Sign in named
+ * (ADR 0204). Only a Server Function or a route handler can.
+ */
 export async function writeSessionToken(token: string): Promise<void> {
-  const { name, options } = sessionCookie(env().public.siteUrl)
+  const site = env().public.siteUrl
+  const { name, options } = sessionCookie(site)
   const jar = await cookies()
   jar.set(name, token, options)
+  await drop(payingCookie(site))
 }
 
 /** The token of the order link this browser opened, or undefined when the cookie holds none. */
@@ -78,8 +84,12 @@ export async function clearSessionToken(): Promise<void> {
   await drop(sessionCookie(env().public.siteUrl))
 }
 
-/** Forgets the cart: drops the cart cookie. The cart itself stays at Medusa. */
-export async function clearCartId(): Promise<void> {
+/**
+ * Forgets the cart: drops the cart cookie. The cart itself stays at Medusa. Told which bag became an order,
+ * it drops the cookie only while that names this bag, so a bag filled since stays (ADR 0203).
+ */
+export async function clearCartId(ordered?: string): Promise<void> {
+  if (ordered !== undefined && (await readCartId()) !== ordered) return
   await drop(cartCookie(env().public.siteUrl))
 }
 
@@ -93,9 +103,10 @@ export async function clearOrderToken(): Promise<void> {
 
 /**
  * Sign out: drops the session cookie, the cart cookie, the order cookie and what Register and Sign
- * in kept, so the next person on a shared phone finds none of them. The marks of the password links
- * Save is done with stay: they name nobody, and keep the form from coming back (ADR 0215). Only a
- * Server Function can.
+ * in kept, so the next person on a shared phone finds none of them. The payment that Pay started stays,
+ * for a shopper who signed out while paying (ADR 0204). The marks of the password links Save is done
+ * with stay too: they name nobody, and keep the form from coming back (ADR 0215). Only a Server
+ * Function can.
  */
 export async function clearSession(): Promise<void> {
   const site = env().public.siteUrl
@@ -107,6 +118,19 @@ export async function clearSession(): Promise<void> {
     typedEmailCookie(site),
     resetTokenCookie(site)
   )
+}
+
+/** Keeps the id of the attempt that Pay started, for an hour (ADR 0204). Only a Server Function can. */
+export async function writePayingAttempt(attemptId: string): Promise<void> {
+  const { name, options } = payingCookie(env().public.siteUrl)
+  const jar = await cookies()
+  jar.set(name, attemptId, options)
+}
+
+/** The attempt that Pay started in this browser in the last hour, or undefined. */
+export async function readPayingAttempt(): Promise<string | undefined> {
+  const jar = await cookies()
+  return jar.get(payingCookie(env().public.siteUrl).name)?.value || undefined
 }
 
 /**

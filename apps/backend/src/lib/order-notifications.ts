@@ -6,10 +6,18 @@ import type { z } from "@medusajs/framework/zod"
 import { config } from "../config/env"
 import { UTR } from "../modules/cod/service"
 import { PhotographUrl, type OrderEmailData } from "../modules/email/templates/order-data"
+import { shipmentOf } from "../modules/logistics/shipping"
+import { wayBackOf } from "../modules/logistics/tracking"
 import { now } from "./clock"
 import { emailKey } from "./email-keys"
 import { orderEmailToken } from "./order-link"
-import { paidForOrder, readOrderRecord, type OrderOfPayment, type OrderRecord } from "./order-view"
+import {
+  paidForOrder,
+  readOrderRecord,
+  readOrderShipments,
+  type OrderOfPayment,
+  type OrderRecord,
+} from "./order-view"
 import { wentAfter } from "./refunds-owed"
 import { composeEmail, sendTransactionalEmail, type TransactionalEmail } from "./send-email"
 import type { Run } from "./tries"
@@ -28,7 +36,8 @@ import type { Run } from "./tries"
 //
 // The shipped email (ADR 0143) goes to the same account, greets it and links to the order as the
 // confirmation does, once per fulfilment under `shipped:<fulfilment id>`, so a second Picked up or
-// Shipped label, or a repeated event, sends none.
+// Shipped label, or a repeated event, sends none. None goes for a parcel that the courier is bringing
+// back, as when it was tried late (ADR 0206).
 //
 // The cancelled email and the refund email (ADR 0144) go to the same account too: the cancelled
 // email once per order under `cancelled:<order id>`, and the refund email once per refund under
@@ -145,7 +154,10 @@ export async function notifyOrderShipped(
     async (foundOrder): Promise<ShippedEmail | null> => {
       const { data: fulfilments } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
         entity: "fulfillment",
-        fields: ["id", "order.id", "labels.tracking_number", "labels.tracking_url"],
+        fields: [
+          ...["id", "delivered_at", "data", "order.id"],
+          ...["labels.tracking_number", "labels.tracking_url"],
+        ],
         filters: { id: fulfillmentId },
       })
       const fulfilment = fulfilments[0]
@@ -153,7 +165,7 @@ export async function notifyOrderShipped(
       const orderId = fulfilment?.order?.id
       if (orderId) foundOrder(orderId)
       const order = orderId ? await readOrderRecord(container, orderId) : null
-      if (!order || !label?.tracking_number || !label.tracking_url) {
+      if (!fulfilment || !order || !label?.tracking_number || !label.tracking_url) {
         logger.warn(
           `shipped email skipped: no order or tracking label fulfillment_id=${fulfillmentId}`
         )
@@ -166,6 +178,8 @@ export async function notifyOrderShipped(
         )
         return null
       }
+      const shipment = shipmentOf(await readOrderShipments(container, [order.id]), fulfilment)
+      if (shipment && wayBackOf(shipment, fulfilment)) return null
       return {
         template: "order-shipped",
         to: order.account.email,
@@ -185,7 +199,7 @@ export async function notifyOrderShipped(
   if (email) await sendTransactionalEmail(container, email, run)
 }
 
-/** Sends the cancelled email of an order, with what its refunds give back. */
+/** Sends the cancelled email of an order, with what its refunds give back, and what had gone before. */
 export async function notifyOrderCancelled(
   container: MedusaContainer,
   orderId: string,
@@ -224,6 +238,9 @@ export async function notifyOrderCancelled(
           ...emailData(order),
           first_name: order.account.first_name,
           refund_paise: order.refund_paise,
+          ...(order.view.refund_earlier_paise && {
+            earlier_paise: order.view.refund_earlier_paise,
+          }),
           ...(order.view.refund_owed_paise && { owed_paise: order.view.refund_owed_paise }),
           ...(order.view.refund_by_upi_paise !== undefined && {
             by_upi_paise: order.view.refund_by_upi_paise,

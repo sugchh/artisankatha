@@ -113,6 +113,14 @@ describe("readBagOrNone", () => {
     expect(logged).toHaveBeenCalledWith("bag_read_failed", { name: "TypeError" })
     logged.mockRestore()
   })
+
+  it("is no bag, and no failure, once the session is over", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {})
+    store.mockRejectedValue(new FetchError("Unauthorized", "Unauthorized", 401))
+    expect(await readBagOrNone()).toBeNull()
+    expect(logged).not.toHaveBeenCalled()
+    logged.mockRestore()
+  })
 })
 
 // The store's own case (ADR 0136): Medusa drops a path its route doesn't allow in silence, so a
@@ -167,6 +175,15 @@ describe("readBag as its page opens", () => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => {})
     today.mockRejectedValueOnce(new FetchError("Cart not found", "Not Found", 404))
     expect(await readBag("today")).toBeNull()
+    expect(store).not.toHaveBeenCalled()
+    expect(logged).not.toHaveBeenCalled()
+    logged.mockRestore()
+  })
+
+  it("is asked for once and reported nowhere once the session is over, for the page to say so", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {})
+    today.mockRejectedValueOnce(new FetchError("Unauthorized", "Unauthorized", 401))
+    await expect(readBag("today")).rejects.toMatchObject({ status: 401 })
     expect(store).not.toHaveBeenCalled()
     expect(logged).not.toHaveBeenCalled()
     logged.mockRestore()

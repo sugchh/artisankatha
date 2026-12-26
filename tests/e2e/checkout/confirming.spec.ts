@@ -11,16 +11,32 @@ import {
 
 import { expectAccessible, expectNoOverflow, expectPageHeading } from "../browse/checks"
 import { newestText } from "../inbox"
-import { BACKEND, CLIENT_IP_HEADER, FAKES, KEY_FILE, freshAddress } from "../stack/addresses"
+import {
+  BACKEND,
+  CLIENT_IP_HEADER,
+  EDGE_IP_HEADER,
+  FAKES,
+  KEY_FILE,
+  freshAddress,
+} from "../stack/addresses"
 import {
   RAZORPAY_FAKE,
   fakeOrder,
   installCheckoutFakes,
   openedCheckouts,
+  payAtFake,
   payHeldCheckout,
+  razorpayReads,
   signedFieldsOf,
 } from "./fakes"
-import { checkoutFrom, fillAddress, holdBar, openedOrders, payButton } from "./journey"
+import {
+  checkoutFrom,
+  fillAddress,
+  holdBar,
+  openedOrders,
+  payButton,
+  shopperAtCheckout,
+} from "./journey"
 
 // What happens after the shopper pays (ADR 0138), from the old store's checkout.spec.ts: a payment
 // for a bag that changed in another tab is refunded with the apology email and never becomes an
@@ -45,8 +61,16 @@ import { checkoutFrom, fillAddress, holdBar, openedOrders, payButton } from "./j
 
 const PIECE = "/products/forest-green-floral-diary"
 const PHONE_PIECE = "/products/mustard-blue-motif-diary"
+const UNHEARD_PIECE = "/products/black-cream-woven-tray"
+const REOPENED_PIECE = "/products/orange-sunburst-woven-tray"
+const RETURNED_PIECE = "/products/blue-accent-oval-woven-tray"
+const SLOW_PIECE = "/products/openwork-woven-hat"
+const SIGNED_OUT_PIECE = "/products/painted-fish-conch-utensil-pair"
 // The connection notice's title.
 const UNANSWERED = "We didn't hear back from the stall"
+
+// An address of this file's own: without one, every case's presses of Pay count as one shopper's.
+test.use({ extraHTTPHeaders: { [EDGE_IP_HEADER]: freshAddress() } })
 
 /** An amount in paise as the store writes it: "₹849". */
 const rupees = (amount: number) => `₹${(amount / 100).toLocaleString("en-IN")}`
@@ -110,16 +134,6 @@ async function confirmOnBackend(
     { headers: await shopperHeaders(context), data: fields }
   )
   expect(confirmed.ok(), await confirmed.text()).toBe(true)
-}
-
-/** Razorpay down, or back up, for the order's payments (the fake's outage control). */
-async function razorpayReads(orderId: string, reads: "down" | "up") {
-  const response = await fetch(`${RAZORPAY_FAKE}/_fake/orders/${orderId}/outage`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ reads }),
-  })
-  expect(response.ok).toBe(true)
 }
 
 /** The payment-confirming state the page went to for the attempt, never an error; answers the attempt's id. */
@@ -233,6 +247,49 @@ test("a payment for a bag that changed in another tab is refunded with an apolog
   }
 })
 
+// The store's own (ADR 0200).
+test("a refund that Razorpay refuses reads on the payment-confirming page as taking longer, with an email to come when it goes", async ({
+  browser,
+  baseURL,
+}) => {
+  const context = await browser.newContext({ baseURL })
+  await installCheckoutFakes(context, "hold")
+  const page = await context.newPage()
+  try {
+    await checkoutFrom(page, PIECE)
+    await fillAddress(page)
+    await payButton(page).click()
+    await expect(async () => expect(await openedCheckouts(page)).toHaveLength(1)).toPass()
+    const { order_id, amount } = (await openedCheckouts(page))[0]!
+    const refused = await fetch(`${RAZORPAY_FAKE}/_fake/orders/${order_id}/refunds`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ mode: "refused" }),
+    })
+    expect(refused.ok).toBe(true)
+
+    const other = await context.newPage()
+    await other.goto(PHONE_PIECE)
+    await other.getByRole("main").getByRole("button", { name: "Add to bag", exact: true }).click()
+    await expect(other.getByRole("dialog", { name: "Added to your bag" })).toBeVisible()
+    await other.close()
+    await payHeldCheckout(page)
+    await expect(page.getByRole("main").getByText(/^Your bag changed while you paid/)).toBeVisible()
+    expect((await fakeOrder(order_id)).refunds).toEqual([])
+
+    const attempt = (await context.cookies()).find(({ name }) => name === "ak_paying")?.value
+    await page.goto(`/order/confirmed/pending?attempt=${attempt}`)
+    await expectPageHeading(page, "We're refunding this payment")
+    const words = `Your refund of ${rupees(amount)} is taking longer than usual. We're on it, and we'll email you when it goes.`
+    await expect(page.getByRole("main").getByText(words)).toBeVisible()
+    await expectAccessible(page)
+    await page.setViewportSize({ width: 360, height: 800 })
+    await expectNoOverflow(page)
+  } finally {
+    await context.close()
+  }
+})
+
 test.skip("slice 60: a return the backend cannot settle yet lands on the confirming state, which moves to the order once it converts", async ({
   browser,
   baseURL,
@@ -339,6 +396,208 @@ test("a confirm the backend can't settle yet goes to the payment-confirming page
   } finally {
     await context.close()
   }
+})
+
+// The store's own (ADR 0196): the window closed at the bank, and Place order is pressed for the same bag.
+test("cash is refused while the store can't check for a payment, and a payment it finds goes to the payment-confirming page, which opens its order", async ({
+  page,
+}) => {
+  const context = page.context()
+  await installCheckoutFakes(context, "dismiss")
+  const email = await checkoutFrom(page, UNHEARD_PIECE)
+  await fillAddress(page)
+  const main = page.getByRole("main")
+  await payButton(page).click()
+  // The page asks the store as its window closes (ADR 0203), so the money comes once it has answered.
+  await expect(main.getByRole("status").filter({ hasText: "You closed" })).toBeVisible()
+  const [orderId = ""] = await openedOrders(page)
+  await payAtFake(orderId)
+
+  await razorpayReads(orderId, "down")
+  await main.getByRole("radio", { name: /^Cash on delivery/ }).check()
+  const place = main.getByRole("button", { name: "Place order" })
+  await place.click()
+  const refused = main.getByText(
+    "We can't check your last payment just now. Try again in a minute.",
+    { exact: true }
+  )
+  await expect(refused).toBeVisible()
+  await expect(page).toHaveURL(/\/checkout$/)
+  await expectAccessible(page)
+
+  // Razorpay says that the payment is there, and is gone again before the order is made.
+  await razorpayReads(orderId, "down", 1)
+  await place.click()
+  const attemptId = await expectConfirmingState(page)
+  await razorpayReads(orderId, "up")
+  await confirmOnBackend(context, attemptId, signedFieldsOf(orderId))
+  const number = await expectConfirmation(page, email)
+  await expectOneEmail(email, number)
+})
+
+// The store's own (ADR 0196): the checkout asks whether its bag is paid for, as it opens.
+test.describe("a checkout whose payment window closed at the bank", () => {
+  /** Pay pressed on the piece, and its window closed. The account's email, and the Razorpay order. */
+  async function closedAtTheBank(page: Page, piece: string) {
+    await installCheckoutFakes(page.context(), "dismiss")
+    const email = await checkoutFrom(page, piece)
+    await fillAddress(page)
+    await payButton(page).click()
+    const closed = page.getByRole("main").getByRole("status").filter({ hasText: "You closed" })
+    await expect(closed).toBeVisible()
+    const [orderId = ""] = await openedOrders(page)
+    return { email, orderId }
+  }
+  /** Razorpay has the one payment, and nobody gave it back. */
+  async function expectPaidOnce(orderId: string) {
+    const { payments, refunds } = await fakeOrder(orderId)
+    expect(payments).toHaveLength(1)
+    expect(refunds).toEqual([])
+  }
+
+  test("reads that the payment is being confirmed once it is reloaded, with no Pay, and opens the order by itself", async ({
+    page,
+  }) => {
+    const { email, orderId } = await closedAtTheBank(page, REOPENED_PIECE)
+    await payAtFake(orderId)
+
+    // Razorpay says that the payment is there, and is gone again before the order is made.
+    await razorpayReads(orderId, "down", 1)
+    await page.reload()
+    await expectConfirmingState(page)
+    await expect(payButton(page)).toHaveCount(0)
+    await expectAccessible(page)
+
+    // Opened once more: nobody but the store itself makes the order.
+    await razorpayReads(orderId, "up")
+    await page.goto("/checkout")
+    const number = await expectConfirmation(page, email)
+    await expectOneEmail(email, number)
+    await expectPaidOnce(orderId)
+  })
+
+  test("asks the store again at Back, with Pay turned off meanwhile: unpaid it is offered again, and paid the order opens", async ({
+    page,
+  }) => {
+    const { email, orderId } = await closedAtTheBank(page, RETURNED_PIECE)
+    const main = page.getByRole("main")
+    /** Leaves for the bag and comes back. Answers the page's ask of the store, which waits here. */
+    async function toBagAndBack(): Promise<Route> {
+      await main.getByRole("link", { name: "Edit bag" }).click()
+      await expectPageHeading(page, "Your bag")
+      let asked: Route | undefined
+      await page.route("**/checkout?_rsc=*", (route) => void (asked = route), { times: 1 })
+      await page.goBack()
+      const checking = main.getByRole("button", { name: "Checking payment" })
+      await expect(checking).toHaveAttribute("aria-busy", "true")
+      await expect(payButton(page)).toHaveCount(0)
+      await expect.poll(() => asked !== undefined).toBe(true)
+      return asked!
+    }
+
+    await (await toBagAndBack()).continue()
+    await expect(payButton(page)).toBeEnabled()
+    await expect(page).toHaveURL(/\/checkout$/)
+
+    const asked = await toBagAndBack()
+    await payAtFake(orderId)
+    await asked.continue()
+    await expectConfirmation(page, email)
+    await expectPaidOnce(orderId)
+  })
+
+  test("shows Pay while Razorpay is slower than the page may wait, and the press opens the order", async ({
+    page,
+  }) => {
+    const { email, orderId } = await closedAtTheBank(page, SLOW_PIECE)
+    await payAtFake(orderId)
+    await razorpayReads(orderId, "slow")
+    await page.reload()
+    await expect(payButton(page)).toBeEnabled()
+    await razorpayReads(orderId, "up")
+    await payButton(page).click()
+    await expectConfirmation(page, email)
+    expect(await openedOrders(page)).toEqual([])
+    await expectPaidOnce(orderId)
+  })
+})
+
+// The store's own (ADR 0204): the payment came, and the browser that made it has no session any more.
+test("a shopper who signed out in another tab while paying reads at Sign in that the payment is being checked, there alone, and signing in opens the order", async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  const context = page.context()
+  await installCheckoutFakes(context, "hold")
+  const { email, password } = await shopperAtCheckout(page, SIGNED_OUT_PIECE)
+  await fillAddress(page)
+  await payButton(page).click()
+  await expect.poll(async () => (await openedOrders(page)).length).toBe(1)
+  const [orderId = ""] = await openedOrders(page)
+  const accepted = Date.now()
+
+  // While Razorpay is open, the shopper signs out in another tab.
+  const other = await context.newPage()
+  await other.goto("/account/details")
+  await other
+    .getByRole("main")
+    .getByRole("region", { name: "Sign out" })
+    .getByRole("button", { name: "Sign out" })
+    .click()
+  await expect(other).toHaveURL("/")
+  await other.close()
+
+  await payHeldCheckout(page)
+  await expect(page).toHaveURL(/\/login\?next=%2Forder%2Fconfirmed%2Fpending%3Fattempt%3Dpa_/)
+  await expectPageHeading(page, "Sign in")
+  const signInAddress = page.url()
+  const attemptId = signInAddress.split("%3D")[1]!
+  const main = page.getByRole("main")
+  const title = main.getByText("We're checking your payment.", { exact: true })
+  await expect(title).toBeVisible()
+  await expect(
+    main.getByText("Sign in to see your order, and don't pay again.", { exact: true })
+  ).toBeVisible()
+  await expectAccessible(page)
+  await expectNoOverflow(page)
+
+  // What says so is the attempt's id alone, for an hour, and no script reads it.
+  const mark = (await context.cookies()).find((cookie) => cookie.name === "ak_paying")
+  expect(mark).toMatchObject({ value: attemptId, httpOnly: true, sameSite: "Lax", path: "/" })
+  expect(Math.abs(mark!.expires - accepted / 1_000 - 3_600)).toBeLessThan(120)
+  expect(await page.evaluate(() => document.cookie)).not.toContain("ak_paying")
+
+  // The same address in another browser is Sign in as ever.
+  const elsewhere = await browser.newContext({ baseURL })
+  try {
+    const theirs = await elsewhere.newPage()
+    await theirs.goto(signInAddress)
+    await expectPageHeading(theirs, "Sign in")
+    await expect(theirs.getByRole("main").getByLabel("Email")).toBeVisible()
+    await expect(theirs.getByText("We're checking your payment.")).toHaveCount(0)
+  } finally {
+    await elsewhere.close()
+  }
+
+  // A wrong password has its own words, and nothing stands over them.
+  const typedPassword = main.getByLabel("Password", { exact: true })
+  await main.getByLabel("Email").fill(email)
+  await typedPassword.fill("not the password")
+  await main.getByRole("button", { name: "Sign in" }).click()
+  await expect(page).toHaveURL(/\/login\?error=invalid_credentials&next=/)
+  await expect(typedPassword).toHaveAccessibleDescription(
+    "That email and password don't match. Try again, or set a new password."
+  )
+  await expect(title).toHaveCount(0)
+
+  await typedPassword.fill(password)
+  await main.getByRole("button", { name: "Sign in" }).click()
+  expect(await expectConfirmingState(page)).toBe(attemptId)
+  expect((await context.cookies()).map((cookie) => cookie.name)).not.toContain("ak_paying")
+  await confirmOnBackend(context, attemptId, signedFieldsOf(orderId))
+  const number = await expectConfirmation(page, email)
+  await expectOneEmail(email, number)
 })
 
 test("once Checkout returns paid Pay says Confirming payment with the hold bar kept, and a confirm that gets no answer waits for the connection, then goes to the payment-confirming state, which opens the order", async ({

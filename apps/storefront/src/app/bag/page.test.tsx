@@ -1,4 +1,5 @@
 import { paise, type Paise } from "@artisankatha/shared"
+import { FetchError } from "@medusajs/js-sdk"
 import type { ComponentProps } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -15,6 +16,7 @@ import { StoreCart, toBag } from "@/lib/bag"
 import { readBag } from "@/lib/data/bag"
 import { readAvailability } from "@/lib/data/availability"
 import { readDelivery } from "@/lib/data/delivery"
+import { readLastOrder } from "@/lib/data/order"
 import { readNewest, readPiece } from "@/lib/data/pieces"
 import { readPauseNotice } from "@/lib/data/storefront"
 import { readSession } from "@/lib/data/session"
@@ -52,6 +54,7 @@ vi.mock("lucide-react", () => {
     ArrowRightIcon: icon,
     CheckIcon: icon,
     CircleAlertIcon: icon,
+    CircleCheckIcon: icon,
     InfoIcon: icon,
     MinusIcon: icon,
     PauseIcon: icon,
@@ -89,6 +92,7 @@ vi.mock("@/lib/action-state", async (importOriginal) => ({
   useGuardedActionState: vi.fn(),
 }))
 vi.mock("@/lib/data/bag", () => ({ readBag: vi.fn() }))
+vi.mock("@/lib/data/order", () => ({ readLastOrder: vi.fn() }))
 vi.mock("@/lib/data/delivery", () => ({ readDelivery: vi.fn() }))
 vi.mock("@/lib/data/storefront", () => ({ readPauseNotice: vi.fn(async () => null) }))
 vi.mock("@/lib/data/session", () => ({
@@ -107,6 +111,7 @@ const delivery = vi.mocked(readDelivery)
 const piece = vi.mocked(readPiece)
 const stock = vi.mocked(readAvailability)
 const newest = vi.mocked(readNewest)
+const lastOrder = vi.mocked(readLastOrder)
 const actionState = vi.mocked(useGuardedActionState)
 
 // The static renderer writes a form's action as given: a path stands in for the dispatcher the
@@ -231,6 +236,7 @@ beforeEach(() => {
     ])
   )
   newest.mockResolvedValue([])
+  lastOrder.mockResolvedValue(null)
   // Medusa prices the delivery from the bag the cookie names.
   delivery.mockImplementation(async () => {
     const held = await bag()
@@ -682,6 +688,32 @@ describe("the bag page", () => {
     expect(markup).not.toContain("Just in at the stall")
   })
 
+  // The store's own (ADR 0203): the browser still names a bag that is an order by now.
+  it("names the last order over the empty bag, with a link to it, and asks for one only when the browser holds no open bag", async () => {
+    const sentence = "Your last order, AK-1042, is placed."
+    lastOrder.mockResolvedValue({ sentence, href: "/order/confirmed/order_1" })
+    bag.mockResolvedValue(null)
+    const markup = await render()
+    const notice = markup.match(/<div data-slot="notice" role="status"[\s\S]*?<\/div>/)?.[0] ?? ""
+    expect(notice).toContain("bg-neem-soft")
+    expect(notice).toMatch(
+      /<span class="[^"]*\bfont-bold\b[^"]*">Your last order, AK-1042, is placed\.<\/span>/
+    )
+    expect(notice).toMatch(
+      /<a href="\/order\/confirmed\/order_1" class="[^"]*">See your order<\/a>/
+    )
+    expect(markup.indexOf(notice)).toBeLessThan(markup.indexOf("Your bag is empty"))
+    expect(markup.match(/<h1/g)).toHaveLength(1)
+
+    // An open bag is no order, whatever it holds.
+    lastOrder.mockClear()
+    for (const open of [bagOf(), bagOf(baskets(1))]) {
+      bag.mockResolvedValue(open)
+      expect(await render()).not.toContain(sentence)
+    }
+    expect(lastOrder).not.toHaveBeenCalled()
+  })
+
   it("asks Medusa what delivery costs only for a bag with pieces", async () => {
     bag.mockResolvedValue(null)
     expect(await render()).toContain("Your bag is empty")
@@ -708,6 +740,13 @@ describe("the bag page", () => {
       markup.match(/<a href="\/login\?next=%2Fcheckout" class="[^"]*">Checkout<svg/g)
     ).toHaveLength(2)
     expect(markup).not.toContain('href="/checkout"')
+  })
+
+  it("sends a shopper whose session is over to Sign in and back, by way of its check", async () => {
+    bag.mockRejectedValueOnce(new FetchError("Unauthorized", "Unauthorized", 401))
+    await expect(render()).rejects.toMatchObject({
+      digest: expect.stringContaining(";/login/ended?next=%2Fbag;"),
+    })
   })
 
   it("states the change once above the lines, with Update my bag posting every line's fix", async () => {

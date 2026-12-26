@@ -1,7 +1,6 @@
 import type { MedusaContainer } from "@medusajs/framework/types"
-import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
+import { Modules } from "@medusajs/framework/utils"
 
-import { LONGEST_JOB_MS } from "./lease"
 import type { Run } from "./tries"
 
 // A job under a lock that another run may hold, where "held" is an answer and no failure: the
@@ -13,18 +12,23 @@ import type { Run } from "./tries"
 // ever waits for one further down its line, so no two wait for each other. A new one goes in here.
 //
 //   a job's own                  finish-follow-ups, reconcile-payment-attempts
+//   an account's email           customer-email:<sha256>    the account routes, and Delete on a customer,
+//                                                           which asks for the mailbox and the bags under
+//                                                           it, one after the other (ADR 0217)
 //   an order's parcel            shipment:<order>           Create shipment, Cancel order, a courier's
 //                                                           scan, Admin's Mark as shipped, Mark as
 //                                                           delivered, Receive the parcel and cancel of
 //                                                           a fulfilment, undo-capture
 //   an order's refunds           order-refunds:<order>      Refund, the follow-up job, an edit or a return
-//                                                           as it is opened or confirmed, and inside the
-//                                                           parcel's whatever holds that
+//                                                           as it is opened or confirmed, a piece as it is
+//                                                           typed into a receive, and inside the parcel's
+//                                                           whatever holds that
 //   a payment attempt            payment-attempt:<attempt>  settle, the refund of an attempt
-//   its cart                     the cart's id              settle, Pay, Medusa's completion
-//   the making of its order      making-order:<cart>        settle
-//   the account that pays        hold-allowance:<account>   Pay
-//   a cash order's number        cash-orders:<sha256>       Pay, with the account's, in one go (ADR 0195)
+//   its cart                     the cart's id              settle, Pay, Medusa's completion, the read
+//                                                           of what order a bag became
+//   the making of its order      making-order:<cart>        settle, the same read
+//   the mailbox that pays        hold-allowance:<sha256>    Pay (ADR 0210)
+//   a cash order's number        cash-orders:<sha256>       Pay, with the mailbox's, in one go (ADR 0195)
 //   its pieces                   the inventory items' ids   settle, Pay, Medusa's own steps, whatever
 //                                                           moves an order's parcel
 //   a payment on an order        cod-capture:<order>        settle, Create shipment, Admin's buttons,
@@ -33,8 +37,8 @@ import type { Run } from "./tries"
 //   the numbers of a year        invoice:<series>:<year>    whatever issues a document
 //
 // An order's refunds and an attempt are never held together, and the line gives them a place all the
-// same. Nothing else is asked for under the lock of the scans that a shipment keeps (`scans:<awb>`), or of
-// an email. Medusa takes the order's own id for an edit and a delivery, and asks for more under it: the
+// same. Nothing else is asked for under the lock of the scans that a shipment keeps (`scans:<shipment>`), or
+// of an email. Medusa takes the order's own id for an edit and a delivery, and asks for more under it: the
 // pieces' ids as an edit is confirmed, the fulfilment's as a parcel is delivered. That one it takes under
 // a scan's lock too (`courier:<awb>`). Nobody who holds a piece or a fulfilment asks for the order's id,
 // so no two wait for each other there either.
@@ -84,26 +88,6 @@ export async function runUnderLock<Answer>(
     if (!started && isLockHeld(error)) return { held: true }
     throw error
   }
-}
-
-/** A second run leaves after a second. A process that dies frees the lock within 2 minutes. */
-const JOB_LOCK: LockTimes = { timeout: 1, expire: 120, longestMs: LONGEST_JOB_MS }
-
-/**
- * One run of a scheduled job, under a lock of the job's name: Medusa may start a run while another
- * goes on. Answers what the run did, or null when it left the work to the run that holds the lock.
- */
-export async function runJob<Answer>(
-  container: MedusaContainer,
-  name: string,
-  job: () => Promise<Answer>
-): Promise<Answer | null> {
-  const run = await runUnderLock(container, name, JOB_LOCK, job)
-  if (!run.held) return run.answer
-  container
-    .resolve(ContainerRegistrationKeys.LOGGER)
-    .info(`${name} skipped: another run holds the lock`)
-  return null
 }
 
 /** Whether an error, or a workflow's plain copy of one, says that a lock was held past the wait. */

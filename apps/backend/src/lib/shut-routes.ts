@@ -7,8 +7,8 @@ import type {
 import { MedusaError } from "@medusajs/framework/utils"
 
 // Routes of Medusa's own Admin API that the store has shut, since each goes round a rule of its orders'
-// money or parcels (ADRs 0191, 0192, 0194 and 0195). Some have a button in Admin, so what a refusal says
-// is what the operator reads there. What Medusa's own workflows do from inside, such as the credit line
+// money or parcels (ADRs 0191, 0192, 0194, 0195 and 0208). Some have a button in Admin, so what a refusal
+// says is what the operator reads there. What Medusa's own workflows do from inside, such as the credit line
 // of a refund, passes none of these.
 
 const refuse = (words: string) => new MedusaError(MedusaError.Types.NOT_ALLOWED, words)
@@ -40,6 +40,14 @@ function refuseCarriedPromotions(
   )
 }
 
+const NO_NEW_PIECE =
+  "The store can't send a new piece on a claim or an exchange. Take the return, and have the shopper " +
+  "order again."
+
+const NO_OTHER_DELIVERY =
+  "Nothing was saved. The store charges delivery once, as the shopper orders, and can't add another to " +
+  "an order. Leave it out, and go on."
+
 export const shutRoutes: MiddlewareRoute[] = [
   // Adds what is owed back to the order's total, and nobody gets any money. Admin's refund form offers it
   // only beside Medusa's loyalty plugin, which the store hasn't got.
@@ -59,8 +67,9 @@ export const shutRoutes: MiddlewareRoute[] = [
     "Nothing was saved. The store makes no draft orders, since one could become an order that nobody " +
       "has paid for. Have the shopper order in the shop, online or in cash."
   ),
+  // Nor is one from before made an order, or changed. It can be deleted.
   shut(
-    "/admin/draft-orders/:id/convert-to-order",
+    "/admin/draft-orders/*",
     "Nothing was saved. The store makes no order of a draft, since nobody has paid for it. Delete the " +
       "draft, and have the shopper order in the shop, online or in cash."
   ),
@@ -77,4 +86,18 @@ export const shutRoutes: MiddlewareRoute[] = [
     "Nothing was run. The store runs its workflows by itself, and one that is run or finished by hand " +
       "goes round the store's checks. Use Admin's own button for what you want to do."
   ),
+  // The store ships neither a claim nor an exchange, so neither takes a piece to send. The pieces that come
+  // back on one are taken, and an edit takes a new piece (`added-piece.ts`).
+  shut("/admin/claims/:id/outbound/items", NO_NEW_PIECE),
+  shut("/admin/exchanges/:id/outbound/items", NO_NEW_PIECE),
+  // Medusa taxes a delivery that joins an order by itself, without the pieces whose GST rate it follows, so
+  // the store's provider has no rate for it (`gst-tax-context.ts`).
+  ...[
+    "/admin/order-edits/:id/shipping-method",
+    "/admin/returns/:id/shipping-method",
+    "/admin/claims/:id/inbound/shipping-method",
+    "/admin/claims/:id/outbound/shipping-method",
+    "/admin/exchanges/:id/inbound/shipping-method",
+    "/admin/exchanges/:id/outbound/shipping-method",
+  ].map((matcher) => shut(matcher, NO_OTHER_DELIVERY)),
 ]

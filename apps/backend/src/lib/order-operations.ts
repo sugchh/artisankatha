@@ -1,6 +1,7 @@
 import {
   PAYMENT_PROVIDER_IDS,
   needsEwayBill,
+  paise,
   readOrderMeta,
   toPaise,
   type OrderOperationsDTO,
@@ -30,27 +31,42 @@ import {
 } from "../modules/logistics/shipping"
 import { lastStatusOf } from "../modules/logistics/tracking"
 import { razorpayAccount } from "../modules/razorpay/account"
-import { readRecordedPayment } from "../modules/razorpay/payments"
+import { readRecordedPayment, recordedRefunds } from "../modules/razorpay/payments"
 import { iso, isoOrNull } from "./dates"
+import { REFUND_ORDER_FIELDS } from "./order-refunds"
 import { piecesToReceive } from "./parcel-back"
 import {
   PAYMENT_METHOD_FIELDS,
+  isPaidOnline,
+  leftToGiveBack,
   payingPayments,
   paymentMethodOf,
   type MethodPayment,
   type PaidOrder,
 } from "./order-view"
 import { PIECES_FIELDS, isHalfSent, type PieceLine, type PieceParcel } from "./parcel-pieces"
+import {
+  failedRefunds,
+  failureOf,
+  isCancelled,
+  type RefundOrder,
+  type RefundPayment,
+  type RefundRow,
+} from "./refund-work"
+import { isStillTried, readWaiting, unsentOf } from "./waiting-refunds"
 
 // What the Order operations widget shows of an order (ADR 0141), shaped once into the shared DTO
 // that GET and POST /admin/orders/:id/shipments answer: when it was cancelled, how it was paid and
-// refunded, each refund as Razorpay holds it now, the delivery promise, the phone confirmation, the
-// invoice and its credit notes, oldest first (ADR 0144), the current shipment's stage while its
+// refunded, each refund as Razorpay holds it now, what a cancelled order has still to refund and whether the
+// store tries that again (ADR 0200), the refunds that Razorpay failed and that wait for the operator's press
+// (ADR 0199), those that never reached it (ADR 0200), the delivery promise, the phone confirmation,
+// the invoice and its credit notes, oldest first (ADR 0144), the current shipment's stage while its
 // steps are unfinished and then its fulfilment's label, AWB and dates, the courier's last status
 // (ADR 0143), what Create shipment would do, the parcel summed from the variants, and whether the
 // consignment waits for an e-way bill. It belongs to no module, as the order view doesn't: one
-// Query read of the order and one of its shipments, its invoice and its credit notes through the
-// invoicing module (ADR 0140), and one read of Razorpay for each refunded Razorpay payment.
+// Query read of the order and one of its shipments, its refunds that wait through the refunds module,
+// its invoice and its credit notes through the invoicing module (ADR 0140), and one read of Razorpay
+// for each refunded Razorpay payment.
 
 const ORDER_FIELDS = [
   "id",
@@ -64,15 +80,17 @@ const ORDER_FIELDS = [
   "items.variant.width",
   "items.variant.height",
   ...PAYMENT_METHOD_FIELDS,
+  ...REFUND_ORDER_FIELDS,
   ...PARCEL_FULFILMENT_FIELDS,
 ] as const
 
 /** The order as ORDER_FIELDS reads it: Query answers it untyped, so the read names what it reads. */
-type OrderRow = PaidOrder<MethodPayment> &
+type OrderRow = PaidOrder<
+  RefundPayment & MethodPayment & Readonly<{ refunds: readonly (RefundRow | null)[] }>
+> &
+  Pick<RefundOrder, "status" | "canceled_at" | "transactions"> &
   Readonly<{
     display_id: unknown
-    status: string
-    canceled_at?: string | Date | null
     total: unknown
     items?:
       | readonly (
@@ -89,16 +107,18 @@ export async function readOrderOperations(
 ): Promise<OrderOperationsDTO | null> {
   const query = scope.resolve(ContainerRegistrationKeys.QUERY)
   const invoicing = scope.resolve<InvoicingModuleService>(INVOICING_MODULE)
-  const [{ data: orders }, { data: shipmentRows }, [invoice], creditNoteRows] = await Promise.all([
-    query.graph({ entity: "order", fields: [...ORDER_FIELDS], filters: { id: orderId } }),
-    query.graph({
-      entity: "shipment",
-      fields: [...PARCEL_SHIPMENT_FIELDS],
-      filters: { order_id: orderId },
-    }),
-    readOrderInvoices(invoicing, [orderId]),
-    readOrderCreditNotes(invoicing, [orderId]),
-  ])
+  const [{ data: orders }, { data: shipmentRows }, [invoice], creditNoteRows, listed] =
+    await Promise.all([
+      query.graph({ entity: "order", fields: [...ORDER_FIELDS], filters: { id: orderId } }),
+      query.graph({
+        entity: "shipment",
+        fields: [...PARCEL_SHIPMENT_FIELDS],
+        filters: { order_id: orderId },
+      }),
+      readOrderInvoices(invoicing, [orderId]),
+      readOrderCreditNotes(invoicing, [orderId]),
+      readWaiting(scope, orderId),
+    ])
   const order = orders[0] as OrderRow | undefined
   if (!order) return null
   const shipments = shipmentRows as ParcelShipmentRow[]
@@ -122,6 +142,24 @@ export async function readOrderOperations(
   const recorded = await Promise.all(
     payments.map((payment) => readRecordedPayment(payment.data, account))
   )
+  // By what Razorpay says now, so that one shows before the store's own next look.
+  const failed = payments.flatMap(({ data, refunds }, at) => {
+    const rows = refunds.flatMap((refund) => refund ?? [])
+    const { refunds: shown } = recorded[at]!
+    const now = recordedRefunds(data).map((entry, index) => ({
+      ...entry,
+      status: shown[index]!.status,
+    }))
+    return failedRefunds(order, rows, now).map((refund) => {
+      const failedId = failureOf(refund.row, now)
+      return { ...refund, listed: listed.find(({ failed_id }) => failed_id === failedId) }
+    })
+  })
+  // Cash and what was marked as paid are the operator's to send (ADR 0191), so they aren't in it.
+  const owed = isCancelled(order) && isPaidOnline(order) ? leftToGiveBack(order) : paise(0)
+  const unsent = payments
+    .flatMap((payment) => unsentOf(order, payment, listed))
+    .filter(({ one }) => !one.dismissed_at)
   const fulfilments = (order.fulfillments ?? []).flatMap((fulfilment) =>
     fulfilment ? [fulfilment] : []
   )
@@ -141,6 +179,25 @@ export async function readOrderOperations(
           : null,
       refunds: recorded.flatMap((payment) => payment.refunds),
     },
+    ...(owed > 0 && {
+      still_to_refund: { amount_paise: owed, tries_again: isStillTried(order, listed) },
+    }),
+    ...(failed.length > 0 && {
+      failed_refunds: failed.map(({ row, left, beside, listed }) => ({
+        id: row.id,
+        amount_paise: left,
+        ...(beside !== undefined && { beside_paise: beside }),
+        ...(listed?.dismissed_at && { dismissed_at: iso(listed.dismissed_at) }),
+      })),
+    }),
+    ...(unsent.length > 0 && {
+      unsent_refunds: unsent.map(({ one, byHand }) => ({
+        id: one.refund_id,
+        amount_paise: paise(one.amount_paise),
+        asked_at: iso(one.asked_at),
+        ...(byHand.length > 0 && { beside_paise: [...byHand] }),
+      })),
+    }),
     promise: meta?.promise ?? null,
     cod_confirmed_at: meta?.cod_confirmed_at ?? null,
     cod_confirmation_required: method === "cod" && !meta?.cod_confirmed_at,

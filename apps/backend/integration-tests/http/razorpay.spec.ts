@@ -274,10 +274,11 @@ medusaIntegrationTestRunner({
         expect(data).toMatchObject({ type: "order", order: { total: 6000 } })
       })
 
+      // The payment that Razorpay lists decides. Details that it didn't sign count for nothing (ADR 0210).
       it.each([
-        ["takes", "Razorpay made", SIGNATURE, 200],
-        ["refuses", "nobody made", SIGNATURE.replace("2", "3"), 400],
-      ])("%s a signature that %s", async (_, __, razorpay_signature, expected) => {
+        ["takes", "Razorpay made", SIGNATURE],
+        ["goes by Razorpay's own list beside", "nobody made", SIGNATURE.replace("2", "3")],
+      ])("%s a signature that %s", async (_, __, razorpay_signature) => {
         const { cart, owner } = await accountsCart()
         await pressPay(cart, owner)
         const { path } = await sessionOf(cart)
@@ -285,9 +286,10 @@ medusaIntegrationTestRunner({
         const client_data = { razorpay_payment_id: "pay_Test1", razorpay_signature }
         await api.post(path, { client_data }, owner)
 
-        const { status } = await complete(cart, owner)
+        const { status, data } = await complete(cart, owner)
 
-        expect(status).toBe(expected)
+        expect(status).toBe(200)
+        expect(data).toMatchObject({ type: "order", order: { total: 849 } })
       })
     })
 
@@ -408,7 +410,7 @@ medusaIntegrationTestRunner({
 
         const refunds = razorpay.asked.filter(({ call }) => call.includes("/refund"))
         const receipt = expect.stringMatching(/^ref_/)
-        const body = { amount: 10000, receipt, speed: "optimum", notes: {} }
+        const body = { amount: 10000, receipt, speed: "normal", notes: {} }
         expect(refunds).toEqual([
           { call: "GET /payments/pay_Test1/refunds", body: {} },
           { call: "POST /payments/pay_Test1/refund", body },

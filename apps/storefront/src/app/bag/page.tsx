@@ -1,7 +1,15 @@
 import { pieces } from "@artisankatha/shared"
-import { ArrowLeftIcon, ArrowRightIcon, CheckIcon, InfoIcon, TriangleAlertIcon } from "lucide-react"
+import {
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  CheckIcon,
+  CircleCheckIcon,
+  InfoIcon,
+  TriangleAlertIcon,
+} from "lucide-react"
 import type { Metadata } from "next"
 import Link from "next/link"
+import { redirect } from "next/navigation"
 
 import {
   BagForms,
@@ -24,7 +32,7 @@ import { StockMarkIcon } from "@/components/piece/stock-line"
 import { FLUSH, buttonVariants, flushLink, rowButton } from "@/components/ui/button-variants"
 import { FactTag } from "@/components/ui/fact-tag"
 import { Notice } from "@/components/ui/notice"
-import { checkoutPath } from "@/lib/auth-return-path"
+import { checkoutPath, recheckSessionPath } from "@/lib/auth-return-path"
 import {
   HOLD_NOTE,
   bagChange,
@@ -38,16 +46,19 @@ import {
 import { readBag } from "@/lib/data/bag"
 import { readLines } from "@/lib/data/bag-lines"
 import { readDelivery } from "@/lib/data/delivery"
+import { readLastOrder, type LastOrder } from "@/lib/data/order"
 import { readNewest } from "@/lib/data/pieces"
 import { readSession } from "@/lib/data/session"
 import { readPauseNotice } from "@/lib/data/storefront"
 import { orderSums, orderTotal, type Delivery } from "@/lib/delivery"
+import { isUnauthorized } from "@/lib/ended-session"
 import {
   pageContainer,
   phoneInset8,
   summaryColumns,
   summaryMainColumn,
   summarySideColumn,
+  tallSmallLink,
 } from "@/lib/layout"
 import { manyPieces } from "@/lib/pay-limits"
 import type { Piece } from "@/lib/piece"
@@ -107,15 +118,42 @@ const lineFetch = (index: number) => (index === 0 ? "high" : index < 3 ? "eager"
 const newestFetch = (index: number) => (index < 2 ? "high" : "lazy")
 
 /**
- * What a shopper with nothing in the bag sees (DESIGN.md, "The loader and empty states"): the empty
- * state, with the chalk aside over the page's one h1, one sentence and the way to the newest
- * pieces, its one button, with the crafts beside it as a link; then those pieces. A failed read of
- * them leaves the row out, and the empty bag stays. With the text enlarged on a phone, the button's
- * side padding keeps its share of the screen.
+ * What the empty bag says first to a shopper whose bag is an order by now (ADR 0203), as when the browser
+ * was closed at the bank: that it is placed, and the way to its page. So nobody orders the pieces again.
  */
-function EmptyBag({ newest }: { newest: readonly Piece[] }) {
+function LastOrderNotice({ order }: { order: LastOrder }) {
+  return (
+    <div className="mb-6">
+      <Notice kind="success">
+        <CircleCheckIcon aria-hidden="true" focusable="false" />
+        <p>
+          <span className="block font-bold">{order.sentence}</span>{" "}
+          <Link href={{ pathname: order.href }} className={`${tallSmallLink} text-small`}>
+            See your order
+          </Link>
+        </p>
+      </Notice>
+    </div>
+  )
+}
+
+/**
+ * What a shopper with nothing in the bag sees (DESIGN.md, "The loader and empty states"): their last
+ * order for its day, over the empty state, with the chalk aside over the page's one h1, one sentence
+ * and the way to the newest pieces, its one button, with the crafts beside it as a link; then those
+ * pieces. A failed read of them leaves the row out, and the empty bag stays. With the text enlarged on
+ * a phone, the button's side padding keeps its share of the screen.
+ */
+function EmptyBag({
+  lastOrder,
+  newest,
+}: {
+  lastOrder: LastOrder | null
+  newest: readonly Piece[]
+}) {
   return (
     <div className={`${pageContainer} py-12`}>
+      {lastOrder ? <LastOrderNotice order={lastOrder} /> : null}
       <EmptyState
         as="h1"
         aside={<ChalkAside state="emptyBag" />}
@@ -338,11 +376,20 @@ export default async function BagPage() {
   // so they stay in place as the last line goes, and a removal that empties the bag is said. The
   // toast takes the focus when the line pressed for it is no longer among the lines drawn.
   // At today's prices, so the delivery and the lines are read after it (ADR 0194).
-  const bag = await readBag("today")
+  const bag = await readBag("today").catch((error: unknown) => {
+    // A bag that was the shopper's, and a session that is over (ADR 0094).
+    if (isUnauthorized(error)) redirect(recheckSessionPath("/bag"))
+    throw error
+  })
   if (!bag || bag.count === 0) {
+    // An open bag that is empty was begun after any order, so the store isn't asked about one.
+    const [newest, lastOrder] = await Promise.all([
+      readNewest(ROW_PIECES),
+      bag ? null : readLastOrder(),
+    ])
     return (
       <BagForms lineIds={[]}>
-        <EmptyBag newest={await readNewest(ROW_PIECES)} />
+        <EmptyBag lastOrder={lastOrder} newest={newest} />
       </BagForms>
     )
   }

@@ -2,6 +2,7 @@ import {
   REFUND_WORKING_DAYS,
   attemptMaySettle,
   formatINR,
+  paidInCashSentence,
   type PaymentAttemptDTO,
 } from "@artisankatha/shared"
 
@@ -14,12 +15,13 @@ import type { TimelineStepView } from "@/lib/order"
 // outcome that stops the poll has words of its own and the page never loads into another poll.
 // A payment that may still become an order (the shared rule, attemptMaySettle: holding, or
 // expired but not given up) is confirming, here and at the checkout; an attempt with an order is
-// placed, with its order's page, even while the store still takes its money (ADR 0190); a refund is refunding until Razorpay has made it (one Razorpay
-// refused is the operator's to run again, so it is still refunding to the shopper), then
-// refunded; an attempt given up didn't complete; and one that isn't the shopper's, or doesn't
-// exist, is missing. Every word the page and its island show is here, and none says the payment
-// failed. The order's confirmation goes to the email of the shopper's account (ADR 0139), so the
-// words that say where it goes name that address, or say "by email" when the page can't read it.
+// placed, with its order's page, even while the store still takes its money (ADR 0190); a refund is
+// refunding until Razorpay has made it, then refunded (one that Razorpay hasn't taken yet has words
+// of its own while the store tries it again: ADR 0200); an attempt given up didn't complete; and one
+// that isn't the shopper's, or doesn't exist, is missing. Every word the page and its island show is
+// here, and none says the payment failed. The order's confirmation goes to the email of the shopper's
+// account (ADR 0139), so the words that say where it goes name that address, or say "by email" when the
+// page can't read it.
 
 /** Where an attempt stands for its own shopper: what the page says, and whether the poll goes on. */
 export type AttemptOutcome =
@@ -47,6 +49,19 @@ export const PENDING_PAGE_PATH = "/order/confirmed/pending"
 /** The payment-confirming page of an attempt. */
 export function confirmingPagePath(attemptId: string): string {
   return `${PENDING_PAGE_PATH}?${new URLSearchParams({ [ATTEMPT_PARAM]: attemptId })}`
+}
+
+/**
+ * The cookie of a payment that Pay started (ADR 0204): its name, and the flags a browser keeps it under
+ * for an hour. It holds the attempt's id and nothing about the shopper, so it outlives Sign out, and Sign
+ * in reads it to say that the payment is being checked.
+ */
+export function payingCookie(siteUrl: string) {
+  const https = new URL(siteUrl).protocol === "https:"
+  return {
+    name: https ? "__Host-ak_paying" : "ak_paying",
+    options: { httpOnly: true, sameSite: "lax", secure: https, path: "/", maxAge: 60 * 60 },
+  } as const
 }
 
 /** An order's page, which the checkout opens too (lib/actions/checkout.ts). */
@@ -176,15 +191,28 @@ export const CONFIRMING_WORDS = {
 /**
  * What a payment that ended without an order says under its heading: what happens to the money,
  * with the amount where it goes back, never that it failed. A refund is being made until Razorpay
- * has made it, and the refund's email says why.
+ * has made it, and the refund's email says why; so does the page to a shopper who chose cash after paying
+ * (ADR 0205). While Razorpay hasn't taken it, no day is promised.
  */
 export function endedNotice(kind: EndedKind, attempt: PaymentAttemptDTO): string {
   const amount = formatINR(attempt.amount_paise)
+  const inCash = attempt.refund_reason === "paid_in_cash_instead"
   switch (kind) {
-    case "refunding":
-      return `It couldn't become an order, so ${amount} goes back to the account you paid from. You'll have it within ${REFUND_WORKING_DAYS}. We'll email you the details.`
-    case "refunded":
-      return `It couldn't become an order, so ${amount} went back to the account you paid from. Your bank may take ${REFUND_WORKING_DAYS} to show it.`
+    case "refunding": {
+      if (attempt.refund_delayed) {
+        return `Your refund of ${amount} is taking longer than usual. We're on it, and we'll email you when it goes.`
+      }
+      const goes = inCash
+        ? `${paidInCashSentence(attempt.amount_paise)} It goes`
+        : `It couldn't become an order, so ${amount} goes`
+      return `${goes} back to the account you paid from. You'll have it within ${REFUND_WORKING_DAYS}. We'll email you the details.`
+    }
+    case "refunded": {
+      const went = inCash
+        ? `You chose cash on delivery after paying online, so your ${amount} online payment went`
+        : `It couldn't become an order, so ${amount} went`
+      return `${went} back to the account you paid from. Your bank may take ${REFUND_WORKING_DAYS} to show it.`
+    }
     case "unpaid":
       return `If any money left your account, it comes back within ${REFUND_WORKING_DAYS}.`
   }

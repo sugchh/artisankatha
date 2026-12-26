@@ -5,6 +5,8 @@ import { z } from "@medusajs/framework/zod"
 
 const WaitingScan = z.object({
   label: z.string(),
+  /** The AWB that it named, when that wasn't the shipment's as it came (ADR 0207). */
+  awb: z.string().optional(),
   /** Shiprocket's IST time for it, if it gave one, and when the store was told, as an ISO instant. */
   timestamp: z.string().nullable(),
   received: z.string(),
@@ -28,13 +30,19 @@ const TRY_AGAIN_MS = 58 * 60_000
 /** Once an hour for three days, as the follow-up job tries everything else. */
 const TRIES = 72
 
-/** The scan that waits after one more: a second with a status that waits already is that one. */
+/** Whether two scans of a shipment are one: the same status under the same AWB. */
+export const isSameScan = (
+  one: Pick<WaitingScan, "label" | "awb">,
+  other: Pick<WaitingScan, "label" | "awb">
+): boolean => one.label === other.label && one.awb === other.awb
+
+/** The scans that wait after one more: a second with a status that waits already is that one. */
 export function withScan(
   scans: readonly WaitingScan[],
-  { label, timestamp, received }: Pick<WaitingScan, "label" | "timestamp" | "received">
+  scan: Pick<WaitingScan, "label" | "awb" | "timestamp" | "received">
 ): WaitingScan[] {
-  if (scans.some((one) => one.label === label)) return [...scans]
-  return [...scans, { label, timestamp, received, tries: 0, tried_at: null, told: false }]
+  if (scans.some((one) => isSameScan(one, scan))) return [...scans]
+  return [...scans, { ...scan, tries: 0, tried_at: null, told: false }]
 }
 
 /** Whether the job takes a scan up again in this run. */

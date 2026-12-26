@@ -1,9 +1,23 @@
 import { BUSINESS } from "./business"
+import type { CodRefusalReason } from "./cod"
 import { formatINR } from "./money"
-import { CASH_ORDERS_RULE, ONLINE_CLOSED, ONLINE_PIECES_RULE } from "./pay-limits"
+import { CASH_ORDERS_RULE, ONLINE_CLOSED, ONLINE_PIECES_RULE, PAYMENT_OPEN } from "./pay-limits"
 import { PAYMENT_HOLD_MINUTES } from "./payment-attempt"
 
 const ONLINE_OPENS_IN_A_DAY = "You can pay online again once the first of those is a day old."
+
+// Why cash on delivery is refused, for a shopper who can't pay online just now either (ADR 0204). The
+// table's own words for the same reasons send them there. cashRefusedAlone reads it, and doesn't compile
+// while a reason is missing.
+const CASH_ALONE = {
+  cod_disabled: "Cash on delivery isn't offered at the moment.",
+  piece_not_eligible: "One piece in your bag can't be paid for on delivery.",
+  order_over_limit: `Cash on delivery is for orders up to ${formatINR(BUSINESS.cod.max_order_paise)}.`,
+  cash_orders_open: CASH_ORDERS_RULE,
+  cod_unavailable_at_pincode: "Cash on delivery isn't available at this PIN code.",
+  serviceability_unavailable:
+    "We can't check cash on delivery for this PIN code just now. Try again in a few minutes.",
+} as const
 
 // The refusals the backend answers with a code, and the sentence a shopper reads for each (ADR
 // 0075). The backend's error handler answers a coded refusal with this table's status and words.
@@ -61,10 +75,11 @@ export const ERROR_CODES = {
   },
   // Why cash on delivery is refused (ADR 0100): the reasons of the shared rule, codBagOffer, each a
   // code of its own, so its sentence reaches the page. Their words send the shopper to pay online. While
-  // that is closed to them too, the checkout says when it opens again in their place (ADR 0195).
+  // that is closed to them too, the checkout says the reason alone, and when paying online opens again
+  // (cashRefusedAlone, ADR 0204).
   cod_disabled: {
     status: 422,
-    message: "Cash on delivery isn't offered at the moment. Please pay online.",
+    message: `${CASH_ALONE.cod_disabled} Please pay online.`,
   },
   piece_not_eligible: {
     status: 422,
@@ -80,7 +95,7 @@ export const ERROR_CODES = {
   // goes on.
   cod_unavailable_at_pincode: {
     status: 422,
-    message: "Cash on delivery isn't available at this PIN code. Please pay online.",
+    message: `${CASH_ALONE.cod_unavailable_at_pincode} Please pay online.`,
   },
   serviceability_unavailable: {
     status: 422,
@@ -157,6 +172,12 @@ export const ERROR_CODES = {
     status: 503,
     message: "Online payment isn't working right now. Please try again in a while.",
   },
+  // Cash was chosen for a bag that a payment online may be there for, and Razorpay can't be asked just now
+  // (ADR 0196). Paying online goes on.
+  payment_unchecked: {
+    status: 503,
+    message: "We can't check your last payment just now. Try again in a minute.",
+  },
   // The attempt's hold ran out before its order was made, and its pieces couldn't be held again.
   attempt_expired: {
     status: 409,
@@ -197,7 +218,8 @@ export function isErrorCode(value: unknown): value is ErrorCode {
 // The codes whose words turn on a detail: the shopper does something else for each answer, and the SDK's
 // error keeps only the words. Register's plain answer for an email whose account signs in with Google. A
 // bag at the checkout with a piece that is gone for good, in the owner's words (ADR 0194). A press of Pay
-// after three unpaid holds in an hour, whose storefront adds from when it can go through (ADR 0195).
+// after three unpaid holds in an hour, whose storefront adds from when it can go through (ADR 0195), and
+// one while the account's payment for another bag is open, whose storefront adds until when (ADR 0204).
 const WORDS_BY_DETAIL: readonly Readonly<{
   code: ErrorCode
   detail: "sign_in" | "reason"
@@ -223,6 +245,7 @@ const WORDS_BY_DETAIL: readonly Readonly<{
     is: "holds_an_hour",
     message: ONLINE_CLOSED.holds_an_hour,
   },
+  { code: "rate_limited", detail: "reason", is: "payment_open", message: PAYMENT_OPEN },
 ]
 
 /** The sentence a shopper reads for a code, which a detail of the refusal can pick. */
@@ -232,6 +255,12 @@ export function customerMessage(
 ): string {
   const own = WORDS_BY_DETAIL.find((one) => one.code === code && details?.[one.detail] === one.is)
   return own?.message ?? ERROR_CODES[code].message
+}
+
+/** Why cash on delivery is refused, in words that send the shopper nowhere (ADR 0204). */
+export function cashRefusedAlone(reason: CodRefusalReason): string {
+  // The number is the shopper's to put right, and its words name no other way.
+  return reason === "phone_invalid" ? customerMessage(reason) : CASH_ALONE[reason]
 }
 
 /**

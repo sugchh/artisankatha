@@ -1,6 +1,7 @@
 import { MedusaError } from "@medusajs/framework/utils"
 import * as Sentry from "@sentry/node"
 
+import { overrideClock } from "../clock"
 import { reportFailure } from "../report"
 
 // The seam is Sentry's transport (04 F.9): the SDK is started here with a
@@ -130,7 +131,7 @@ describe("reportFailure", () => {
     reached("cash_orders", "cus_01")
     reached("unpaid_holds", "cus_01")
     reached("cash_orders", "cus_02")
-    reportFailure(logger, "refund_failed", { attempt_id: "pa_08" }, "razorpay_failed")
+    reportFailure(logger, "settle_failed", { attempt_id: "pa_08" }, "No order was made")
     await Sentry.flush(2_000)
 
     expect(events.map(({ fingerprint }) => fingerprint)).toEqual([
@@ -138,6 +139,60 @@ describe("reportFailure", () => {
       ["limit_reached", "unpaid_holds", "cus_01"],
       ["limit_reached", "cash_orders", "cus_02"],
       undefined,
+    ])
+  })
+
+  // The store's own (ADR 0206). What is told once a day is to be read each day, and Sentry emails the operator
+  // of an issue only as it opens.
+  it("makes a new issue each day, by the day in India, of each order whose parcel is back and whose money isn't", async () => {
+    const { logger } = recordingLogger()
+    let at = "2026-12-25T09:00:00.000Z"
+    const restoreClock = overrideClock(() => new Date(at))
+    const told = (order_id: string) =>
+      reportFailure(logger, "returned_not_refunded", { order_id }, "₹1,598 is still to go back")
+
+    told("order_01")
+    told("order_02")
+    at = "2026-12-25T18:29:59.000Z"
+    told("order_01")
+    at = "2026-12-25T18:30:00.000Z"
+    told("order_01")
+    restoreClock()
+    await Sentry.flush(2_000)
+
+    const issues = events.map(({ fingerprint }) => fingerprint?.join(" "))
+    expect(issues).toEqual([
+      "returned_not_refunded order_01 2026-12-25",
+      "returned_not_refunded order_02 2026-12-25",
+      "returned_not_refunded order_01 2026-12-25",
+      "returned_not_refunded order_01 2026-12-26",
+    ])
+  })
+
+  // The store's own (ADR 0200).
+  it("makes a new issue each day too of each order and each payment attempt whose refund failed", async () => {
+    const { logger } = recordingLogger()
+    let at = "2026-12-26T09:00:00.000Z"
+    const restoreClock = overrideClock(() => new Date(at))
+    const failed = (ids: { order_id: string } | { attempt_id: string }) =>
+      reportFailure(logger, "refund_failed", ids, "Razorpay refused the refund")
+
+    failed({ order_id: "order_01" })
+    failed({ order_id: "order_02" })
+    failed({ attempt_id: "pa_01" })
+    at = "2026-12-27T09:00:00.000Z"
+    failed({ order_id: "order_01" })
+    failed({ attempt_id: "pa_01" })
+    restoreClock()
+    await Sentry.flush(2_000)
+
+    const issues = events.map(({ fingerprint }) => fingerprint?.join(" "))
+    expect(issues).toEqual([
+      "refund_failed order_01 2026-12-26",
+      "refund_failed order_02 2026-12-26",
+      "refund_failed pa_01 2026-12-26",
+      "refund_failed order_01 2026-12-27",
+      "refund_failed pa_01 2026-12-27",
     ])
   })
 

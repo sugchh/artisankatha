@@ -1,6 +1,7 @@
 import {
   PAYMENT_HOLD_MINUTES,
   attemptMaySettle,
+  isErrorCode,
   paise,
   type AttemptEndReason,
   type ErrorCode,
@@ -71,6 +72,7 @@ export const SETTLE_WINDOW_HOURS = 72
 export type SettleWindowSource = Readonly<{
   expires_at: Date | string
   created_at?: Date | string
+  status?: PaymentAttemptStatus
   late?: boolean
 }>
 
@@ -83,15 +85,37 @@ export function firstDeadlineOf({ created_at }: Readonly<{ created_at: Date | st
 }
 
 /**
- * When the attempt's settle window closes: 72 hours after the deadline it was made with. Each settle
- * of a late payment takes the pieces again and moves the deadline ten minutes ahead, so for such an
- * attempt the first deadline is worked out from when it was made (ADR 0190). Counted from the moved
- * one, a payment that can't become an order would be tried, and its pieces held, for ever.
+ * When the attempt's settle window closes: 72 hours after the deadline it was made with (ADRs 0190 and
+ * 0210). A try to settle moves the deadline and leaves the attempt `settling`, or `late` once it took the
+ * pieces again, so the first deadline of either is worked out from when it was made. Any other attempt has
+ * the deadline that it was made with.
  */
-export function settleWindowEnd({ expires_at, created_at, late }: SettleWindowSource): Date {
+export function settleWindowEnd({
+  expires_at,
+  created_at,
+  status,
+  late,
+}: SettleWindowSource): Date {
   const deadline = new Date(expires_at).getTime()
-  const first = late && created_at ? firstDeadlineOf({ created_at }).getTime() : deadline
+  const moved = late || status === "settling"
+  const first = moved && created_at ? firstDeadlineOf({ created_at }).getTime() : deadline
   return new Date(Math.min(first, deadline) + SETTLE_WINDOW_HOURS * 3_600_000)
+}
+
+/**
+ * The deadline of an attempt after a try that made no order of it, from the attempt as the try found it
+ * (ADR 0210). A try holds the pieces for as long as it may take. After it they are held until two minutes
+ * past the deadline that the attempt was made with at the most, or until where the deadline stood, when a try
+ * that broke off had left it further. A visit of the job's is a try like any other.
+ */
+export function deadlineAfterTry(
+  { created_at, expires_at }: Readonly<{ created_at: Date | string; expires_at: Date | string }>,
+  at: Date
+): Date {
+  const within = ATTEMPT_LOCK_TTL_S * 1000
+  const furthest = firstDeadlineOf({ created_at }).getTime() + within
+  const stood = new Date(expires_at).getTime()
+  return new Date(Math.max(stood, Math.min(at.getTime() + within, furthest)))
 }
 
 /** Whether the attempt's settle window has closed. */
@@ -139,16 +163,20 @@ export function refundReceiptOf(attemptId: string): string {
  */
 export const ORDER_NOT_MADE = "order_not_made"
 
+/** Why a payment is given back whose bag became a cash order (ADR 0205). */
+export const PAID_IN_CASH_INSTEAD = "paid_in_cash_instead"
+
 /** What `last_error` says of an attempt whose Razorpay order holds a payment of another amount. */
 export const PAYMENT_UNMATCHED = "razorpay_unmatched_payment"
 
 /** Why a payment can't be honoured, as `last_error` keeps it: a refusal's code, or the store's own. */
-export type UnhonouredReason = ErrorCode | typeof ORDER_NOT_MADE
+export type UnhonouredReason = ErrorCode | typeof ORDER_NOT_MADE | typeof PAID_IN_CASH_INSTEAD
 
 /** Why a refunded attempt's money goes back, in the words the shopper's email and pages go by. */
 export function refundReasonOf(lastError: string | null): RefundReason {
   if (lastError === "attempt_superseded") return "bag_changed"
-  return lastError === ORDER_NOT_MADE ? "order_not_made" : "unavailable"
+  if (lastError === ORDER_NOT_MADE || lastError === PAID_IN_CASH_INSTEAD) return lastError
+  return "unavailable"
 }
 
 /** The columns settle writes, all at once. */
@@ -160,6 +188,7 @@ export type AttemptColumns = Readonly<{
   razorpay_payment_id?: string | null
   last_error?: string | null
   settled_at?: Date | null
+  expires_at?: Date
   refund_receipt?: string | null
   refund_id?: string
   refund_status?: RefundStatus
@@ -171,10 +200,11 @@ export type AttemptColumns = Readonly<{
 export type SettlePlan =
   | Readonly<{
       /**
-       * `stored` answers it as it stands. `unread` is one whose payments Razorpay couldn't be asked
-       * about, and `unmatched` one that Razorpay holds a payment of another amount for.
+       * `stored` answers it as it stands. Nothing can be decided yet of two: `unread`, whose payments
+       * Razorpay couldn't be asked about, and `placing`, whose bag is being ordered in cash (ADR 0205).
+       * `unmatched` is one that Razorpay holds a payment of another amount for.
        */
-      outcome: "stored" | "unpaid" | "unread" | "unmatched"
+      outcome: "stored" | "unpaid" | "unread" | "placing" | "unmatched"
       attempt_id: string
       provider: PaymentProvider
     }>
@@ -220,6 +250,8 @@ export type SettlePlan =
       payment_id: string | null
       /** Whether Razorpay only authorized the payment, so that the store captures it first. */
       authorized?: boolean
+      /** The deadline that the attempt gets if it is still open after this try (`deadlineAfterTry`). */
+      deadline_after?: Date
     }>
 
 /** A late payment's pieces taken again, with a fresh promise for the cart, or why not. */
@@ -267,7 +299,8 @@ export function abandonedColumns(attemptId: string, why: string): AttemptColumns
  * cash attempt moved no money, so any failure before its order exists gives it up. Any other failure
  * of a payment online is recorded and leaves the attempt settling, for the job that finishes late
  * payments to settle again. So does an order whose money couldn't be taken: the attempt names it, and
- * is converted only once it is (`taken`), or at the store's last look.
+ * is converted only once it is (`taken`), or at the store's last look. An attempt that is left so gets the
+ * deadline that its plan names, since the try had moved it for its own time (ADR 0210).
  */
 export function settleOutcome(
   plan: SettlePlan,
@@ -278,6 +311,8 @@ export function settleOutcome(
 ): SettleOutcome {
   const id = plan.attempt_id
   const unchanged: SettleOutcome = { columns: null, refusal: null, refund: false }
+  const left_open = plan.outcome === "complete" &&
+    plan.deadline_after && { expires_at: new Date(plan.deadline_after) }
   const ran_out = "lapsed" in plan && plan.lapsed && { end_reason: "lapsed" as const }
   const converted = (order_id: string, payment_id?: string, last = false): SettleOutcome => ({
     columns:
@@ -289,7 +324,7 @@ export function settleOutcome(
             settled_at: at,
             ...(payment_id && { razorpay_payment_id: payment_id }),
           }
-        : { id, status: "settling", order_id, last_error: taken.message },
+        : { id, status: "settling", order_id, last_error: taken.message, ...left_open },
     refusal: null,
     refund: false,
   })
@@ -333,6 +368,7 @@ export function settleOutcome(
     case "stored":
     case "unpaid":
     case "unread":
+    case "placing":
       return unchanged
     case "unmatched":
       return { ...unchanged, columns: { id, last_error: PAYMENT_UNMATCHED } }
@@ -357,13 +393,17 @@ export function settleOutcome(
           refund: false,
         }
       }
-      return { columns: { id, last_error: completion.message }, refusal: null, refund: false }
+      return {
+        columns: { id, last_error: completion.message, ...left_open },
+        refusal: null,
+        refund: false,
+      }
   }
 }
 
 /** The refusal a cash order answers with, which only the shared codes are. */
 function refusalOf(reason: UnhonouredReason): ErrorCode | null {
-  return reason === ORDER_NOT_MADE ? null : reason
+  return isErrorCode(reason) ? reason : null
 }
 
 /**
@@ -404,7 +444,8 @@ type AttemptSource = Pick<
   | "order_id"
   | "razorpay_order_id"
   | "last_error"
->
+> &
+  Partial<Pick<PaymentAttemptRow, "refund_id">>
 
 /** The statuses of an attempt whose payment goes back, or went. */
 export const REFUND_ATTEMPT_STATUSES: readonly PaymentAttemptStatus[] = [
@@ -415,14 +456,20 @@ export const REFUND_ATTEMPT_STATUSES: readonly PaymentAttemptStatus[] = [
 
 /**
  * The answer of the attempt routes: the attempt, Razorpay's fields while a prepaid attempt is live
- * and has its Razorpay order, the order once the attempt became one (ADR 0137), and why its payment
- * goes back once it does (ADR 0190). An attempt that is settling is becoming an order, and one that
- * ended has nothing to pay, so neither opens Razorpay's window.
+ * and has its Razorpay order, the order once the attempt became one (ADR 0137), why its payment goes back
+ * once it does (ADR 0190), and whether Razorpay has yet to take that refund (ADR 0200). An attempt that is
+ * settling is becoming an order, and one that ended has nothing to pay, so neither opens Razorpay's window.
+ * Nor does one that whoever asked found `paid` (ADR 0196), whatever its status: the answer says so until
+ * there is the order. One that was asked about while Razorpay was `unread` says that too, since it may be
+ * paid (ADR 0203).
  */
-export function attemptAnswer(attempt: AttemptSource): PaymentAttemptDTO {
+export function attemptAnswer(
+  attempt: AttemptSource,
+  { paid = false, unread = false }: Readonly<{ paid?: boolean; unread?: boolean }> = {}
+): PaymentAttemptDTO {
   const amount = paise(attempt.amount_paise)
   const orderId =
-    attempt.provider === "razorpay" && attempt.status === "active"
+    attempt.provider === "razorpay" && attempt.status === "active" && !paid
       ? attempt.razorpay_order_id
       : null
   const keyId = orderId ? razorpayAccount()?.keyId : undefined
@@ -438,8 +485,13 @@ export function attemptAnswer(attempt: AttemptSource): PaymentAttemptDTO {
     razorpay:
       orderId && keyId ? { key_id: keyId, order_id: orderId, amount, currency: "INR" } : null,
     order: attempt.order_id ? { id: attempt.order_id } : null,
+    ...(paid && !attempt.order_id && { paid }),
+    ...(unread && { unread }),
     ...(REFUND_ATTEMPT_STATUSES.includes(attempt.status) && {
       refund_reason: refundReasonOf(attempt.last_error),
     }),
+    // One that Razorpay took and failed names its refund, and its shopper has had the email.
+    ...(attempt.status === "refund_failed" &&
+      attempt.refund_id === null && { refund_delayed: true as const }),
   }
 }

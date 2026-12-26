@@ -22,3 +22,4 @@ Three things in the file change, since they pin how the old error state was buil
 
 - After a server error in a page's first render, Next.js 16.4.6 sends an empty document with the error's digest, and the browser draws the error page once its script runs. Measured on 28 November 2026 with 4x CPU and Lighthouse's phone network: LCP 1,568 ms, CLS 0, 191.5 KB. A browser that runs no script sees an empty page. Lighthouse refuses to measure a page that answers 500, so the speed budget can't hold this page.
 - The error state logs the digest to the browser's console, and nothing more. The server's log has the same digest beside the whole error.
+- The error page asks "Were you paying?" since ADR 0139, on a phone alone at first, and at every width since ADR 0204.

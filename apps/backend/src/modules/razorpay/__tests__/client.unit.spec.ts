@@ -233,6 +233,17 @@ describe("the Razorpay client", () => {
     })
   })
 
+  it("reads when a refund was made", async () => {
+    const made = { id: "rfnd_Test01", payment_id: "pay_Test01", amount: 50000, receipt: null }
+    const { api } = client([
+      {
+        status: 200,
+        body: { items: [{ ...made, status: "processed", created_at: 1_790_000_060 }] },
+      },
+    ])
+    expect(await api.paymentRefunds("pay_Test01")).toMatchObject([{ created_at: 1_790_000_060 }])
+  })
+
   it("retries a read once after a 5xx, a 429 or a failed attempt, then reports Razorpay unavailable", async () => {
     const recovered = client([{ status: 503 }, { status: 200, body: paymentBody() }])
     expect(await recovered.api.payment("pay_Test01")).toMatchObject({ id: "pay_Test01" })

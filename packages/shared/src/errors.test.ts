@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest"
 
-import { ERROR_CODES, customerMessage, errorCodeOf, isErrorCode, type ErrorCode } from "./errors"
+import { COD_REFUSAL_REASONS } from "./cod"
+import {
+  ERROR_CODES,
+  cashRefusedAlone,
+  customerMessage,
+  errorCodeOf,
+  isErrorCode,
+  type ErrorCode,
+} from "./errors"
 
 // The cases of the old errors.test.ts that the stock refusal's codes meet, at the old file's path,
 // and cases of the store's own. Register's answer by how an account signs in came with Google
@@ -76,6 +84,12 @@ describe("error codes", () => {
     )
   })
 
+  it("names a payment that is open for another bag, though nobody can say until when", () => {
+    const open = "You have another payment open. Finish it, or try again in 10 minutes."
+    expect(customerMessage("rate_limited", { reason: "payment_open" })).toBe(open)
+    expect(errorCodeOf(429, open)).toBe("rate_limited")
+  })
+
   // The store's own case (ADR 0100). The old store answers every reason as cod_not_available, with
   // the reason in details that the SDK drops (the old store's Issue 368). Here each reason is a
   // code, so its sentence reaches the page.
@@ -119,6 +133,19 @@ describe("error codes", () => {
       ],
       ["sign_in_required", 403, "Please sign in again to order. Your bag is still here."],
       ["total_changed", 409, "Your total has changed. Check it, then place your order again."],
+    ])
+  })
+
+  // Both ways to pay can be closed at once (ADR 0204).
+  it("says why cash on delivery is refused without a word of paying online, for a shopper who can't", () => {
+    expect(COD_REFUSAL_REASONS.map(cashRefusedAlone)).toEqual([
+      "Cash on delivery isn't offered at the moment.",
+      "One piece in your bag can't be paid for on delivery.",
+      "Cash on delivery is for orders up to ₹5,000.",
+      "Up to 3 cash on delivery orders can be on their way to one account or mobile number.",
+      "Cash on delivery isn't available at this PIN code.",
+      "We can't check cash on delivery for this PIN code just now. Try again in a few minutes.",
+      "Cash on delivery needs a 10-digit Indian mobile number, so we can confirm your order by phone.",
     ])
   })
 

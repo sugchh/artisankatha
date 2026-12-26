@@ -8,7 +8,9 @@ import { CHECKOUT_MODULE } from "../../../modules/checkout"
 import {
   holdAllowanceWait,
   isLiveHold,
+  openPayment,
   readAllowanceAttempts,
+  secondsUntil,
 } from "../../../modules/checkout/holds"
 import type CheckoutModuleService from "../../../modules/checkout/service"
 
@@ -23,9 +25,9 @@ export type AssertHoldAllowanceInput = Readonly<{
 // anyone's. One live hold for each account across its carts, and at most three unpaid holds an
 // hour, this cart's and those of every cart of the account counted together. Both are read in
 // memory from the handful of attempts of the last hour and their carts. A start past either is
-// refused with rate_limited and the seconds until it can go through, the hour's three with why, since the
-// checkout has words for them (ADR 0195). The same cart starting again
-// while its hold is live is no second hold. The hour's three are asked for a payment online alone: a
+// refused with rate_limited and the seconds until it can go through, and with why, since the checkout has
+// words for the hour's three (ADR 0195) and for another cart's payment (ADR 0204). The same cart starting
+// again while its hold is live is no second hold. The hour's three are asked for a payment online alone: a
 // shopper whose payments fail can order in cash at once, which has a limit of its own (ADR 0195). A read
 // and a rule: nothing to undo.
 export const assertHoldAllowanceStep = createStep(
@@ -54,12 +56,16 @@ export const assertHoldAllowanceStep = createStep(
     const accounts = recent.filter((attempt) => accountsCarts.has(attempt.cart_id))
 
     // Another cart's live hold lapses at its deadline: then a second start can go through.
-    const clashing = accounts.find(
+    const clashes = accounts.filter(
       (attempt) => attempt.cart_id !== cart_id && isLiveHold(attempt, at)
     )
+    const payment = openPayment(clashes, at)
+    const clashing = payment ?? clashes[0]
     if (clashing) {
-      const until = new Date(clashing.expires_at).getTime() - at.getTime()
-      throw new Refusal("rate_limited", { retry_after: Math.max(1, Math.ceil(until / 1000)) })
+      throw new Refusal("rate_limited", {
+        retry_after: secondsUntil(new Date(clashing.expires_at), at),
+        ...(payment && { reason: "payment_open" }),
+      })
     }
     const wait = provider === "cod" ? 0 : holdAllowanceWait(accounts, at)
     if (wait > 0) {

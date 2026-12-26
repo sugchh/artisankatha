@@ -7,11 +7,14 @@ import {
   cancelledLineOf,
   creditNoteLineOf,
   documentHref,
+  failedRefundLineOf,
   orderStateOf,
   receiveReturnPath,
   shipmentBodyOf,
   shipmentFormChanged,
   shipmentFormOf,
+  stillToRefundLineOf,
+  unsentRefundLineOf,
   whenOf,
 } from "../order-operations"
 
@@ -81,6 +84,49 @@ describe("the Order operations widget's words", () => {
       "The courier brought this parcel back to the warehouse. Receive its piece, then refund what the shopper hasn't had back."
     )
     expect(cameBackLineOf(dto())).toBeNull()
+  })
+
+  it("say what a cancelled order has still to refund, and to press Refund once the store has stopped trying", () => {
+    const owes = { amount_paise: 165_000 as Paise, tries_again: true }
+    expect(stillToRefundLineOf(owes)).toBe(
+      "₹1,650 still to refund. The store tries again by itself."
+    )
+    expect(stillToRefundLineOf({ ...owes, tries_again: false })).toBe(
+      "₹1,650 still to refund. The store has stopped trying. Press Refund."
+    )
+  })
+
+  it("say what is still to go of a refund that Razorpay failed, and what may have been for it already", () => {
+    const failed = { id: "ref_1", amount_paise: 165_000 as Paise }
+    expect(failedRefundLineOf(failed)).toBe(
+      "Razorpay took a refund and failed it afterwards, so ₹1,650 is still to go to the shopper. The store doesn't send it by itself."
+    )
+    expect(failedRefundLineOf({ ...failed, beside_paise: 170_000 as Paise })).toBe(
+      "Razorpay took a refund and failed it afterwards, so ₹1,650 is still to go to the shopper. The store doesn't send it by itself. ₹1,700 went back from Razorpay's dashboard as well, which may have been for it too, so send it again only if the ₹1,650 is still to go."
+    )
+  })
+
+  it("say when the operator dismissed the daily report of one", () => {
+    const failed = { id: "ref_1", amount_paise: 165_000 as Paise }
+    // 26 December in India already.
+    const dismissed_at = "2026-12-25T18:30:00.000Z"
+    expect(failedRefundLineOf({ ...failed, dismissed_at })).toBe(
+      `${failedRefundLineOf(failed)} Its daily report was dismissed on 26\u00A0December.`
+    )
+  })
+
+  it("say which refund never reached Razorpay, and what may have been for it already", () => {
+    const unsent = {
+      ...{ id: "ref_1", amount_paise: 165_000 as Paise },
+      asked_at: "2026-12-26T06:00:00.000Z",
+    }
+    expect(unsentRefundLineOf(unsent)).toBe(
+      "The ₹1,650 refund pressed in Admin on 26\u00A0December 2026, 11:30, never reached Razorpay, so nothing went. Press Refund again if it is still to go."
+    )
+    const beside_paise = [170_000, 10_000] as Paise[]
+    expect(unsentRefundLineOf({ ...unsent, beside_paise })).toBe(
+      "The ₹1,650 refund pressed in Admin on 26\u00A0December 2026, 11:30, never reached Razorpay. ₹1,700 and ₹100 went back from Razorpay's dashboard since, which may have been for it too, so press Refund for the ₹1,650 only if it is still to go as well."
+    )
   })
 
   it("say why a credit note was issued in words, never RTO, and what it takes back with its paise, as its PDF does", () => {

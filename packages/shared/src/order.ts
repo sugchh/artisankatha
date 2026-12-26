@@ -1,6 +1,7 @@
 import { pieces } from "./copy"
 import { formatINR, formatINRTakenOff, paise, splitPaise, toPaise, type Paise } from "./money"
 import { PAYMENT_METHOD_NAMES, type PaymentProvider } from "./payment"
+import { REFUND_WORKING_DAYS } from "./payment-attempt"
 
 // The order as its buyer follows it: the stages it passes, the steps its timeline walks, its sums
 // and how it was paid. The backend's order view answers in these words, and the order's page and
@@ -31,9 +32,27 @@ export const ORDER_VIEW_TOKEN_HOURS = 24
 export const ORDER_EMAIL_LINK_DAYS = 7
 
 // Where the order stands: placed when it exists; packed once Medusa holds its fulfilment, shipped
-// and delivered from that fulfilment's dates; cancelled when the operator cancels it in Admin.
-export const ORDER_STAGES = ["placed", "packed", "shipped", "delivered", "cancelled"] as const
+// and delivered from that fulfilment's dates; returning from the courier's first scan that says the
+// parcel comes back, and returned once the warehouse has it (ADR 0206); cancelled when the operator
+// cancels it in Admin.
+export const ORDER_STAGES = [
+  "placed",
+  "packed",
+  "shipped",
+  "delivered",
+  "returning",
+  "returned",
+  "cancelled",
+] as const
 export type OrderStage = (typeof ORDER_STAGES)[number]
+
+/** The stages of an order that won't reach its buyer any more. */
+export type StageOfNoArrival = Extract<OrderStage, "returning" | "returned" | "cancelled">
+
+/** Whether an order won't reach its buyer: it was cancelled, or the courier couldn't deliver its parcel. */
+export function wontArrive(stage: OrderStage): stage is StageOfNoArrival {
+  return stage === "cancelled" || stage === "returning" || stage === "returned"
+}
 
 // The steps the order's timeline walks: placed; for cash on delivery, confirmed with the buyer by
 // phone before anything is packed; packed; shipped, "On its way"; and delivered, "At your door".
@@ -204,6 +223,91 @@ export function refundPartsSentence(
   return by_upi > 0
     ? `${account} We'll send the other ${formatINR(by_upi)} to you by UPI.`
     : account
+}
+
+/** The money of a cancelled order of which some had gone back before (ADR 0205). */
+export type RefundSince = Readonly<{
+  /** What the buyer was charged. */
+  paid: Paise
+  /** What had gone back before the order was cancelled. */
+  earlier: Paise
+  /** What has gone back in all, with what went earlier. */
+  started: Paise
+  /** What hasn't started back yet. */
+  owed: Paise
+  /** What had been marked as paid, and the operator still sends by UPI. */
+  by_upi: Paise
+}>
+
+/** An amount that goes back, and the words for it. */
+type PartBack = Readonly<{ amount: number; said: (amount: string) => string }>
+
+/**
+ * Each part that has an amount, in its words. The last is "the other ₹1,348" when all that is named comes
+ * to what was paid. It doesn't when some had gone by UPI before, which had an email of its own.
+ */
+function partsInWords(
+  { paid, started, owed, by_upi }: RefundSince,
+  parts: readonly PartBack[]
+): string[] {
+  const there = parts.filter(({ amount }) => amount > 0)
+  const last = started + owed + by_upi >= paid ? there.length - 1 : -1
+  return there.map(({ amount, said }, index) =>
+    said(`${index === last ? "the other " : ""}${formatINR(paise(amount))}`)
+  )
+}
+
+/** What went back before the order was cancelled: all that was paid, or the part of it. */
+const sentEarlier = ({ paid, earlier }: RefundSince) =>
+  earlier >= paid
+    ? `We sent back everything you paid, ${formatINR(earlier)}, earlier`
+    : `We sent back ${formatINR(earlier)} earlier`
+
+/**
+ * What a cancelled order gives back when some had gone back before it was cancelled (ADR 0205): what went
+ * earlier, then the refund that has started since, the one that hasn't, and what comes by UPI, each only
+ * when there is one. With none of them it promises nothing more.
+ */
+export function refundSinceSentence(method: PaymentProvider, since: RefundSince): string {
+  const { earlier, started, owed, by_upi } = since
+  const cash = method === "cod"
+  // A cash order's money all goes back by UPI, so while some of it is owed that is one part.
+  const waits = cash && owed > 0 ? by_upi : 0
+  const parts = partsInWords(since, [
+    {
+      amount: started - earlier,
+      said: (amount) =>
+        cash
+          ? `We've sent ${amount} back to you by UPI.`
+          : `We've started a refund of ${amount}, back to the account you paid from. It should reach you within ${REFUND_WORKING_DAYS}.`,
+    },
+    {
+      amount: owed + waits,
+      said: (amount) =>
+        `The refund of ${amount} hasn't started yet. It goes to ${cash ? "you by UPI" : "the account you paid from"}. We'll email you as soon as it has started.`,
+    },
+    { amount: by_upi - waits, said: (amount) => `We'll send ${amount} to you by UPI.` },
+  ])
+  return [`${sentEarlier(since)}.`, ...parts].join(" ")
+}
+
+/** The same in one sentence, begun or not, for the cancelled email's preview line. */
+export function refundSinceLine(method: PaymentProvider, since: RefundSince): string {
+  const { earlier, started, owed, by_upi } = since
+  const cash = method === "cod"
+  const refunded = started - earlier + owed
+  const parts = partsInWords(since, [
+    {
+      amount: cash ? 0 : refunded,
+      said: (amount) => `${amount} goes back to the account you paid from`,
+    },
+    {
+      amount: cash ? refunded + by_upi : by_upi,
+      said: (amount) => `${amount} goes back to you by UPI`,
+    },
+  ])
+  const last = parts.pop()
+  return `${[sentEarlier(since), ...parts, ...(last ? [`and ${last}`] : [])].join(", ")}.`
 }
 
 /** What a line says under its title: its option, its count, made to order, and what comes with it. */

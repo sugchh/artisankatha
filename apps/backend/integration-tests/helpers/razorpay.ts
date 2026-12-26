@@ -32,11 +32,12 @@ type Refund = {
 /**
  * What Razorpay does with the refunds of an order's payments: takes each `pending` and has
  * processed it, with the bank's ARN, by the next read (`processed`, the default) or failed it
- * (`failed`), or refuses every one (`refused`). It can also leave the store without its answer: it
- * makes the refund and the answer is lost (`unheard`), and its list doesn't have it either for as long as
- * that lasts (`unlisted`), or it is away and makes none (`away`).
+ * (`failed`), goes on working on it (`working`), or refuses every one (`refused`). It can also leave the
+ * store without its answer: it makes the refund and the answer is lost (`unheard`), and its list doesn't have
+ * it either for as long as that lasts (`unlisted`), or it is away and makes none (`away`).
  */
-export type RefundMode = "processed" | "failed" | "refused" | "unheard" | "unlisted" | "away"
+export type RefundMode =
+  "processed" | "failed" | "working" | "refused" | "unheard" | "unlisted" | "away"
 /**
  * What Razorpay does with the next capture of an order's payment: refuses it, takes it and its answer
  * is lost (`unheard`), or is away and takes nothing (`away`).
@@ -74,6 +75,7 @@ export function standInRazorpay() {
   const asked: { call: string; body: Record<string, unknown> }[] = []
   const refundModes = new Map<string, RefundMode>()
   const outages = new Map<string, { after: number }>()
+  const slowReads = new Map<string, number>()
   const captureFaults = new Map<string, CaptureFault>()
   const making = new Set<string>()
   const unlisted = new Set<string>()
@@ -120,10 +122,11 @@ export function standInRazorpay() {
   const orderOf = (paymentId: string) => payments.find(({ id }) => id === paymentId)?.order_id ?? ""
 
   // Razorpay processes a refund after answering it pending, or fails it in the order's `failed`
-  // mode, by the time anyone reads it again.
+  // mode, by the time anyone reads it again. In its `working` mode it stays pending.
   function settled(refund: Refund): Refund {
-    if (refund.status !== "pending") return refund
-    if (refundModes.get(orderOf(refund.payment_id)) === "failed") {
+    const mode = refundModes.get(orderOf(refund.payment_id))
+    if (refund.status !== "pending" || mode === "working") return refund
+    if (mode === "failed") {
       refund.status = "failed"
     } else {
       refund.status = "processed"
@@ -239,6 +242,8 @@ export function standInRazorpay() {
       const items = refunds
         .filter((made) => made.payment_id === id && !(hides && unlisted.has(made.id)))
         .map(settled)
+      // What the list has shown once, it goes on showing.
+      for (const shown of items) unlisted.delete(shown.id)
       return ok({ items: [...items].reverse().slice(0, Number(count ?? 100)) })
     }
     if (detail === "refund") return refund(payment, body)
@@ -280,6 +285,8 @@ export function standInRazorpay() {
       meanwhile = null
       await race()
     }
+    const slow = slowReads.get(/^GET \/orders\/([^/]+)\/payments$/.exec(call)?.[1] ?? "")
+    if (slow) await sleep(slow)
     const { status, json, lost } = call.endsWith("/refund")
       ? await refundInTurn(call, body)
       : answer(call, body)
@@ -366,6 +373,10 @@ export function standInRazorpay() {
       if (reads === "down") outages.set(orderId, { after })
       else outages.delete(orderId)
     },
+    /** Razorpay takes this long, in ms, for each read of the order's payments from now on. */
+    slow(orderId: string, ms: number) {
+      slowReads.set(orderId, ms)
+    },
     /**
      * Razorpay turns away the next `times` calls whose path has this end, as the real one does with
      * some just after a full fifth minute: 429, with the 2 or 3 seconds to wait, and nothing done.
@@ -397,6 +408,7 @@ export function standInRazorpay() {
       asked.length = 0
       refundModes.clear()
       outages.clear()
+      slowReads.clear()
       captureFaults.clear()
       unlisted.clear()
       busyFor.times = 0

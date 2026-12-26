@@ -1,9 +1,15 @@
 import { setSourceMapsSupport } from "node:module"
 
-import { sentryServerOptions, type BackendLabel, type SentryRuntime } from "@artisankatha/shared"
+import {
+  istDate,
+  sentryServerOptions,
+  type BackendLabel,
+  type SentryRuntime,
+} from "@artisankatha/shared"
 import * as Sentry from "@sentry/node"
 
 import { config } from "../config/env"
+import { now } from "./clock"
 
 // Sentry on the backend (ADR 0150), and the one file that imports its SDK. It starts with the
 // options both servers share (packages/shared/src/sentry.ts), from this app's SENTRY_DSN, which
@@ -29,12 +35,18 @@ export function startSentry(): void {
 }
 
 /**
- * The labels whose every record is an issue of its own in Sentry (ADR 0195). Any other label is one
+ * The labels whose every record is an issue of its own in Sentry (ADRs 0195 and 0207). Any other label is one
  * issue, as Sentry makes one of what has one stack: what it names fails again until it is put right, and
  * the issue's latest events have the ids. These are told once, and an issue that is still open for one
- * account would take the next one's in without an email.
+ * account or one parcel would take the next one's in without an email.
  */
-const AN_ISSUE_EACH: readonly string[] = ["limit_reached"]
+const AN_ISSUE_EACH: readonly string[] = ["limit_reached", "scan_unmatched"]
+/**
+ * The labels whose every record is a new issue each day too, by the day in India (ADR 0206). Such a report
+ * comes once a day for as long as something waits for the operator, and Sentry emails them of an issue only
+ * as it opens.
+ */
+const AN_ISSUE_A_DAY: readonly string[] = ["returned_not_refunded", "refund_failed", "job_silent"]
 
 /** The tags of a report. Its label has a place in the shared lists, or is the script's that tries Sentry. */
 type Tags = Readonly<Record<string, string>> & Readonly<{ label?: BackendLabel | "error_check" }>
@@ -45,8 +57,15 @@ type Tags = Readonly<Record<string, string>> & Readonly<{ label?: BackendLabel |
  */
 export function captureError(error: unknown, tags: Tags): void {
   startSentry()
-  const own = AN_ISSUE_EACH.includes(tags.label ?? "") && { fingerprint: Object.values(tags) }
-  Sentry.captureException(asError(error, tags.label), { tags, ...own })
+  const fingerprint = issueOf(tags)
+  Sentry.captureException(asError(error, tags.label), { tags, ...(fingerprint && { fingerprint }) })
+}
+
+/** What names the issue that a report belongs to, or null for one that Sentry groups by its stack. */
+function issueOf(tags: Tags): string[] | null {
+  const label = tags.label ?? ""
+  if (AN_ISSUE_EACH.includes(label)) return Object.values(tags)
+  return AN_ISSUE_A_DAY.includes(label) ? [...Object.values(tags), istDate(now())] : null
 }
 
 /** Waits until every report has gone, 10 seconds at most: whether they all went. For a script. */

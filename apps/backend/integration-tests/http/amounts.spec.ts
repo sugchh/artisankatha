@@ -836,8 +836,8 @@ medusaIntegrationTestRunner({
             await piece(2000, "apparel_threshold"),
           ]
           const owner = await buyer()
-          const above = await editOf(await place.placedCod([{ piece: dear }], KOLKATA, owner))
-          const belowId = await place.placedCod([{ piece: cheap }], KOLKATA, owner)
+          const above = await editOf((await paidOnline([{ piece: dear }], owner)).order_id)
+          const { order_id: belowId } = await paidOnline([{ piece: cheap }], owner)
           const below = await editOf(belowId)
 
           expect((await above.number({ quantity: 2, unit_price: 2500 })).data.message).toMatch(

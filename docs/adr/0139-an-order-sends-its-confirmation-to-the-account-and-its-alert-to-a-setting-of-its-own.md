@@ -16,7 +16,7 @@ Slice 63 in round 3. Until now an order made no email: the shopper read the orde
 
 ## Who gets them
 
-- The confirmation goes to the email of the account that placed the order, which Register confirmed with a code (ADR 0130), never the order's own email: Medusa lets a signed-in shopper set a cart's email to anyone's, so the order's email could send the store's mail to a stranger. ADR 0138's refund email follows the same rule. An order with no account sends no confirmation and logs a warning.
+- The confirmation goes to the email of the account that placed the order, which Register confirmed with a code (ADR 0130), never the order's own email: Medusa lets a signed-in shopper set a cart's email to anyone's, so the order's email could send the store's mail to a stranger. ADR 0138's refund email follows the same rule. An order with no account sends no confirmation and logs a warning. Once the account is closed, the order's emails go to the email that the order holds, which the close has seen to (ADR 0217).
 - The confirmation greets the account's first name, not the delivery address's, which can be someone else's when a piece is a gift. Without a first name it says "Thank you".
 - The alert goes to `ORDER_ALERT_EMAIL`, a new setting, in place of the old store's support address from the business record. In development SES's sandbox delivers only to verified addresses, and the owner wants the alert at one of theirs; in production the setting is required. Without it in development, the alert isn't sent and the backend logs one warning line naming the setting; the confirmation still goes.
 - The alert names the shopper's email, the account's.
@@ -33,7 +33,7 @@ Slice 63 in round 3. Until now an order made no email: the shopper read the orde
 
 ## The storefront
 
-- The confirmation page says "We've emailed the details to" the account's email, which breaks rather than widen the notice. The payment-confirming page says the email follows either way and, in its tracker and its order note, where the copy goes. The error page asks a phone "Were you paying?" and points to the email, before anyone pays twice.
+- The confirmation page says "We've emailed the details to" the account's email, which breaks rather than widen the notice. The payment-confirming page says the email follows either way and, in its tracker and its order note, where the copy goes. The error page asks a phone "Were you paying?" and points to the email, before anyone pays twice, and since ADR 0204 a laptop too.
 - Each page reads the address with `readAccountEmail` (`lib/data/account.ts`), from the account read the header already makes in the same render, never from the order's or the cart's own email. A read that fails is reported once, and the pages fall back to the old store's words for no address. A render Next.js stops, such as the static shell's prerender, isn't a failed read: the read hands Next.js's own error back with `unstable_rethrow` before it reports anything.
 
 ## The old tests

@@ -16,7 +16,7 @@ Slice 47 in round 3. The operator needs to stop new orders for a while, such as 
 ## What a pause stops
 
 - The backend refuses the start of every payment with `ordering_paused` (409): a cash order, and a payment session of either provider, before Razorpay is asked for an order. The order hook refuses a cash session that was made before.
-- An online payment that began before the pause still makes its order. The money may have left the shopper's account already.
+- An online payment that began before the pause still makes its order. The money may have left the shopper's account already. A press of Pay or Place order opens it meanwhile (ADR 0196).
 - The bag still works, and so does Add to bag.
 - Pay on a payment session that stands asks the backend for the pause at the press, past the storefront's cache, and refuses when it can't get an answer.
 - A bag whose total is ₹0 is ordered with no payment, so nothing refuses it. It needs a promotion that takes the pieces and the delivery to zero, and the store has none. The Issue holds the fix.

@@ -2,17 +2,28 @@ import type { RazorpayRefund } from "../../modules/razorpay/client"
 import type { RecordedRefund } from "../../modules/razorpay/payments"
 import {
   creditedTwice,
+  failedRefunds,
+  failureOf,
+  heldFor,
   largerByHand,
+  failedUnheard,
   madeByHandSince,
+  isStillLookedAt,
+  isStillUnsent,
   neverSeen,
+  ordersToTellOf,
+  isSettledReturn,
   offerOf,
+  owedNow,
   recordsAfter,
+  recordsTold,
   refundWork,
   refundsNotRecorded,
   refundsToFinish,
   refundsWrittenTwice,
   shortOf,
   standingOf,
+  wentBack,
   type RefundOrder,
   type RefundPayment,
   type RefundRow,
@@ -213,6 +224,71 @@ describe("standingOf", () => {
   })
 })
 
+describe("failedUnheard", () => {
+  const [STANDS, CANCELLED] = [{ status: "pending" }, { status: "canceled" }]
+  // The payment took ₹1,598.
+  const unheard = (...[order, rows, list]: [{ status: string }, RefundRow[], RazorpayRefund[]]) =>
+    failedUnheard(order, rows, list, 159_800, at("24T09:00"))
+  const failed = (id: string, rupees: number, receipt: string) =>
+    held(id, rupees, receipt, { status: "failed" })
+  const hidden = { status: "failed", deleted_at: DAY }
+
+  it("finds the refund that waits for an answer and that Razorpay took and failed, until another under its receipt stands", () => {
+    const waits = row("ref_A", 500, { status: "pending" })
+    const first = failed("rfnd_1", 500, "ref_A")
+    expect(unheard(STANDS, [waits], [first])).toEqual([waits])
+    expect(unheard(STANDS, [waits], [held("rfnd_2", 500, "ref_A_2"), first])).toEqual([])
+  })
+
+  it("finds none that Razorpay never got, that is on its way, or that the order has already", () => {
+    const waits = row("ref_A", 500, { status: "pending" })
+    expect(unheard(CANCELLED, [waits], [])).toEqual([])
+    const onItsWay = held("rfnd_1", 500, "ref_A", { status: "pending" })
+    expect(unheard(CANCELLED, [waits], [onItsWay])).toEqual([])
+    expect(unheard(CANCELLED, [row("ref_A", 500)], [failed("rfnd_1", 500, "ref_A")])).toEqual([])
+  })
+
+  it("finds one that Medusa hid on a cancelled order alone: on one that stands the operator read that nothing went", () => {
+    const refused = row("ref_A", 1598, hidden)
+    const list = [failed("rfnd_1", 1598, "ref_A")]
+    expect(unheard(CANCELLED, [refused], list)).toEqual([refused])
+    expect(unheard(STANDS, [refused], list)).toEqual([])
+  })
+
+  it("finds of the hidden ones the last first, and none that the payment has no room for beside the others", () => {
+    const [early, whole, rest] = [
+      row("ref_A", 500, hidden),
+      row("ref_B", 1598, { ...hidden, created_at: at("22T09:00") }),
+      row("ref_C", 1098, { ...hidden, created_at: at("23T09:00") }),
+    ]
+    const list = [
+      failed("rfnd_3", 1098, "ref_C"),
+      failed("rfnd_2", 1598, "ref_B"),
+      failed("rfnd_1", 500, "ref_A"),
+    ]
+    expect(unheard(CANCELLED, [early, whole], list)).toEqual([whole])
+    expect(unheard(CANCELLED, [early, whole, rest], list)).toEqual([rest, early])
+    const went = row("ref_D", 500)
+    expect(unheard(CANCELLED, [early, whole, rest, went], list)).toEqual([rest])
+    // The whole went after all, which this look finds too.
+    const landed = held("rfnd_4", 1598, "ref_B")
+    expect(unheard(CANCELLED, [early, whole], [landed, list[2]!])).toEqual([])
+  })
+
+  it("keeps the room of a later one that was asked for just now, since Razorpay's list may still be about to show it", () => {
+    const early = row("ref_A", 500, hidden)
+    const list = [failed("rfnd_1", 500, "ref_A")]
+    const whole = (updated_at: Date) =>
+      row("ref_B", 1598, { ...hidden, created_at: at("23T09:00"), updated_at })
+    expect(unheard(CANCELLED, [early, whole(at("24T08:51"))], list)).toEqual([])
+    expect(unheard(CANCELLED, [early, whole(at("24T08:49"))], list)).toEqual([early])
+    // It keeps none from one that was asked for after it.
+    const last = row("ref_C", 1598, { ...hidden, created_at: at("24T08:59") })
+    const both = [failed("rfnd_2", 1598, "ref_C"), ...list]
+    expect(unheard(CANCELLED, [early, whole(at("24T08:51")), last], both)).toEqual([last])
+  })
+})
+
 describe("recordsAfter", () => {
   it("keeps where Razorpay has each refund now, and names those that it failed since the last look, once", () => {
     const rows = [row("ref_A", 500), row("ref_B", 300)]
@@ -231,6 +307,23 @@ describe("recordsAfter", () => {
       records: [failed, processed],
       failed: [],
     })
+  })
+
+  it("keeps Razorpay's own time of a refund, also of one that was recorded without it", () => {
+    const before = [entry("rfnd_1", "ref_A", 500)]
+    const list = [
+      held("rfnd_1", 500, "ref_A", { created_at: 1_790_000_060 }),
+      held("rfnd_3", 300, "ref_B", { created_at: 1_790_000_120 }),
+    ]
+    const rows = [row("ref_A", 500), row("ref_B", 300)]
+    const { records } = recordsAfter(rows, before, list, [])
+    expect(records.map(({ created_at }) => created_at)).toEqual([1_790_000_060, 1_790_000_120])
+    // A list without the time takes nothing away, and changes nothing.
+    const untimed = list.map(({ created_at: _, ...one }) => one)
+    expect(recordsAfter(rows, records, untimed, []).records).toStrictEqual(records)
+    expect(recordsAfter([rows[0]!], before, [untimed[0]!], []).records).toStrictEqual([
+      { ...before[0], status: "processed" },
+    ])
   })
 
   it("keeps the mark of one that a press was answered about", () => {
@@ -264,6 +357,63 @@ describe("recordsAfter", () => {
     expect(recordsAfter([], [], [held("rfnd_9", 1598, null)], replaced).records).toEqual([
       entry("rfnd_9", "ref_A", 500, "processed"),
     ])
+  })
+})
+
+describe("recordsTold and heldFor", () => {
+  const AT = "2026-12-21T09:00:00.000Z"
+  const three = [
+    entry("rfnd_1", "ref_A", 200),
+    entry("rfnd_2", "ref_B", 300),
+    entry("rfnd_3", "ref_C", 700),
+  ]
+  const nothingElse = { amounts: [], meant: [] }
+  const both = { ...nothingElse, told: ["rfnd_1", "rfnd_2"] }
+  const askedAbout = (records: readonly RecordedRefund[], ...asks: number[]) =>
+    heldFor(records, asks).map(({ refund_id }) => refund_id)
+
+  it("marks the refunds that an answer spoke of, and holds none of them when it said that the press was done", () => {
+    const [first, second, third] = three
+    expect(recordsTold(three, both, false, AT)).toEqual([
+      { ...first, told_at: AT },
+      { ...second, told_at: AT },
+      third,
+    ])
+  })
+
+  it("holds each that it told of in words for its own amount, and all of them for what they come to", () => {
+    const records = recordsTold(three, both, true, AT)
+    expect(records.map(({ told_at }) => told_at)).toEqual([AT, AT, undefined])
+    expect(askedAbout(records, 20_000)).toEqual(["rfnd_1"])
+    expect(askedAbout(records, 30_000)).toEqual(["rfnd_2"])
+    expect(askedAbout(records, 50_000)).toEqual(["rfnd_1", "rfnd_2"])
+    // The last part of a payment is a paisa less than what was typed: either is what is asked for.
+    expect(askedAbout(records, 29_999, 30_000)).toEqual(["rfnd_2"])
+    expect(askedAbout(records, 70_000)).toEqual([])
+    expect(askedAbout(records, 5_000)).toEqual([])
+  })
+
+  it("holds the rest of a refund that the bank failed for the whole of it too", () => {
+    const rest = { ...nothingElse, told: ["rfnd_1"], amounts: [50_000] }
+    const records = recordsTold(three, rest, true, AT)
+    expect([askedAbout(records, 20_000), askedAbout(records, 50_000)]).toEqual([
+      ["rfnd_1"],
+      ["rfnd_1"],
+    ])
+  })
+
+  it("lets go of those that the operator sent another beside, and of no other", () => {
+    const records = recordsTold(three, both, true, AT)
+    const another = { ...nothingElse, told: ["rfnd_3"], meant: ["rfnd_1"] }
+    const after = recordsTold(records, another, false, "2026-12-21T10:00:00.000Z")
+    expect(askedAbout(after, 20_000)).toEqual([])
+    expect(askedAbout(after, 30_000)).toEqual(["rfnd_2"])
+    expect(after[0]).toEqual({ ...three[0], told_at: AT })
+  })
+
+  it("holds nothing for one that Razorpay failed since", () => {
+    const [first, ...others] = recordsTold(three, both, true, AT)
+    expect(askedAbout([{ ...first!, status: "failed" }, ...others], 20_000)).toEqual([])
   })
 })
 
@@ -311,6 +461,139 @@ describe("neverSeen", () => {
     ]
     expect(neverSeen([last, first, ...others], 500)).toBe(last)
     expect(neverSeen(others, 500)).toBeUndefined()
+  })
+})
+
+describe("failedRefunds", () => {
+  const STANDS = { status: "pending" }
+  const failed = entry("rfnd_1", "ref_A", 500, "failed")
+
+  it("has what is still to go of one that Razorpay failed, until another under its receipt is on its way", () => {
+    const went = row("ref_A", 500)
+    expect(failedRefunds(STANDS, [went], [failed])).toEqual([{ row: went, left: 50_000 }])
+    const byHand = entry("rfnd_9", "ref_A", 300, "processed")
+    expect(failedRefunds(STANDS, [went], [failed, byHand])).toEqual([{ row: went, left: 20_000 }])
+    const again = entry("rfnd_2", "ref_A", 500)
+    expect(failedRefunds(STANDS, [went], [failed, again])).toEqual([])
+    // Razorpay's least refund is ₹1.
+    const nearly = entry("rfnd_9", "ref_A", 499.5, "processed")
+    expect(failedRefunds(STANDS, [went], [failed, nearly])).toEqual([])
+  })
+
+  it("has none that stands, that Razorpay refused, that nobody answered for, or that no record names", () => {
+    const rows = [
+      row("ref_B", 200),
+      row("ref_C", 300, { status: "failed", deleted_at: DAY }),
+      row("ref_D", 400, { status: "pending" }),
+      row("ref_E", 100),
+    ]
+    const recorded = [
+      entry("rfnd_2", "ref_B", 200, "processed"),
+      entry("rfnd_3", "ref_C", 300, "failed"),
+      entry("rfnd_4", "ref_D", 400, "failed"),
+    ]
+    expect(failedRefunds(STANDS, rows, recorded)).toEqual([])
+  })
+
+  it("names more that went back from the dashboard since, but of a cancelled order, whose money all goes back", () => {
+    const went = row("ref_A", 500)
+    const recorded = [failed, entry("rfnd_9", "rfnd_9", 700, "processed")]
+    expect(failedRefunds(STANDS, [went], recorded)).toEqual([
+      { row: went, left: 50_000, beside: 70_000 },
+    ])
+    expect(failedRefunds({ status: "canceled" }, [went], recorded)).toEqual([
+      { row: went, left: 50_000 },
+    ])
+  })
+})
+
+describe("wentBack", () => {
+  const paid = (refunds: RefundRow[], records: RecordedRefund[]) =>
+    wentBack(order([payment({ refunds, data: { attempt_id: ATTEMPT, refunds: records } })]))
+
+  it("is what a payment gave back, without what is still to go of a refund that Razorpay failed", () => {
+    const rows = [row("ref_A", 500), row("ref_B", 200)]
+    const [failed, stands] = [
+      entry("rfnd_1", "ref_A", 500, "failed"),
+      entry("rfnd_2", "ref_B", 200),
+    ]
+    expect(paid(rows, [stands])).toBe(70_000)
+    expect(paid(rows, [failed, stands])).toBe(20_000)
+    // The dashboard gave a part of it, and then the operator's press sent the rest.
+    const part = entry("rfnd_3", "ref_A", 300, "processed")
+    expect(paid(rows, [failed, stands, part])).toBe(50_000)
+    expect(paid(rows, [failed, stands, part, entry("rfnd_4", "ref_A", 200)])).toBe(70_000)
+    expect(paid(rows.slice(0, 1), [failed])).toBe(0)
+  })
+})
+
+describe("failureOf", () => {
+  it("is the refund at Razorpay that failed last under the row's receipt, whatever the dashboard gave after it", () => {
+    const recorded = [
+      entry("rfnd_1", "ref_A", 500, "failed"),
+      entry("rfnd_2", "ref_B", 500, "failed"),
+      entry("rfnd_3", "ref_A", 500, "failed"),
+      entry("rfnd_4", "ref_A", 200, "processed"),
+    ]
+    expect(failureOf(row("ref_A", 500), recorded)).toBe("rfnd_3")
+  })
+})
+
+describe("isStillUnsent", () => {
+  const STANDS = { status: "pending" }
+  const unsent = { receipt: "ref_A", amount_paise: 50_000, asked_at: DAY }
+  const after = at("21T09:01")
+  const waits = (...refunds: RefundRow[]) => isStillUnsent(STANDS, payment({ refunds }), unsent)
+
+  it("is so until a refund of its amount goes after it, whoever makes that", () => {
+    expect(waits()).toBe(true)
+    expect(waits(row("ref_B", 500, { created_at: after }))).toBe(false)
+    // One that went before it, one of another amount, and one that didn't go.
+    expect(waits(row("ref_B", 500, { created_at: PLACED }))).toBe(true)
+    expect(waits(row("ref_B", 499.99, { created_at: after }))).toBe(true)
+    const refused = { status: "failed", deleted_at: after, created_at: after }
+    expect(waits(row("ref_B", 500, refused))).toBe(true)
+    expect(waits(row("ref_B", 500, { status: "pending", created_at: after }))).toBe(true)
+  })
+
+  it("isn't so once it was asked for again under its receipt, while nobody knows what became of it too", () => {
+    const again = { idempotency_key: "ref_A", created_at: after }
+    expect(waits(row("ref_B", 500, again))).toBe(false)
+    expect(waits(row("ref_B", 500, { ...again, status: "pending" }))).toBe(false)
+    const refused = { ...again, status: "failed", deleted_at: after }
+    expect(waits(row("ref_B", 500, refused))).toBe(true)
+  })
+
+  it("isn't so of a cancelled order, or once less is left than Razorpay refunds", () => {
+    expect(isStillUnsent({ status: "canceled" }, payment(), unsent)).toBe(false)
+    expect(waits(row("ref_B", 1597.5, { created_at: after }))).toBe(false)
+    expect(waits(row("ref_B", 1597, { created_at: after }))).toBe(true)
+  })
+})
+
+describe("ordersToTellOf", () => {
+  const DUE = at("22T09:00")
+  const told = (told_at: Date | null, looked: Date | null, now: Date) =>
+    ordersToTellOf(
+      [{ order_id: "order_1", told_at }],
+      new Map(looked ? [["order_1", looked]] : []),
+      now
+    )
+
+  it("has one that was told a day ago, and one that never was, however long the refund is there", () => {
+    expect(told(DAY, DAY, at("22T08:57"))).toEqual([])
+    // A run can start a moment sooner than a day after the last.
+    expect(told(DAY, DAY, at("22T08:58"))).toEqual(["order_1"])
+    expect(told(DAY, null, at("31T09:00"))).toEqual(["order_1"])
+    expect(told(null, null, DAY)).toEqual(["order_1"])
+  })
+
+  it("leaves one for an hour after a look that told nothing though it was due", () => {
+    expect(told(DAY, DUE, at("22T09:05"))).toEqual([])
+    expect(told(DAY, DUE, at("22T10:00"))).toEqual(["order_1"])
+    expect(told(null, DAY, at("21T09:05"))).toEqual([])
+    // A look from before it was due was at something else.
+    expect(told(DAY, at("22T08:30"), DUE)).toEqual(["order_1"])
   })
 })
 
@@ -486,6 +769,86 @@ describe("refundsToFinish", () => {
     const looked = new Map([["order_1", new Date(DAY.getTime() + HOUR)]])
     const now = new Date(DAY.getTime() + 3 * HOUR)
     expect(refundsToFinish([owed, other], looked, now)).toEqual(["order_2", "order_1"])
+  })
+})
+
+describe("isStillLookedAt", () => {
+  const from = (days: number, hours = 0) => new Date(DAY.getTime() + (days * 24 + hours) * HOUR)
+  const cancelled = (over: Partial<RefundPayment> = {}) =>
+    order([payment(over)], { status: "canceled", canceled_at: DAY })
+
+  it("is so for the 30 days in which the job looks at what a cancelled order kept", () => {
+    expect(isStillLookedAt(cancelled(), from(0))).toBe(true)
+    expect(isStillLookedAt(cancelled(), from(30))).toBe(true)
+    expect(isStillLookedAt(cancelled(), from(30, 1))).toBe(false)
+  })
+
+  it("isn't so for longer of a payment that was captured after the cancellation: the job finds the order by that", () => {
+    const late = cancelled({ captured_at: from(2) })
+    expect(isStillLookedAt(late, from(30))).toBe(true)
+    expect(isStillLookedAt(late, from(31))).toBe(false)
+  })
+
+  it("is so again once a press after that had no answer, and not once a part of it went", () => {
+    const pressed = (status: string) => {
+      const [created_at, updated_at] = [from(40), from(40)]
+      const data = { attempt_id: ATTEMPT, refunds: [entry("rfnd_1", "ref_A", 500, "processed")] }
+      const refunds = [row("ref_A", 500, { status, created_at, updated_at })]
+      const transactions = [transaction("ref_A", 500)]
+      return { ...cancelled({ refunds, data }), transactions }
+    }
+    expect(isStillLookedAt(pressed("pending"), from(41))).toBe(true)
+    expect(isStillLookedAt(pressed("succeeded"), from(41))).toBe(false)
+  })
+})
+
+describe("isSettledReturn", () => {
+  const line = (detail: object) => ({ detail })
+  const settled = (outstanding: number, ...lines: ReturnType<typeof line>[]) =>
+    isSettledReturn({ summary: { pending_difference: outstanding } }, lines)
+
+  it("is an order whose pieces came back, whole or damaged, and that owes its shopper nothing more", () => {
+    expect(settled(0, line({ return_received_quantity: 1 }))).toBe(true)
+    expect(settled(0, line({}), line({ return_dismissed_quantity: 1 }))).toBe(true)
+    // The shopper owes for a piece that an edit added.
+    expect(settled(1499, line({ return_received_quantity: 1 }))).toBe(true)
+  })
+
+  it("isn't one that still owes for them, but for less than a paisa of a refund's own rounding", () => {
+    expect(settled(-1499, line({ return_received_quantity: 1 }))).toBe(false)
+    expect(settled(-0.01, line({ return_received_quantity: 1 }))).toBe(false)
+    expect(settled(-0.0033, line({ return_received_quantity: 1 }))).toBe(true)
+  })
+
+  it("isn't one of which no piece came back: none asked back, one on its way, or one that a claim writes off", () => {
+    expect(settled(0, line({ return_requested_quantity: 1 }))).toBe(false)
+    expect(settled(0, line({ written_off_quantity: 1 }))).toBe(false)
+    expect(settled(0, line({ return_received_quantity: 0, return_dismissed_quantity: 0 }))).toBe(
+      false
+    )
+    expect(isSettledReturn({ summary: null }, [null, {}])).toBe(false)
+  })
+})
+
+// ADR 0206: what the operator is told that a shopper waits for goes by it.
+describe("owedNow", () => {
+  const owed = (outstanding: number, credited: number, return_requested_total = 0) =>
+    owedNow(
+      { summary: { pending_difference: outstanding }, credit_lines: [{ amount: credited }] },
+      [{ return_requested_total }]
+    )
+
+  it("is what Admin offers, less what went back before and the pieces that aren't here yet", () => {
+    expect(owed(-1499, 0)).toBe(149_900)
+    expect(owed(-1499, 500)).toBe(99_900)
+    expect(owed(-1499, 1499)).toBe(0)
+    expect(owed(-2998, 0, 1499)).toBe(149_900)
+  })
+
+  it("is nothing for an order that owes nothing, or that its shopper owes for", () => {
+    expect(owed(0, 500)).toBe(0)
+    expect(owed(1499, 0)).toBe(0)
+    expect(owedNow({ summary: null }, [])).toBe(0)
   })
 })
 

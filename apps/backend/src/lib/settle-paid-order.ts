@@ -14,9 +14,9 @@ import type { Run } from "./tries"
  * into a refund, and it tells the operator of a payment beside the one that made the order. An
  * attempt that has ended is looked at too. A payment that no attempt names is told to the operator.
  *
- * Settle asks Razorpay what was paid, and believes no delivery. When it can't ask, this throws, and
- * is tried again: the job comes back to an open attempt within minutes, but to one that has ended
- * only once.
+ * Settle asks Razorpay what was paid, and believes no delivery. When it can't ask, or can't decide yet,
+ * this throws, and is tried again: the job comes back to an open attempt within minutes, but to one that
+ * has ended only once.
  */
 export async function settlePaidOrder(
   container: MedusaContainer,
@@ -33,7 +33,8 @@ export async function settlePaidOrder(
       input: { attempt_id, place_cod_order: false, closed_too: true },
     })
     if (result.unread) {
-      const why = "Razorpay couldn't be asked about a payment that it told the store of"
+      const why =
+        "Nothing is decided yet of a payment that Razorpay told the store of: it couldn't be asked, or a cash order of the same bag is being placed"
       throw new MedusaError(MedusaError.Types.UNEXPECTED_STATE, why)
     }
   } catch (error) {

@@ -50,7 +50,7 @@ After a crash, settle's next try follows the same rule, on whichever backend. It
 
 Medusa writes a piece's price on the bag's line as the piece goes in, and keeps it there. A bag can wait for weeks, and the sale it was filled in, or the piece itself, can be gone by then.
 
-- **`/bag` and `/checkout` show today's price as they open**, by the owner's decision of 24 December 2026, and so does the drawer after an add. The page asks `POST /store/carts/:id/today`, which brings a bag that nobody is paying for to today's prices, promotions and delivery, and answers it (`open-bag.ts`). It writes nothing while nothing moved. The page waits a second and a half for it at the most, and else shows the bag as it stands. This is for the shopper's eyes. Pay's own look, the next one, is the rule, and it goes through at the total that the page showed.
+- **`/bag` and `/checkout` show today's price as they open**, by the owner's decision of 24 December 2026, and so does the drawer after an add. The page asks `POST /store/carts/:id/today`, which brings a bag that nobody is paying for to today's prices, promotions and delivery, and answers it (`open-bag.ts`). It writes nothing while nothing moved. The page waits a second and a half for it at the most, and else shows the bag as it stands. The checkout has it look for a payment too, since ADR 0196. This is for the shopper's eyes. Pay's own look, the next one, is the rule, and it goes through at the total that the page showed.
 - **Opening a page never ends a payment.** Medusa ends a payment whose bag comes to another total, so a bag with a hold that runs, in whatever tab, keeps its prices. After the hold it keeps them while Razorpay has a payment for it that the bank hasn't answered or that it holds, or can't say. The look and the write happen under the cart's lock, where a hold that Pay started meanwhile is seen. The page that waits for a payment asks for nothing here.
 - **Beside a piece that the shop took off**, the page shows the others at today's price, and says of that one what it says today.
 - **The start brings the bag to today's prices**, dearer or cheaper, beside its look at the promotions and under the same lock, online and in cash (`bring-bag-to-date.ts`). Medusa's own workflow writes them, and works the GST, the promotions and the delivery out from them. The press is refused with `total_changed`, once. The page's words and its summary name the new total, which the storefront reads after the refusal, and the next press goes through at it.
@@ -66,6 +66,7 @@ Medusa writes a piece's price on the bag's line as the piece goes in, and keeps 
 - A fixed amount off the order is shared the same way: ₹100 off three pieces is ₹33.33 on each.
 - A piece added to a line costs what the others do when the promotion is a percentage, as far as the promotion's maximum quantity goes. A fixed amount isn't given a second time. Nor is Buy X Get Y, whose free piece takes others to go with it, or a promotion that is given once in an order, since another line may have had it.
 - **No edit moves a piece to another GST rate.** An added piece costs the full price once its discount is spent, which can lift what each costs past ₹2,625, where apparel goes from 5% to 18% (ADR 0117), while the order keeps the tax lines that it was placed with. Such a number is refused in words, at its route and again at Confirm, by the rates of the day the order was placed, and the shopper orders the other pieces in an order of their own (`lib/edited-gst.ts`).
+- **No edit takes a cash order past ₹5,000**, at the same two places (ADR 0208).
 - **No change of an order works its promotions out again.** Medusa does so on its switch "Carry over promotions", which Admin's claim and exchange forms have. With 20% off that had ended since, a piece of ₹800 that came back gave ₹400, and the page asked the shopper for ₹600. Switched on it is refused, on an edit and a return too (`lib/shut-routes.ts`).
 - **The page names what an edit changed.** "Pieces taken out" is what was paid for pieces that are no longer in the order, over the total that was paid, with the refund under it. "Not paid yet" is what an added piece still costs. Until now that was passed off as a discount, which ADR 0192 names among its consequences.
 - A line shows the pieces that were bought and what was paid for them, though some came back since. The refund says the rest.
@@ -82,7 +83,7 @@ Your orders names it in its place, by its number, and says to message the store.
 
 ## A payment that goes back says so in view
 
-"Your bag changed while you paid" stood under Pay, and at 1,280 by 900 px partly below the screen. The focus stays on Pay, as before. The words now scroll into view with it, as a warning notice, and describe Pay for a screen reader.
+"Your bag changed while you paid" stood under Pay, and at 1,280 by 900 px partly below the screen. The focus stays on Pay, as before. The words now scroll into view with it, as a warning notice, and describe Pay for a screen reader. Since ADR 0204 every answer under Pay and Place order comes into view.
 
 ## Considered options
 
@@ -98,10 +99,10 @@ Your orders names it in its place, by its number, and says to message the store.
 
 - Reading a bag asks Medusa for the cart's sums beside its delivery, at the same time. The first add of a bag writes the delivery too, one request more.
 - Opening `/bag` or `/checkout` asks the backend one more thing at the bag's page and nothing more at the checkout, where the ask takes the place of the cart's read. A bag that nothing moved on is written nothing. A second or later piece's add asks once more, for the drawer.
-- A price that moves while a page stands open shows at its next opening, and Pay says it before that. A page that Back shows again from the browser's memory is the one it was.
+- A price that moves while a page stands open shows at its next opening, and Pay says it before that. A page that Back shows again from the browser's memory is the one it was, but for a checkout whose payment window had opened (ADR 0196).
 - A browser that fetches a page ahead of the shopper, as Chrome can from its address bar, has the bag as it stands, so nothing is written for a page that nobody may see.
 - The start asks whether Medusa sells a piece, not the publish gate. A piece that is published and that the gate hides, such as one whose facts were emptied, can still be ordered from a bag that has it.
 - An order that was edited before this release keeps the discount that Medusa left on it, until it is edited again.
 - `POST /admin/order-edits/:id/items/item/:item_id` and `POST /admin/order-edits/:id/confirm` are the store's own files: look at them when Medusa is upgraded, with the two routes of ADR 0191.
-- Adding a new piece with Edit order, and an exchange or a claim with a replacement, still answer an error before any money moves (ADR 0117).
+- Until 25 December 2026 a new piece that Edit order added answered an error, and so did one on an exchange or a claim. ADR 0208 says what became of each.
 - A promotion's budget isn't given back when its order is cancelled, which is Medusa's own rule.

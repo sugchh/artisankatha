@@ -14,9 +14,12 @@ import { FetchError } from "@medusajs/js-sdk"
 import { headers } from "next/headers"
 import type { ZodType } from "zod"
 
+import { isUnauthorized } from "@/lib/ended-session"
 import { keepError } from "@/lib/hidden-errors"
 import { medusa } from "@/lib/medusa/sdk"
 import { isOrderLinkToken } from "@/lib/order"
+
+export { isUnauthorized }
 
 /**
  * How long a read waits for Medusa's answer (ADR 0032). A backend that accepts the connection and
@@ -29,8 +32,9 @@ export const READ_DEADLINE_MS = 10_000
 /**
  * How long a page that opens waits for an answer it can do without. The bag's page and the checkout
  * wait so for the backend to bring the bag up to date, and then show it as it stands (ADR 0194): the
- * backend itself waits a second at the most for a bag that something else has. Reset waits so to hear
- * what became of its link, and then shows its form (ADR 0215). So no page is slow or fails for it.
+ * backend itself waits a second at the most for a bag that something else has, and beside that for
+ * Razorpay to say whether it is paid for (ADR 0196). Reset waits so to hear what became of its link,
+ * and then shows its form (ADR 0215). So no page is slow or fails for it.
  */
 export const OPENING_DEADLINE_MS = 1_500
 
@@ -166,11 +170,6 @@ export function isNotFound(error: unknown): boolean {
 /** Whether a call was refused by one of the backend's limits on tries (ADR 0091). */
 export function isRateLimited(error: unknown): boolean {
   return error instanceof FetchError && error.status === 429
-}
-
-/** Whether a read failed because Medusa no longer accepts the shopper's token. */
-export function isUnauthorized(error: unknown): boolean {
-  return error instanceof FetchError && error.status === 401
 }
 
 /** Whether Medusa answered a call with a refusal, any 4xx, rather than failing to answer it. */

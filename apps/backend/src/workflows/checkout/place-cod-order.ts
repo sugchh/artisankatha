@@ -14,10 +14,10 @@ import { startPaymentAttemptWorkflow } from "./start-payment-attempt"
 
 // A cash-on-delivery order in one request (ADR 0100, ADR 0137): the start, the same hold a payment
 // online takes, with the cash rules, then settle, which completes the cart with the cash session
-// authorised and converts the attempt. Razorpay is never asked. The answer is the converted
-// attempt. A failure after the start and before the order exists gives the attempt up, so its hold
-// stops counting at once, and answers the refusal. The security check runs before it, on the route
-// (ADR 0135).
+// authorised and converts the attempt. Razorpay is never asked here: the route has looked for a payment
+// online of the same bag by then (ADR 0196). The answer is the converted attempt. A failure after the
+// start and before the order exists gives the attempt up, so its hold stops counting at once, and
+// answers the refusal. The security check runs before it, on the route (ADR 0135).
 
 export type PlaceCodOrderInput = Readonly<{
   cart_id: string

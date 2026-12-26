@@ -6,6 +6,7 @@ import {
   type RazorpayApi,
   type RazorpayPayment,
   type RazorpayRefund,
+  type RefundSpeed,
 } from "./client"
 import type { RazorpayAccount } from "./service"
 
@@ -16,8 +17,15 @@ export const RecordedRefund = z.object({
   amount: z.number().int(),
   status: z.string(),
   utr_or_arn: z.string().nullable(),
+  /** When Razorpay made it, in seconds, by its own clock. */
+  created_at: z.number().optional(),
   /** When a press of Admin's Refund was answered about it, if one was (lib/order-refunds.ts). */
   told_at: z.string().optional(),
+  /**
+   * The amounts, in paise, that a press is asked about since that answer was in words. They stay until the
+   * operator sends another on purpose (`heldFor`, lib/refund-work.ts).
+   */
+  held_for: z.array(z.number().int()).optional(),
 })
 
 export type RecordedRefund = z.infer<typeof RecordedRefund>
@@ -160,27 +168,43 @@ const ANOTHER_IS_THERE = /duplicate receipt|invalid request sent/i
  * number of the try. Razorpay takes a receipt once, and nobody could learn whether one that failed
  * frees its receipt: test mode never fails a refund.
  *
+ * `besides` names the refunds under the receipt, by Razorpay's ids, that went for another part of it and
+ * that the caller has counted: none of them is this one.
+ *
+ * It goes at normal speed, unless the payment made no order: that one's caller asks for `optimum` (ADR
+ * 0199). One that is found under its receipt keeps the speed that it was made with.
+ *
  * `beforeMaking` is told what Razorpay holds just before a refund is made, and stops it by throwing.
  */
 export async function refundOnce(
   api: RazorpayApi,
   paymentId: string,
-  refund: Readonly<{ amount: number; receipt: string; notes: Readonly<Record<string, string>> }>,
+  {
+    speed = "normal",
+    besides = [],
+    ...refund
+  }: Readonly<{
+    amount: number
+    receipt: string
+    notes: Readonly<Record<string, string>>
+    speed?: RefundSpeed
+    besides?: readonly string[]
+  }>,
   beforeMaking: (held: readonly RazorpayRefund[]) => Promise<void> = async () => {}
 ): Promise<RazorpayRefund> {
   const under = (one: RazorpayRefund) => isUnder(refund.receipt, one)
   const madeIn = (held: readonly RazorpayRefund[]) =>
-    held.find((one) => under(one) && one.status !== "failed")
+    held.find((one) => under(one) && one.status !== "failed" && !besides.includes(one.id))
 
   const held = await api.paymentRefunds(paymentId)
   const made = madeIn(held)
   if (made) return made
   await beforeMaking(held)
 
-  const failed = held.filter(under).length
-  const receipt = failed > 0 ? `${refund.receipt}_${failed + 1}` : refund.receipt
+  const tries = held.filter(under).length
+  const receipt = tries > 0 ? `${refund.receipt}_${tries + 1}` : refund.receipt
   try {
-    return await api.refund(paymentId, { ...refund, receipt, speed: "optimum" })
+    return await api.refund(paymentId, { ...refund, receipt, speed })
   } catch (error) {
     if (!(error instanceof RazorpayError)) throw error
     const now = await api.paymentRefunds(paymentId).catch(() => null)

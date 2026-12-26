@@ -1,3 +1,5 @@
+import { formatINR, type Paise } from "./money"
+
 // The payment attempt's words (CONTEXT.md: "Payment attempt", "Payment hold"), named once for the
 // backend's table, its workflows and the storefront's reading of an attempt (ADR 0137). Pressing
 // Pay holds the pieces being paid for PAYMENT_HOLD_MINUTES; a bag alone holds nothing. The sentence
@@ -59,12 +61,22 @@ export function attemptMaySettle(
 export const REFUND_STATUSES = ["pending", "processed", "failed"] as const
 export type RefundStatus = (typeof REFUND_STATUSES)[number]
 
-// Why the store gives a payment back that made no order (ADR 0138, ADR 0190): the bag, its address or
-// the way to pay changed while the shopper paid; a piece was gone when the payment came; or the store
-// couldn't make the order, though nothing the shopper did was in its way. The shopper's email and the
-// checkout word it.
-export const REFUND_REASONS = ["bag_changed", "unavailable", "order_not_made"] as const
+// Why the store gives a payment back that made no order (ADR 0138, ADR 0190): the bag or its address
+// changed while the shopper paid, or Pay was pressed again; the bag became a cash order (ADR 0205); a piece
+// was gone when the payment came; or the store couldn't make the order, though nothing the shopper did was
+// in its way. The shopper's email and the storefront word it.
+export const REFUND_REASONS = [
+  "bag_changed",
+  "paid_in_cash_instead",
+  "unavailable",
+  "order_not_made",
+] as const
 export type RefundReason = (typeof REFUND_REASONS)[number]
+
+/** Why a payment goes back whose bag became a cash order, in its email and on the payment-confirming page (ADR 0205). */
+export function paidInCashSentence(amount: Paise): string {
+  return `You chose cash on delivery after paying online, so we're refunding your ${formatINR(amount)} online payment.`
+}
 
 // How long a refund takes to reach the account it came from at Razorpay's normal speed, which an
 // optimum-speed refund falls back to: every sentence about money coming back states it, on the

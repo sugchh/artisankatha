@@ -8,6 +8,7 @@ import { courierStatusFamily, type CourierEvent } from "../modules/logistics/tra
 import {
   afterFailure,
   isDue,
+  isSameScan,
   waitingScans,
   withScan,
   type WaitingScan,
@@ -18,7 +19,14 @@ import { goOnWithParcel } from "./courier-booking"
 import { causeOf } from "./errors"
 import type { FollowUpTry } from "./finish-follow-ups"
 import { isUnderWay, runUnderLock } from "./locks"
-import { openChangeOf } from "./open-changes"
+import {
+  shipmentByOrder,
+  takeAwb,
+  tellOfAnotherAwb,
+  tellOfOwnParcel,
+  type NoShipment,
+} from "./new-awb"
+import { isEmptyReceive, openChanges } from "./open-changes"
 import { underParcelLock } from "./parcel-marks"
 import { reportFailure } from "./report"
 
@@ -28,7 +36,8 @@ import { reportFailure } from "./report"
 // can't be taken stays: the operator has a change of the order open, beside which Medusa writes neither
 // a parcel's leaving nor its arrival, or the database, or Shiprocket's tracking, doesn't answer, or the
 // backend died. The follow-up job takes it once it can. The operator is told of each once, as
-// `courier_event_failed`, and once more when the store gives it up.
+// `courier_event_failed`, and once more when the store gives it up. What a scan is whose AWB no shipment
+// has, lib/new-awb.ts says.
 
 const logistics = (container: MedusaContainer) =>
   container.resolve<LogisticsModuleService>(LOGISTICS_MODULE)
@@ -47,26 +56,29 @@ export async function takeScan(
   waits: readonly number[] = KEEP_AGAIN_MS
 ): Promise<void> {
   const kept = await keep(container, event, waits)
-  if (!kept) {
-    // A parcel that the store never booked changes nothing.
-    const { result } = await applyTrackingEventWorkflow(container).run({ input: event })
-    loggerOf(container).info(`courier event ${result.outcome} awb=${event.awb}`)
+  if (typeof kept === "string") {
+    loggerOf(container).info(`courier event ${kept} awb=${event.awb}`)
+    if (kept === "unknown_awb") await tellOfOwnParcel(container, event)
     return
   }
   for (const one of kept.scans) await tryScan(container, kept.row, one)
 }
 
-/** Keeps a scan on its shipment, or answers null for one of a parcel that the store never booked. */
+/**
+ * Keeps a scan on its shipment, which its AWB names, or else its order at Shiprocket, for a parcel that
+ * another courier took (ADR 0207). Any other is kept nowhere, and the answer says why.
+ */
 async function keep(
   container: MedusaContainer,
-  { awb, label, timestamp }: CourierEvent,
+  { awb, label, timestamp, order }: CourierEvent,
   [wait, ...later]: readonly number[],
   received = now().toISOString()
-): Promise<{ row: ShipmentRow; scans: WaitingScan[] } | null> {
+): Promise<{ row: ShipmentRow; scans: WaitingScan[] } | NoShipment> {
   try {
-    const [row] = await logistics(container).listShipments({ awb })
-    if (!row) return null
-    const scan = { label, timestamp, received }
+    const [own] = await logistics(container).listShipments({ awb })
+    const row = own ?? (await shipmentByOrder(container, awb, order))
+    if (typeof row === "string") return row
+    const scan = { label, timestamp, received, ...(own ? {} : { awb }) }
     return { row, scans: await change(container, row, (kept) => withScan(kept, scan)) }
   } catch (cause) {
     if (wait === undefined) {
@@ -76,7 +88,7 @@ async function keep(
       )
     }
     await new Promise((resolve) => setTimeout(resolve, wait))
-    return keep(container, { awb, label, timestamp }, later, received)
+    return keep(container, { awb, label, timestamp, order }, later, received)
   }
 }
 
@@ -90,15 +102,19 @@ export async function takeWaitingScans(
   const waiting = { scans_waiting: { $ne: null } } as object
   for (const row of await logistics(container).listShipments(waiting)) {
     const due = waitingScans(row.scans_waiting).filter((scan) => isDue(scan, at))
-    if (due.length === 0 || (await openChangeOf(container, row.order_id))) continue
+    if (due.length === 0 || (await waitsForChange(container, row.order_id))) continue
     for (const scan of due) {
       if (now().getTime() - at.getTime() > until) return tries
       const outcome = await tryScan(container, row, scan)
-      tries.push({ key: `scan:${row.awb}:${scan.label}`, outcome })
+      tries.push({ key: `scan:${scan.awb ?? row.awb}:${scan.label}`, outcome })
     }
   }
   return tries
 }
+
+/** Whether an order has a change open that its scans wait for: any but a receive with no piece in it. */
+const waitsForChange = async (container: MedusaContainer, orderId: string): Promise<boolean> =>
+  (await openChanges(container, orderId)).some((change) => !isEmptyReceive(change))
 
 /** Takes a scan, and lets go of it, or keeps it for the job. */
 async function tryScan(
@@ -107,24 +123,37 @@ async function tryScan(
   scan: WaitingScan
 ): Promise<FollowUpTry["outcome"]> {
   const logger = loggerOf(container)
-  const awb = row.awb!
+  const awb = scan.awb ?? row.awb!
   const instead = (left: WaitingScan | null) =>
     change(container, row, (kept) =>
-      kept.flatMap((one) => (one.label === scan.label ? (left ?? []) : one))
+      kept.flatMap((one) => (isSameScan(one, scan) ? (left ?? []) : one))
     )
   try {
-    const input = { awb, label: scan.label, timestamp: scan.timestamp, received: scan.received }
-    const family = courierStatusFamily(scan.label)
-    const { result } = await underParcelLock(container, row.order_id, undefined, async () => {
-      // The courier has the parcel, so whatever a run left halfway goes on forwards.
-      const went = family !== null && family !== "cancelled"
-      const scope = went ? await goOnWithParcel(container, row.order_id) : container
-      return applyTrackingEventWorkflow(scope).run({ input })
-    })
-    logger.info(`courier event ${result.outcome} awb=${awb}`)
-    if (result.undelivered) {
+    const { label, timestamp, received } = scan
+    const family = courierStatusFamily(label)
+    const { parcel, result } = await underParcelLock(
+      container,
+      row.order_id,
+      undefined,
+      async () => {
+        // Read again: another scan can have changed the parcel's AWB since this one was kept.
+        const parcel = await takeAwb(container, row.id, scan.awb)
+        if (parcel.is !== "own") return { parcel, result: null }
+        // The courier has the parcel, so whatever a run left halfway goes on forwards.
+        const went = family !== null && family !== "cancelled"
+        const scope = went ? await goOnWithParcel(container, row.order_id) : container
+        const input = { awb: parcel.awb, label, timestamp, received }
+        const { result } = await applyTrackingEventWorkflow(scope).run({ input })
+        return { parcel, result }
+      }
+    )
+    logger.info(`courier event ${result?.outcome ?? `${parcel.is}_awb`} awb=${awb}`)
+    if (parcel.is === "another") {
+      await tellOfAnotherAwb(container, row, { awb, label }, parcel.has)
+    }
+    if (result?.undelivered) {
       const why = "The courier brought the parcel back to the warehouse after it had said delivered"
-      reportFailure(logger, "delivered_then_returned", { order_id: result.order_id, awb }, why)
+      reportFailure(logger, "delivered_then_returned", { order_id: row.order_id, awb }, why)
     }
   } catch (cause) {
     if (isUnderWay(cause)) return "under_way"
@@ -149,12 +178,12 @@ async function tryScan(
  */
 async function change(
   container: MedusaContainer,
-  { id, awb }: ShipmentRow,
+  { id }: ShipmentRow,
   to: (kept: WaitingScan[]) => WaitingScan[]
 ): Promise<WaitingScan[]> {
   const run = await runUnderLock(
     container,
-    `scans:${awb}`,
+    `scans:${id}`,
     { timeout: 30, expire: 60 },
     async () => {
       const { scans_waiting } = await logistics(container).retrieveShipment(id)
@@ -166,6 +195,6 @@ async function change(
       return scans
     }
   )
-  if (run.held) throw new Error(`the scans of a parcel are held by another run awb=${awb}`)
+  if (run.held) throw new Error(`the scans of a parcel are held by another run shipment=${id}`)
   return run.answer
 }

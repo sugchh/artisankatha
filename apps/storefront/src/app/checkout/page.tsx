@@ -3,12 +3,14 @@ import {
   COD_TURNSTILE_ACTION,
   STATE_CHOICES,
   RAZORPAY,
+  cashRefusedAlone,
   customerMessage,
   formatINR,
   isPayable,
   pieces,
 } from "@artisankatha/shared"
 import type { Metadata } from "next"
+import { headers } from "next/headers"
 import Link from "next/link"
 import { redirect } from "next/navigation"
 
@@ -17,13 +19,16 @@ import { POLICY_LINKS } from "@/components/layout/navigation"
 import { recheckSessionPath } from "@/lib/auth-return-path"
 import { bagCashOffer, waysToPay } from "@/lib/cash"
 import { checkoutChoice, codBeforePin, finishedSections } from "@/lib/checkout"
+import { confirmingPagePath } from "@/lib/confirming"
 import { readBagFacts, readCheckout, readPayments } from "@/lib/data/checkout"
 import { readDelivery } from "@/lib/data/delivery"
 import { readOnlineClosed } from "@/lib/data/online-payment"
 import { readSavedPinAnswer } from "@/lib/data/saved-pin"
 import { readPauseNotice } from "@/lib/data/storefront"
 import { formatFee, orderTotal } from "@/lib/delivery"
+import { noneOnceEnded } from "@/lib/ended-session"
 import { env } from "@/lib/env"
+import { payingInside } from "@/lib/in-app-browser"
 import { pageContainer, tallSmallLink } from "@/lib/layout"
 import { onlineClosedWords } from "@/lib/pay-limits"
 
@@ -42,7 +47,7 @@ export default async function CheckoutPage() {
   // Five reads. The delivery's alone waits for another: the bag comes to today's prices as it is read,
   // and the delivery's price follows from them (ADR 0194).
   const opened = readCheckout("today")
-  const deliveryAfter = opened.then(() => readDelivery())
+  const deliveryAfter = opened.then(() => readDelivery()).catch(noneOnceEnded)
   const reads = [opened, deliveryAfter, readPayments(), readPauseNotice()] as const
   const [checkout, delivery, payments, pauseNotice, closed] = await Promise.all([
     ...reads,
@@ -50,6 +55,8 @@ export default async function CheckoutPage() {
   ])
   // Checking out needs an account, and something to buy.
   if (!checkout) redirect(recheckSessionPath("/checkout"))
+  // Paid for already, as when the browser closed at the bank: that page opens the order (ADR 0196).
+  if (checkout.paidAttempt) redirect(confirmingPagePath(checkout.paidAttempt))
   const { customer, bag, address, saved } = checkout
   if (!bag || bag.count === 0) redirect("/bag")
   const { account, defaults, pincode } = checkoutChoice(address, customer, saved)
@@ -72,9 +79,16 @@ export default async function CheckoutPage() {
   const canPay = due !== null && !isFree && waysToPay(payments, due).length > 0
   const offers = (id: string) => payments.some((payment) => payment.id === id)
   const cash = bagCashOffer(due ?? bag.subtotal, facts)
-  // Why the shopper can't pay online just now (ADR 0195). Without cash too, the bag can't be ordered.
+  // Why the shopper can't pay online just now (ADR 0195). Without cash too, the bag can't be ordered, and
+  // the page says why for each way to pay (ADR 0204).
   const onlineClosed = offers(RAZORPAY) ? onlineClosedWords(bag.count, closed, new Date()) : null
   const noOrder = offers(CASH_ON_DELIVERY) && cash.eligible ? null : onlineClosed
+  const noCash =
+    noOrder && offers(CASH_ON_DELIVERY) && !cash.eligible ? cashRefusedAlone(cash.reason) : null
+  const paymentOpen = closed?.reason === "payment_open"
+  // Instagram or Facebook, where Razorpay's window may not open (ADR 0212). The page is drawn for each
+  // request anyway, since it holds the shopper's bag, so nothing leaves the cache for this read.
+  const payingIn = payingInside((await headers()).get("user-agent"))
   // Cash on delivery's security check, where the store has a site key (ADR 0135).
   const siteKey = env().public.turnstileSiteKey
   return (
@@ -113,6 +127,8 @@ export default async function CheckoutPage() {
           </dl>
         </section>
         <CheckoutForm
+          // Next keeps the form as it draws the page again, and what one shopper typed is never another's.
+          key={customer.id}
           defaults={defaults}
           finished={finishedSections(address, customer.email)}
           initialLookup={initialLookup}
@@ -120,6 +136,7 @@ export default async function CheckoutPage() {
           account={account}
           labels={canPay && !noOrder ? { pay: `Pay ${total}`, place: "Place order" } : null}
           noOrder={isFree ? customerMessage("nothing_to_pay") : noOrder}
+          noCash={isFree ? null : noCash}
           delivery={delivery ? { name: delivery.name, fee: formatFee(delivery.fee) } : null}
           choices={{
             online: offers(RAZORPAY) ? "A secure payment window opens over this page." : null,
@@ -127,11 +144,16 @@ export default async function CheckoutPage() {
             cod: offers(CASH_ON_DELIVERY) ? `Pay ${total} in cash when the parcel comes.` : null,
             codFee: "No extra fee",
           }}
-          codBeforePin={codBeforePin(cash)}
+          codBeforePin={codBeforePin(cash, !paymentOpen)}
+          paymentOpen={paymentOpen}
+          payingIn={payingIn}
           pauseNotice={pauseNotice}
           agreement={<Agreement />}
           turnstile={siteKey ? { siteKey, action: COD_TURNSTILE_ACTION } : null}
         >
+          {/* The bag that this page was drawn from. The browser may hold another by the time of a press,
+              which another tab filled, and this page never pays for that one (ADR 0203). */}
+          <input type="hidden" name="bag" value={bag.id} />
           {/* The total this page shows. Place order sends it, and the store refuses the order when
               the bag comes to another (ADR 0100). */}
           {due === null ? null : <input type="hidden" name="total" value={due} />}

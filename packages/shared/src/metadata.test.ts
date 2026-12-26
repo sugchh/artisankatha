@@ -263,4 +263,15 @@ describe("OrderMetaV1 and readOrderMeta", () => {
     expect(readOrderMeta({ ...copied, cod_confirmed_at: "this morning" })).toBeUndefined()
     expect(readOrderMeta(null)).toBeUndefined()
   })
+
+  // The store's own (ADR 0205).
+  it("reads what had gone back before the order was cancelled, and keeps the attempt when that is malformed", () => {
+    expect(readOrderMeta({ ...copied, refund_earlier_paise: 25_000 })).toEqual({
+      ...copied,
+      refund_earlier_paise: 25_000,
+    })
+    for (const refund_earlier_paise of [0, -1, 0.5, "25000", null]) {
+      expect(readOrderMeta({ ...copied, refund_earlier_paise })).toEqual(copied)
+    }
+  })
 })

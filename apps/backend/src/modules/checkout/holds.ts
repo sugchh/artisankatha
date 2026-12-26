@@ -3,6 +3,7 @@ import {
   PAYMENT_HOLD_MINUTES,
   type AttemptEndReason,
   type PaymentAttemptStatus,
+  type PaymentProvider,
 } from "@artisankatha/shared"
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, MedusaError, Modules } from "@medusajs/framework/utils"
@@ -59,6 +60,23 @@ export function isLiveHold(attempt: Pick<HoldSource, "status" | "expires_at">, n
   return (
     HOLDING_STATUSES.includes(attempt.status) &&
     new Date(attempt.expires_at).getTime() > now.getTime()
+  )
+}
+
+/**
+ * The payment online that is open among these attempts, whose hold runs, or null: the one that ends last,
+ * as when a late payment took its pieces again beside a newer hold. A cash order that is being placed is
+ * none, since nobody can finish it (ADR 0204).
+ */
+export function openPayment<
+  Attempt extends Pick<HoldSource, "status" | "expires_at"> &
+    Readonly<{ provider: PaymentProvider }>,
+>(attempts: readonly Attempt[], now: Date): Attempt | null {
+  const endsAt = ({ expires_at }: Attempt) => new Date(expires_at).getTime()
+  return (
+    attempts
+      .filter((attempt) => attempt.provider === "razorpay" && isLiveHold(attempt, now))
+      .sort((a, b) => endsAt(b) - endsAt(a))[0] ?? null
   )
 }
 

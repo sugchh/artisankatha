@@ -8,7 +8,7 @@ import {
 
 import { adminApi, signInToAdmin, stockOf, type AdminApi } from "../admin-api"
 import { BACKEND, FAKES } from "../stack/addresses"
-import { placeCodOrder } from "../store-api"
+import { placeCodOrder, placePaidOrder } from "../store-api"
 
 // The old store's Admin journeys on an order's Order operations (ADR 0141), at 390 px, Admin's
 // width, against the stack and its fake Shiprocket. A new shopper places a cash-on-delivery order
@@ -372,6 +372,212 @@ test("Order operations says a cash-on-delivery order cancelled on its page has n
     await expect(row("Payment").locator("dd")).toHaveText("Cash on delivery")
     await expect(widget.getByRole("button", { name: /shipment/ })).toBeHidden()
     expect(await stillMarked(page)).toBe(true)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  })
+})
+
+// A refund that Razorpay took and its bank then failed (ADR 0199). Admin's own Refund is off once a
+// payment was refunded in full, as every cancelled order's is, so the widget alone can send it again.
+test("Order operations sends a cancelled order's refund again that the bank failed, where Admin's own Refund is off", async ({
+  page,
+}) => {
+  // The piece's stock as the journey found it, which earlier shipments took from.
+  await stock.set(stock.stocked)
+  const order = await placePaidOrder(api, backend, HANDLE)
+  const { order: read } = (await api.get(
+    `/admin/orders/${order.id}?fields=payment_collections.payments.data`
+  )) as {
+    order: { payment_collections: { payments: { data: { razorpay_order_id: string } }[] }[] }
+  }
+  const atRazorpay = `${FAKES}/razorpay/_fake/orders/${read.payment_collections[0]!.payments[0]!.data.razorpay_order_id}`
+  const bank = async (mode: "failed" | "processed") => {
+    const answer = await backend.post(`${atRazorpay}/refunds`, { data: { mode } })
+    expect(answer.ok()).toBe(true)
+  }
+  const refundsAtRazorpay = async () => {
+    const { refunds } = (await (await backend.get(atRazorpay)).json()) as {
+      refunds: { status: string; amount: number }[]
+    }
+    return refunds
+  }
+  const widget = page.getByRole("region", { name: "Order operations" })
+  const failed = widget.getByText(/^Razorpay took a refund and failed it afterwards/)
+  let amount = ""
+
+  await test.step("cancels the order, and the bank fails its refund: the widget says what is still to go, and Admin's own Refund is off", async () => {
+    await bank("failed")
+    await api.post(`/admin/orders/${order.id}/cancel`, {})
+    await signInToAdmin(page)
+    await page.goto(`/app/orders/${order.id}`)
+    await expect(failed).toBeVisible()
+    amount = /so (₹[\d,]+) is still to go to the shopper/.exec(await failed.innerText())![1]!
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+
+    await page
+      .getByRole("heading", { name: "Payments", exact: true })
+      .locator("xpath=ancestor::div[.//button[@aria-haspopup='menu']][1]")
+      .locator("button[aria-haspopup='menu']")
+      .click()
+    await expect(page.getByRole("menuitem", { name: "Refund", exact: true })).toBeDisabled()
+    await page.keyboard.press("Escape")
+  })
+
+  await test.step("presses Send it again: Razorpay has one more refund of that amount, and nothing is left to press", async () => {
+    await bank("processed")
+    await markPage(page)
+    await widget.getByRole("button", { name: `Send it again (${amount})` }).click()
+    await expect(page.getByText(`Refund of ${amount} sent again`, { exact: true })).toBeVisible()
+    await expect(failed).toHaveCount(0)
+    await expect(widget.getByRole("button", { name: /Send it again/ })).toHaveCount(0)
+    await expect(widget.getByRole("heading", { name: "Order operations" })).toBeFocused()
+    expect(await stillMarked(page)).toBe(true)
+
+    const [first, second, ...more] = await refundsAtRazorpay()
+    expect(first!.status).toBe("failed")
+    expect(second).toMatchObject({ status: "processed", amount: first!.amount })
+    expect(more).toEqual([])
+  })
+})
+
+// Medusa cancels an order whether or not Razorpay takes its refund, and its own message is green either way
+// (ADR 0200). The money goes here as the follow-up job sends it, behind the page's back, and the page's
+// clock is moved on by the minute after which the widget reads again.
+test("Order operations says what a cancelled order has still to refund, until it has gone, without a reload", async ({
+  page,
+}) => {
+  await stock.set(stock.stocked)
+  const order = await placePaidOrder(api, backend, HANDLE)
+  const { order: read } = (await api.get(
+    `/admin/orders/${order.id}?fields=payment_collections.payments.id,payment_collections.payments.amount,payment_collections.payments.data`
+  )) as {
+    order: {
+      payment_collections: {
+        payments: { id: string; amount: number; data: { razorpay_order_id: string } }[]
+      }[]
+    }
+  }
+  const payment = read.payment_collections[0]!.payments[0]!
+  const bank = async (mode: "refused" | "processed") => {
+    const path = `${FAKES}/razorpay/_fake/orders/${payment.data.razorpay_order_id}/refunds`
+    expect((await backend.post(path, { data: { mode } })).ok()).toBe(true)
+  }
+  const amount = `₹${payment.amount.toLocaleString("en-IN")}`
+  const widget = page.getByRole("region", { name: "Order operations" })
+  const still = widget.getByText(/ still to refund\./)
+  const refund = widget
+    .locator("dl > div")
+    .filter({ has: page.locator("dt").getByText("Refund", { exact: true }) })
+
+  await test.step("cancels the order while Razorpay refuses its refund: the widget says what is still to go", async () => {
+    await bank("refused")
+    await page.clock.install()
+    await signInToAdmin(page)
+    await page.goto(`/app/orders/${order.id}`)
+    await expect(widget.getByRole("button", { name: "Create shipment" })).toBeVisible()
+    await expect(still).toHaveCount(0)
+    await markPage(page)
+    await pressInMenuBeside(page, `#${order.display_id}`, "Cancel")
+    await confirmPrompt(page)
+    await expect(still).toHaveText(`${amount} still to refund. The store tries again by itself.`)
+    await expect(refund).toHaveCount(0)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  })
+
+  await test.step("goes once the money has: the widget has the refund in its place, and Medusa's Payments too", async () => {
+    await bank("processed")
+    await api.post(`/admin/payments/${payment.id}/refund`, { amount: payment.amount })
+    await expect(still).toBeVisible()
+    await page.clock.fastForward("01:00")
+    await expect(still).toHaveCount(0)
+    await expect(refund.locator("dd")).toHaveText(new RegExp(`^${amount}, processed`))
+    await expect(page.getByText(/^- ₹/)).toBeVisible()
+    expect(await stillMarked(page)).toBe(true)
+  })
+})
+
+// A refund that never reached Razorpay, and one that its bank failed, wait for the operator (ADR 0200). The
+// amounts: ₹200 that never arrives and that ₹150 left at Razorpay has no room for, so no wait of ten minutes
+// is needed to know so, and then ₹50 that the bank fails.
+test("Order operations lists a refund that never reached Razorpay until the operator dismisses it, and keeps Send it again on one that the bank failed", async ({
+  page,
+}) => {
+  await stock.set(stock.stocked)
+  const order = await placePaidOrder(api, backend, HANDLE)
+  const { order: read } = (await api.get(
+    `/admin/orders/${order.id}?fields=payment_collections.payments.id,payment_collections.payments.amount,payment_collections.payments.data`
+  )) as {
+    order: {
+      payment_collections: {
+        payments: {
+          id: string
+          amount: number
+          data: { razorpay_order_id: string; razorpay_payment_id: string }
+        }[]
+      }[]
+    }
+  }
+  const payment = read.payment_collections[0]!.payments[0]!
+  const bank = async (mode: "away" | "failed" | "processed") => {
+    const path = `${FAKES}/razorpay/_fake/orders/${payment.data.razorpay_order_id}/refunds`
+    expect((await backend.post(path, { data: { mode } })).ok()).toBe(true)
+  }
+  /** Admin's Refund, as its form posts it: what it answers. */
+  const refund = async (amount: number) =>
+    (await page.request.post(`/admin/payments/${payment.id}/refund`, { data: { amount } })).status()
+  const widget = page.getByRole("region", { name: "Order operations" })
+  const unsent = widget.getByText(
+    /^The ₹200 refund pressed in Admin on .* never reached Razorpay\./
+  )
+  const failed = widget.getByText(/^Razorpay took a refund and failed it afterwards, so ₹50 is/)
+  const dismiss = (amount: string) =>
+    widget.getByRole("button", { name: `Dismiss (${amount})`, exact: true })
+
+  await test.step("lists the refund that never arrived, with what went back from Razorpay's dashboard since", async () => {
+    await signInToAdmin(page)
+    await bank("away")
+    expect(await refund(200)).toBe(400)
+    await bank("processed")
+    const made = await backend.post(
+      `${FAKES}/razorpay/payments/${payment.data.razorpay_payment_id}/refund`,
+      {
+        headers: {
+          authorization: `Basic ${Buffer.from("rzp_test_byhand:any").toString("base64")}`,
+        },
+        data: { amount: (payment.amount - 150) * 100 },
+      }
+    )
+    expect(made.ok(), await made.text()).toBe(true)
+    // The press reads of the dashboard's, and sends nothing.
+    expect(await refund(50)).toBe(400)
+
+    await page.goto(`/app/orders/${order.id}`)
+    await expect(unsent).toBeVisible()
+    await expect(unsent).toContainText(
+      `₹${payment.amount - 150} went back from Razorpay's dashboard since`
+    )
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  })
+
+  await test.step("dismisses it, and the line goes without a reload", async () => {
+    await markPage(page)
+    await dismiss("₹200").click()
+    await expect(
+      page.getByText("Dismissed: Sentry tells you no more of that refund", { exact: true })
+    ).toBeVisible()
+    await expect(unsent).toHaveCount(0)
+    await expect(widget.getByRole("heading", { name: "Order operations" })).toBeFocused()
+    expect(await stillMarked(page)).toBe(true)
+  })
+
+  await test.step("dismisses the one that the bank failed: the line says so, and Send it again stays", async () => {
+    await bank("failed")
+    expect(await refund(50)).toBe(200)
+    await page.reload()
+    await expect(failed).toBeVisible()
+    await dismiss("₹50").click()
+    await expect(failed).toContainText(/Its daily report was dismissed on \d+\s\w+\.$/)
+    await expect(dismiss("₹50")).toHaveCount(0)
+    await expect(widget.getByRole("button", { name: "Send it again (₹50)" })).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
   })
 })

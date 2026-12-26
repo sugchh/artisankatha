@@ -118,6 +118,22 @@
           "enumItems": [],
           "mappedType": "text"
         },
+        "earlier_awbs": {
+          "name": "earlier_awbs",
+          "type": "text[]",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": true,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "array"
+        },
         "label_url": {
           "name": "label_url",
           "type": "text",
@@ -224,6 +240,22 @@
         },
         "last_status_at": {
           "name": "last_status_at",
+          "type": "timestamptz",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": true,
+          "unique": false,
+          "length": 6,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "datetime"
+        },
+        "returning_at": {
+          "name": "returning_at",
           "type": "timestamptz",
           "unsigned": false,
           "autoincrement": false,

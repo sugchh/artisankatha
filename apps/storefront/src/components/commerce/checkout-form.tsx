@@ -2,6 +2,7 @@
 
 import { REFUND_WORKING_DAYS, type PaymentProvider } from "@artisankatha/shared"
 import { TriangleAlertIcon } from "lucide-react"
+import { unstable_rethrow, useRouter } from "next/navigation"
 import {
   useEffect,
   useEffectEvent,
@@ -12,6 +13,7 @@ import {
   useTransition,
   type FormEvent,
   type ReactNode,
+  type SyntheticEvent,
 } from "react"
 
 import { AddressFields, PIN_PATTERN } from "@/components/commerce/address-fields"
@@ -47,7 +49,12 @@ import {
   type AddressFieldName,
   type AddressValues,
 } from "@/lib/addresses"
-import { finishPayment, startPayment, type PaymentState } from "@/lib/actions/checkout"
+import {
+  finishPayment,
+  lookForPayment,
+  startPayment,
+  type PaymentState,
+} from "@/lib/actions/checkout"
 import type {
   CheckoutAccount,
   DeliveryLookupAnswer,
@@ -55,7 +62,8 @@ import type {
   SavedChoice,
 } from "@/lib/checkout"
 import { confirmingPagePath } from "@/lib/confirming"
-import { COD_CHECK_UNAVAILABLE } from "@/lib/copy"
+import { COD_CHECK_UNAVAILABLE, SECURITY_CHECK_UNAVAILABLE } from "@/lib/copy"
+import { payingInsideLine, type InAppBrowser } from "@/lib/in-app-browser"
 import { PAY_HOLD_NOTE } from "@/lib/payment-hold"
 import type { Claim } from "@/lib/razorpay"
 
@@ -110,10 +118,7 @@ const NO_SECTIONS: ReadonlySet<Section> = new Set()
 /** The sections held open on a phone, and the answer of Pay they followed. */
 type Held = Readonly<{ answer: PaymentState; sections: ReadonlySet<Section> }>
 
-/**
- * What was held stays open until the next answer, and through a refused one. An accepted answer, or a
- * return visit's none, holds nothing.
- */
+/** What was held stays open until the next answer, and through a refused one. An accepted one holds nothing. */
 const heldFor = (held: Held, answer: PaymentState): ReadonlySet<Section> =>
   held.answer === answer || answer?.ok === false ? held.sections : NO_SECTIONS
 
@@ -126,18 +131,26 @@ const WORDS = {
   ready: null,
   opening: "Opening the payment window.",
   paying: "Pay in the window over this page. If it's gone, press Pay to open it again.",
-  closed: "You closed the payment window, so nothing is ordered. Press Pay to open it again.",
-  blocked:
-    "The payment window didn't open, so nothing is ordered. Try again, or choose cash on delivery.",
+  // The window is gone, and the store is asked whether they paid all the same. The button says so.
+  checking: null,
+  closed:
+    "You closed the payment window. If you haven't paid in another tab, press Pay to open it again.",
   confirming: CONFIRMING_WORDS,
   unconfirmed: CONFIRMING_WORDS,
   changed: `Your bag changed while you paid, so we're refunding that payment. It reaches your account within ${REFUND_WORKING_DAYS}. Check your bag, then pay again.`,
 } as const
-type Step = keyof typeof WORDS
+/** Razorpay's window didn't open: the store knows that nothing is ordered, or couldn't be asked. */
+type Blocked = "blocked" | "unopened"
+type Step = keyof typeof WORDS | Blocked
 
-// Each of these brings the shopper back from the window, so the focus goes to the button, and its
-// words, which stand under the button, come into view with it (ADR 0194).
-const BACK: readonly Step[] = ["closed", "blocked", "changed"]
+/** The words of a step. A window that didn't open names cash on delivery where the bag can have it. */
+function wordsOf(step: Step, cashOffered: boolean): string | null {
+  if (step !== "blocked" && step !== "unopened") return WORDS[step]
+  const known = step === "blocked" ? ", so nothing is ordered" : ""
+  const otherWay = cashOffered ? ", or choose cash on delivery" : ""
+  return `The payment window didn't open${known}. Try again${otherWay}.`
+}
+
 // What these say holds only while the hold runs: once it has run out, the dialog says what happened.
 const WHILE_HELD: readonly Step[] = ["opening", "paying", "closed"]
 
@@ -146,27 +159,48 @@ const OUTCOME_ID = "payment-outcome"
 
 /** Pay's progressive form while the store confirms a payment the window handed back. */
 const CONFIRMING = "Confirming payment"
+/** And while a shopper who left the window, or came back to the page, waits to hear whether they paid. */
+const CHECKING = "Checking payment"
 
 /**
  * How long the confirm after Razorpay's window may take before the payment-confirming page takes
- * over (ADR 0138): ten seconds, about as long as a person keeps their attention on a wait, and the
- * store's deadline for a read.
+ * over (ADR 0138), and the look for a payment before the page gives Pay back (ADR 0203): ten seconds,
+ * about as long as a person keeps their attention on a wait, and the store's deadline for a read.
  */
 const CONFIRM_WAIT_MS = 10_000
 
-/**
- * Opens a page of this site in the checkout's place once the browser says it is online, at once
- * while it is, so Back never comes to a Pay whose payment is already made. The cleanup stops the
- * wait.
- */
-function openWhenOnline(path: string): () => void {
-  const open = () => window.location.replace(path)
+/** Runs it once the browser says it is online, at once while it is. The cleanup stops the wait. */
+function whenOnline(run: () => void): () => void {
   if (navigator.onLine) {
-    open()
+    run()
     return () => {}
   }
-  window.addEventListener("online", open, { once: true })
-  return () => window.removeEventListener("online", open)
+  window.addEventListener("online", run, { once: true })
+  return () => window.removeEventListener("online", run)
+}
+
+/**
+ * Opens a page of this site in the checkout's place, so Back never comes to a Pay whose payment is
+ * already made.
+ */
+const openWhenOnline = (path: string) => whenOnline(() => window.location.replace(path))
+
+/**
+ * Has the store draw the page again, as a reload would, and says so once it has: the checkout of a bag
+ * that is paid for goes to the payment-confirming page.
+ */
+function ReadAgain({ onRead }: Readonly<{ onRead: () => void }>) {
+  const router = useRouter()
+  const [, startTransition] = useTransition()
+  const readAgain = useEffectEvent(() =>
+    // One update, so Pay comes back together with the page that was drawn.
+    startTransition(() => {
+      router.refresh()
+      onRead()
+    })
+  )
+  useEffect(() => whenOnline(() => readAgain()), [])
+  return null
 }
 
 /** A press that got no answer, or a page left open across a deploy: every field kept. */
@@ -190,12 +224,18 @@ export type CheckoutFormProps = Readonly<{
   labels: Readonly<{ pay: string; place: string }> | null
   /** Why the bag can't be ordered, when the store knows more than that. */
   noOrder?: string | null
+  /** Beside why paying online is closed: why the bag can't be paid for in cash either (ADR 0204). */
+  noCash?: string | null
   /** The way to deliver and its fee, which the Delivery panel names, or null without one. */
   delivery: DeliveryWay | null
   /** The line under each way to pay, null for one the store's region doesn't offer, and cash's fee. */
   choices: PaymentChoices
   /** Why cash on delivery isn't offered before the PIN code is answered for the bag. */
   codBeforePin: string
+  /** A payment of the shopper's is open, maybe for another bag, so cash's reason doesn't send them to Pay. */
+  paymentOpen?: boolean
+  /** Instagram or Facebook, while the shopper is in that app's own browser (ADR 0212), or null. */
+  payingIn?: InAppBrowser | null
   /** Why nothing can be ordered just now, or null while ordering is open (ADR 0126). */
   pauseNotice: string | null
   /** What a press of the button agrees to, with its links, drawn by the server. */
@@ -213,17 +253,20 @@ export type CheckoutFormProps = Readonly<{
  * delivery, which waits for it. The answer under the PIN field is for the PIN code typed now,
  * never for one the shopper has moved on from.
  *
- * Pay's answer holds the pieces (ADR 0137): it opens Razorpay's window for the hold's seconds, and
- * the hold bar counts them down at the top of the page while Pay names the deadline as its
- * description (hold-countdown.tsx). A closed window leaves the hold, and the next press of Pay
- * answers the same attempt with the same deadline. Once the window hands back a payment, Pay says
- * "Confirming payment" while the store confirms it, and the hold bar stays, its count stopped. A
- * placed order opens its page. A payment the store hasn't confirmed yet is never a failure: the
- * attempt's payment-confirming page takes the checkout's place and follows it until it is an
- * order (ADR 0138), when the confirm says it may still become one, gets no answer, meets a page
- * left open across a deploy, or is still out after ten seconds; without a connection, once the
- * browser is online again. A payment the attempt can't take gives Pay back, with what happens to
- * the money. The hold's life, its end and its dialog are use-payment-hold.tsx's.
+ * Pay's answer holds the pieces (ADR 0137): it opens Razorpay's window for the hold's seconds, and the hold
+ * bar counts them down at the top of the page while Pay names the deadline as its description
+ * (hold-countdown.tsx). A closed window leaves the hold, and the next press of Pay answers the same attempt
+ * with the same deadline. Before the page says anything of a window that is gone, it asks the store whether
+ * anybody paid all the same, as in another tab, and what became of it opens (ADR 0203). Once the
+ * window hands back a payment, Pay says "Confirming payment" while the store confirms it, and the hold bar
+ * stays, its count stopped. A placed order opens its page. A payment the store hasn't confirmed yet is never
+ * a failure: the attempt's payment-confirming page takes the checkout's place and follows it until it is an
+ * order (ADR 0138), when the confirm says it may still become one, gets no answer, meets a page left open
+ * across a deploy, or is still out after ten seconds; without a connection, once the browser is online again.
+ * A payment the attempt can't take gives Pay back, with what happens to the money. A shopper who comes back
+ * to the page by Back may have paid meanwhile, so Pay waits, as "Checking payment", until the store has drawn
+ * the page again (ADR 0196). The hold's life, its end and its dialog are use-payment-hold.tsx's. While
+ * neither way to pay is open, the page says why for each, in place of both (ADR 0204).
  */
 export function CheckoutForm({
   defaults,
@@ -233,9 +276,12 @@ export function CheckoutForm({
   account,
   labels,
   noOrder,
+  noCash,
   delivery,
   choices,
   codBeforePin,
+  paymentOpen = false,
+  payingIn = null,
   pauseNotice,
   agreement,
   turnstile,
@@ -243,6 +289,11 @@ export function CheckoutForm({
 }: CheckoutFormProps) {
   const [payment, payAction, paying] = useGuardedActionState(startPayment, null, failedPay)
   const answer = useAnswerOfThisVisit(payment)
+  // Next shows a checkout that was left as it was then, with its Pay, and a shopper whose payment window
+  // opened here may have paid since. So a return has the store draw it again (ADR 0196).
+  const [readAgain, setReadAgain] = useState<object | null>(null)
+  const isReadAgain = useAnswerOfThisVisit(readAgain) !== null
+  const isBack = Boolean(payment?.ok) && answer === null && !isReadAgain
   const [step, setStep] = useState<Step>("ready")
   // A transition sends an error of the server's to the checkout's error page.
   const [, startTransition] = useTransition()
@@ -274,8 +325,15 @@ export function CheckoutForm({
   // While paying online is closed (ADR 0195), cash on delivery is the only way, and it waits for its PIN
   // code's answer. Until then nothing can be pressed, and with cash refused too, nothing is left to choose.
   const onlyCash = choices.online !== null && Boolean(choices.onlineClosed)
-  const noCash = onlyCash && !(choices.cod !== null && view.cod.offered)
-  const noWayToPay = noCash && view.answer !== null
+  const cashOffered = choices.cod !== null && view.cod.offered
+  const noWayYet = onlyCash && !cashOffered
+  const noWayToPay = noWayYet && view.answer !== null
+  // Nothing to say of paying online while nobody can: it is closed to the shopper, or ordering is paused.
+  const canPayOnline = choices.online !== null && !onlyCash && !pauseNotice
+  const inAppLine = payingIn && canPayOnline ? payingInsideLine(payingIn, cashOffered) : null
+  // Cash's reason sends the shopper to pay online only while they can (ADR 0204).
+  const codAlone = view.answer?.codAlone
+  const cod = paymentOpen && codAlone ? ({ offered: false, reason: codAlone } as const) : view.cod
   // The fields changed since the last answer: their sentences go, and the list goes with the first.
   const [editedSince, setEditedSince] = useState<{
     answer: PaymentState
@@ -295,7 +353,9 @@ export function CheckoutForm({
   const confirming = step === "confirming" || step === "unconfirmed"
   // From a press to its answer, and while the store confirms a payment, the form keeps what was sent.
   const waiting = paying || confirming
-  const fields = answer?.fields ?? defaults
+  // What was typed outlives the visit, where the answer's words don't: Next shows a page that was left again,
+  // and React writes a default that has changed into its fields.
+  const fields = payment?.fields ?? defaults
   const problems = ADDRESS_FIELD_NAMES.flatMap((name) => {
     const message = refused?.errors?.[name]
     return message && !edited.has(name) ? [[name, message] as const] : []
@@ -316,32 +376,72 @@ export function CheckoutForm({
     form,
     pay: button,
   })
+  // Pay is turned off while the store is asked whether they paid. Once the hold has run out the dialog
+  // offers to pay again, and that press looks for a payment by itself (ADR 0196).
+  const isAsking = step === "checking" && started !== null && !paymentHold.lapsed
+  const checking = isBack || isAsking
   // Pay's description: the hold's deadline while it runs.
   const holdSaid = paymentHold.holding && !paymentHold.lapsed ? HOLD_SENTENCE_ID : undefined
   const payDescribedBy = step === "changed" && !paying ? OUTCOME_ID : holdSaid
   // The payment-confirming page of the attempt whose payment the window handed back.
   const confirmingPage = confirming && started ? confirmingPagePath(started.attempt.id) : null
   useFocusOnAnswer(summary, listed)
-  // A press that left no way to pay took its button away, so the focus goes to why.
-  useFocusOnAnswer(closedWords, noWayToPay ? refused : null)
+  // A press that left no way to pay took its button away, so the focus goes to why, as the press's answer:
+  // with the refusal, or with the lookup after it, unless the shopper has gone on in the form by then. From
+  // there on the reasons can come and go, as with another PIN code, and the focus is the shopper's.
+  const isClosed = noWayToPay || labels === null
+  // A refusal whose place the reasons took. It stands under the button again once another PIN code is typed,
+  // and is no new answer then, so neither the page nor the focus goes to it.
+  const [replaced, setReplaced] = useState<Refused | null>(null)
+  if (refused && isClosed && replaced !== refused) setReplaced(refused)
+  const wentOn = useRef(false)
+  const lastAnswered = useRef<Refused | null>(null)
+  useEffect(() => {
+    const isAnswer = refused !== lastAnswered.current
+    lastAnswered.current = refused
+    if (refused && isClosed && (isAnswer || !wentOn.current)) closedWords.current?.focus()
+  }, [isClosed, refused])
+
+  // The page is drawn again after a refused press, but what it knows of cash is as old as the PIN code's
+  // lookup. While cash is the only way left, the lookup runs again, so a page that the press left with no way
+  // to pay says so, as it does when it opens (ADR 0204).
+  const askCashAgain = useEffectEvent(() => {
+    if (onlyCash && cashOffered) askDelivery(pins.pin, "cod")
+  })
+  useEffect(() => {
+    if (refused && !refused.errors) askCashAgain()
+  }, [refused])
 
   // A phone folds a section the bag holds as the page opens and when a press of Pay is accepted.
   // Something to fix opens it, and so do Change and a press that found it open, until the next
   // accepted press (ADR 0097).
-  const heldNow = heldFor(held, answer)
+  // Neither a return to the page nor the end of a refusal's words folds one, since its fields may hold
+  // another address than the card says.
+  const lastRefusal = payment && !payment.ok ? payment : null
+  const heldNow = heldFor(held, payment)
   const hold = (...opened: readonly Section[]) =>
     setHeld((previous) => ({
-      answer,
-      sections: new Set([...heldFor(previous, answer), ...opened]),
+      answer: payment,
+      sections: new Set([...heldFor(previous, payment), ...opened]),
     }))
-  // An accepted press folds nothing until its payment window is open, so the page moves under it.
+  // On a return after a press, the page can say other details than this form holds, which another tab gave the
+  // bag. Both sections open then, so a card never says another address or number than Pay here sends.
+  const bagHolds = JSON.stringify(finished)
+  const bagHeld = useRef(bagHolds)
+  const openIfElsewhere = useEffectEvent(() => {
+    const isReturn = payment !== null && answer === null && !paying
+    if (isReturn && bagHeld.current !== bagHolds) hold(...SECTION_NAMES)
+    bagHeld.current = bagHolds
+  })
+  useEffect(() => openIfElsewhere(), [bagHolds])
+  // An accepted press folds nothing until its payment window is open, so the page moves under it. A
+  // section that the press found folded stays so, and the words under Pay stay in view.
   const windowOpening = started !== null && !paying && step === "opening"
   const pinServed = view.answer !== null && !view.unserved
   const opens = (section: Section) =>
-    windowOpening ||
-    heldNow.has(section) ||
-    SECTIONS[section].fields.some((name) => refused?.errors?.[name]) ||
-    (refused !== null && SECTIONS[section].refusals.includes(refused.code)) ||
+    (windowOpening ? held.sections : heldNow).has(section) ||
+    SECTIONS[section].fields.some((name) => lastRefusal?.errors?.[name]) ||
+    (lastRefusal !== null && SECTIONS[section].refusals.includes(lastRefusal.code)) ||
     (SECTIONS[section].waitsForPin && !pinServed)
   // What each folded section's card says, or null for a section that shows open.
   const cards: Readonly<Record<Section, readonly string[] | null>> = {
@@ -349,11 +449,27 @@ export function CheckoutForm({
     address: opens("address") || finished.address === null ? null : [finished.address],
   }
 
+  // A shopper who comes back from the window has the focus on the button (ADR 0194): as the store is asked
+  // about a window that is gone, and once the confirm of its payment gives Pay back. What the store says of a
+  // window that is gone leaves the focus where the shopper has it by then (ADR 0203).
+  const stepBefore = useRef<Step>("ready")
   useEffect(() => {
-    if (!BACK.includes(step)) return
-    button.current?.focus()
-    outcome.current?.scrollIntoView({ block: "nearest" })
+    const isConfirmed = step === "changed" && stepBefore.current === "confirming"
+    stepBefore.current = step
+    if (step === "checking" || isConfirmed) button.current?.focus()
   }, [step])
+
+  const said = wordsOf(step, cashOffered)
+  const words =
+    (paying || started) && !(paymentHold.lapsed && WHILE_HELD.includes(step)) ? said : null
+  // What stands under the button comes into view as it appears, since on a phone the button can be at the
+  // foot of the screen (ADR 0204), and again once the press is accepted, as the hold bar takes its place at
+  // the top of the page. The page moves in one step, which is no motion, and the focus stays.
+  const outcomeNow = failure ?? (words ? step : null)
+  useEffect(() => {
+    if (outcomeNow === null || outcomeNow === replaced) return
+    outcome.current?.scrollIntoView({ block: "nearest" })
+  }, [outcomeNow, replaced, started])
 
   // The payment-confirming page takes over a payment the store hasn't confirmed: as soon as the
   // confirm says so, and after the wait while the confirm is still out.
@@ -417,16 +533,51 @@ export function CheckoutForm({
     })
   }
 
+  /**
+   * Razorpay's window is gone, and handed no payment back. The shopper may have paid all the same, so the
+   * store is asked before the page says so (ADR 0203). What became of a payment opens its own page, also when
+   * the answer comes after the wait.
+   */
+  function askStore(paying: Started, gone: "closed" | "blocked") {
+    const unknown = gone === "closed" ? "closed" : "unopened"
+    // An answer that comes once the shopper has pressed Pay again says nothing.
+    const say = (became: Step) =>
+      setStep((now) => (now === "checking" || now === unknown ? became : now))
+    setStep("checking")
+    const wait = window.setTimeout(() => say(unknown), CONFIRM_WAIT_MS)
+    startTransition(async () => {
+      try {
+        const became = await lookForPayment(paying.attempt.id)
+        if (became === "changed") paymentHold.paid(paying)
+        say(became === "changed" ? became : became === "unpaid" ? gone : unknown)
+      } catch (error) {
+        // The page of what became of the payment opens. Everything else is no answer: no connection, a page
+        // left open across a deploy, or the edge's word for a storefront that is starting again.
+        unstable_rethrow(error)
+        say(unknown)
+      } finally {
+        window.clearTimeout(wait)
+      }
+    })
+  }
+
   /** Opens Razorpay's window over the page. One that closes after a payment keeps its words. */
   const openWindow = useEffectEvent((paying: Started) => {
     setStep("paying")
+    let isPaid = false
     openRazorpay(
       paying.handoff,
       paying.attempt.seconds_left,
-      (claim) => finish(paying, claim),
-      () => setStep((now) => (now === "paying" ? "closed" : now))
+      (claim) => {
+        isPaid = true
+        finish(paying, claim)
+      },
+      () => {
+        if (!isPaid) askStore(paying, "closed")
+      }
     )
   })
+  const windowBlocked = useEffectEvent((paying: Started) => askStore(paying, "blocked"))
 
   // Paying online: the answer says what the window needs, once Razorpay's script is here. An answer
   // whose hold has no whole second left opens nothing, and runs out at once into the dialog.
@@ -436,7 +587,7 @@ export function CheckoutForm({
     void loadRazorpay().then((loaded) => {
       if (!current) return
       if (loaded) openWindow(started)
-      else setStep("blocked")
+      else windowBlocked(started)
     })
     return () => {
       current = false
@@ -444,14 +595,23 @@ export function CheckoutForm({
   }, [started])
 
   /**
+   * The shopper changed a field, or the focus moved in the form. The words of a press's answer take it by
+   * themselves, so those under the button don't count.
+   */
+  function goOn(event: SyntheticEvent<HTMLFormElement>) {
+    if (!outcome.current?.contains(event.target as Node)) wentOn.current = true
+  }
+
+  /**
    * The press of the button, or Enter in a field. Paying online fetches Razorpay's script while the
    * server works. Pay turned off asks nothing.
    */
   function submit(event: FormEvent<HTMLFormElement>) {
-    if (confirming) {
+    if (confirming || checking) {
       event.preventDefault()
       return
     }
+    wentOn.current = false
     // What the press finds open stays open, unless its answer accepts it.
     hold(...SECTION_NAMES.filter((section) => cards[section] === null))
     const online = way === "razorpay"
@@ -459,8 +619,6 @@ export function CheckoutForm({
     setStep(online ? "opening" : "ready")
   }
 
-  const words =
-    (paying || started) && !(paymentHold.lapsed && WHILE_HELD.includes(step)) ? WORDS[step] : null
   // The chosen way to pay decides which of the two the button says.
   const label = labels ? (
     <>
@@ -473,11 +631,14 @@ export function CheckoutForm({
       ref={form}
       action={payAction}
       onSubmit={submit}
+      onFocus={goOn}
+      onChange={goOn}
       // The server says what is wrong with each field, in the store's words.
       noValidate
       aria-labelledby="checkout-heading"
       className="group/checkout flex flex-col gap-10"
     >
+      {isBack ? <ReadAgain onRead={() => setReadAgain({})} /> : null}
       {listed ? (
         <ErrorSummary id={FORM} heading={listed.message} problems={problems} summaryRef={summary} />
       ) : null}
@@ -575,8 +736,9 @@ export function CheckoutForm({
           {noWayToPay ? null : (
             <PaymentSection
               choices={choices}
-              cod={view.cod}
+              cod={cod}
               way={way}
+              inAppLine={inAppLine}
               onChoose={(provider) => {
                 // A choice made while Pay waits goes back to the one sent.
                 if (waiting) return
@@ -593,7 +755,9 @@ export function CheckoutForm({
                   <TurnstileWidget
                     siteKey={turnstile.siteKey}
                     action={turnstile.action}
-                    unavailable={COD_CHECK_UNAVAILABLE}
+                    unavailable={
+                      onlyCash || paymentOpen ? SECURITY_CHECK_UNAVAILABLE : COD_CHECK_UNAVAILABLE
+                    }
                   />
                 ) : null
               }
@@ -611,11 +775,11 @@ export function CheckoutForm({
                   </div>
                 ) : (
                   <p ref={closedWords} tabIndex={-1} className="mt-4">
-                    {choices.onlineClosed}
+                    {bothReasons(choices.onlineClosed, codAlone)}
                   </p>
                 )}
               </>
-            ) : noCash && !pauseNotice ? (
+            ) : noWayYet && !pauseNotice ? (
               // Cash on delivery's own line says that the PIN code decides it.
               <button
                 type="button"
@@ -650,9 +814,9 @@ export function CheckoutForm({
                 </p>
                 <SubmitButton
                   ref={button}
-                  waiting={CONFIRMING}
-                  busy={confirming}
-                  aria-disabled={confirming || undefined}
+                  waiting={checking ? CHECKING : CONFIRMING}
+                  busy={confirming || checking}
+                  aria-disabled={confirming || checking || undefined}
                   aria-describedby={payDescribedBy}
                   className={rowButton()}
                 >
@@ -667,7 +831,7 @@ export function CheckoutForm({
               className="mt-4 scroll-mb-4 empty:mt-0"
             >
               {failure ? (
-                <ActionFailure failure={failure} />
+                <ActionFailure failure={failure} background={failure === replaced} />
               ) : words && step === "changed" ? (
                 // Money is going back: a warning, as a changed bag's notice is.
                 <Notice kind="warning" role={undefined}>
@@ -692,12 +856,18 @@ export function CheckoutForm({
       ) : (
         <div>
           <h2 className="text-h3">Payment</h2>
-          <p className="mt-4">{noOrder ?? "We can't take an order for this bag just now."}</p>
+          <p ref={closedWords} tabIndex={-1} className="mt-4">
+            {bothReasons(noOrder ?? "We can't take an order for this bag just now.", noCash)}
+          </p>
         </div>
       )}
     </form>
   )
 }
+
+/** Why neither way to pay is open: paying online's words, then cash's, as their cards would stand. */
+const bothReasons = (...reasons: readonly (string | null | undefined)[]) =>
+  reasons.filter(Boolean).join(" ")
 
 /** The saved addresses as cards, each posting its id alone, then "A new address", which posts none. */
 function SavedAddressChoice({

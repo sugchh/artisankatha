@@ -1,14 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
+import { cartCookie } from "@/lib/bag"
+import { payingCookie } from "@/lib/confirming"
 import { orderCookie } from "@/lib/order"
 
 import {
+  clearCartId,
   clearOrderToken,
   clearSession,
-  markLinkDone,
   isLinkDone,
+  markLinkDone,
   readOrderToken,
+  readPayingAttempt,
   writeOrderToken,
+  writePayingAttempt,
+  writeSessionToken,
 } from "./cookies"
 
 // The order cookie's reads and drops (ADR 0145): the link's exchange keeps the token of the order
@@ -113,6 +119,49 @@ describe("clearSession", () => {
       ["__Host-ak_register", "", 0],
       ["__Host-ak_email", "", 0],
       ["__Host-ak_reset", "", 0],
+    ])
+  })
+})
+
+// The store's own (ADR 0203): a bag that became an order goes, and one that was filled since stays.
+describe("clearCartId", () => {
+  const { name, options } = cartCookie("https://artisankatha.com")
+  const ORDERED = "cart_01JDRYAZQ4H5NB6V2W3X4Y5Z6A"
+
+  it("drops the cookie of the bag that became an order, and leaves one that names another, or none", async () => {
+    await clearCartId(ORDERED)
+    jar.values.set(name, "cart_01JDRYAZQ4H5NB6V2W3X4Y5Z7A")
+    await clearCartId(ORDERED)
+    expect(jar.set).not.toHaveBeenCalled()
+
+    jar.values.set(name, ORDERED)
+    await clearCartId(ORDERED)
+    expect(jar.set.mock.calls).toEqual([[name, "", { ...options, maxAge: 0 }]])
+  })
+
+  it("drops whichever bag the cookie names when it is told of none", async () => {
+    await clearCartId()
+    expect(jar.set).toHaveBeenCalledWith(name, "", { ...options, maxAge: 0 })
+  })
+})
+
+// The store's own (ADR 0204): the case above has every cookie that Sign out drops, and this isn't one.
+describe("the payment that Pay started", () => {
+  const { name, options } = payingCookie("https://artisankatha.com")
+
+  it("is kept as the attempt's id alone, and read back", async () => {
+    expect(await readPayingAttempt()).toBeUndefined()
+    await writePayingAttempt("pa_1")
+    expect(jar.set).toHaveBeenCalledWith(name, "pa_1", options)
+    jar.values.set(name, "pa_1")
+    expect(await readPayingAttempt()).toBe("pa_1")
+  })
+
+  it("ends with a sign-in, whichever way it came", async () => {
+    await writeSessionToken("a.customer.token")
+    expect(jar.set.mock.calls.map(([set, value, { maxAge }]) => [set, value, maxAge])).toEqual([
+      ["__Host-ak_jwt", "a.customer.token", 30 * 24 * 60 * 60],
+      [name, "", 0],
     ])
   })
 })

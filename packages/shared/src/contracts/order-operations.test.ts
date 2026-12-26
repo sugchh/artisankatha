@@ -4,6 +4,8 @@ import {
   OrderDocumentKind,
   OrderDocumentQuery,
   OrderOperationsResponse,
+  RefundDismissedResponse,
+  RefundSentAgainResponse,
   SHIPMENT_STAGES,
   ShipmentBody,
 } from "./order-operations"
@@ -113,6 +115,44 @@ describe("OrderOperationsResponse", () => {
     expect(OrderOperationsResponse.safeParse(answer).success).toBe(false)
   })
 
+  it("has what a cancelled order has still to refund and whether the store tries that again, or leaves it out", () => {
+    const still_to_refund = { amount_paise: 165_000, tries_again: true }
+    const owes = { ...answer, cancelled_at: "2026-10-31T06:00:00.000Z", still_to_refund }
+    expect(OrderOperationsResponse.parse(owes)).toEqual(owes)
+    const broken = { ...owes, still_to_refund: { amount_paise: 165_000 } }
+    expect(OrderOperationsResponse.safeParse(broken).success).toBe(false)
+  })
+
+  it("has the refunds that wait for the operator's press, or leaves them out", () => {
+    const failed_refunds = [
+      { id: "ref_1", amount_paise: 165_000 },
+      { id: "ref_2", amount_paise: 50_000, beside_paise: 70_000 },
+    ]
+    const failed = { ...answer, cancelled_at: null, failed_refunds }
+    expect(OrderOperationsResponse.parse(failed)).toEqual(failed)
+    const broken = { ...failed, failed_refunds: [{ id: "ref_1", amount_paise: 1650.5 }] }
+    expect(OrderOperationsResponse.safeParse(broken).success).toBe(false)
+  })
+
+  it("has when the operator dismissed a refund that waits for their press", () => {
+    const dismissed_at = "2026-12-26T06:00:00.000Z"
+    const failed_refunds = [{ id: "ref_1", amount_paise: 165_000, dismissed_at }]
+    const dismissed = { ...answer, cancelled_at: null, failed_refunds }
+    expect(OrderOperationsResponse.parse(dismissed)).toEqual(dismissed)
+  })
+
+  it("has the refunds that never reached Razorpay, or leaves them out", () => {
+    const asked_at = "2026-12-26T06:00:00.000Z"
+    const unsent_refunds = [
+      { id: "ref_1", amount_paise: 165_000, asked_at },
+      { id: "ref_2", amount_paise: 50_000, asked_at, beside_paise: [70_000, 10_000] },
+    ]
+    const unsent = { ...answer, cancelled_at: null, unsent_refunds }
+    expect(OrderOperationsResponse.parse(unsent)).toEqual(unsent)
+    const broken = { ...unsent, unsent_refunds: [{ id: "ref_1", amount_paise: 165_000 }] }
+    expect(OrderOperationsResponse.safeParse(broken).success).toBe(false)
+  })
+
   it("names the stages before the fulfilment exists, pickup among them, and the two courier outcomes", () => {
     expect(SHIPMENT_STAGES).toEqual([
       "draft",
@@ -123,5 +163,21 @@ describe("OrderOperationsResponse", () => {
       "rto",
       "cancelled",
     ])
+  })
+})
+
+describe("RefundSentAgainResponse", () => {
+  it("has what was sent, in whole paise", () => {
+    expect(RefundSentAgainResponse.parse({ amount_paise: 50_000 })).toEqual({
+      amount_paise: 50_000,
+    })
+    expect(RefundSentAgainResponse.safeParse({ amount_paise: 500.5 }).success).toBe(false)
+  })
+})
+
+describe("RefundDismissedResponse", () => {
+  it("names the refund that was dismissed", () => {
+    expect(RefundDismissedResponse.parse({ id: "ref_1" })).toEqual({ id: "ref_1" })
+    expect(RefundDismissedResponse.safeParse({}).success).toBe(false)
   })
 })

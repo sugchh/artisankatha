@@ -48,6 +48,12 @@ export const SESSION_ENDED_NOTICE = {
   line: "Sign in again to carry on.",
 } as const
 
+/** What Sign in says to a shopper whose payment waits on the page that signing in opens (ADR 0204). */
+export const PAYMENT_CHECKED_NOTICE = {
+  title: "We're checking your payment.",
+  line: "Sign in to see your order, and don't pay again.",
+} as const
+
 /** The typed email's cookie: its name, and the flags a browser keeps it under for an hour. */
 export function typedEmailCookie(siteUrl: string) {
   const https = new URL(siteUrl).protocol === "https:"
