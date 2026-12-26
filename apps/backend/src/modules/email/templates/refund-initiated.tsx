@@ -55,7 +55,7 @@ function words(data: Data) {
         subject: `We've started your ${amount} refund for ${order}`,
         preheader: `${amount} goes back to the account you paid from within ${REFUND_WORKING_DAYS}.`,
         heading: name("Your refund has started"),
-        lead: `We've started a ${amount} refund for ${order}, back to the account you paid from. It should reach you within ${REFUND_WORKING_DAYS}, often sooner.`,
+        lead: `We've started a ${amount} refund for ${order}, back to the account you paid from. It should reach you within ${REFUND_WORKING_DAYS}.`,
       }
 }
 
