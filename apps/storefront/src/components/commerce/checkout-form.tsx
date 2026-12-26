@@ -153,9 +153,6 @@ function wordsOf(step: Step, cashOffered: boolean): string | null {
   return `The payment window didn't open${known}. Try again${otherWay}.`
 }
 
-// Each of these brings the shopper back from the window, so the focus goes to the button (ADR 0194). What
-// the store answers after that leaves it where the shopper has it by then.
-const BACK: readonly Step[] = ["checking", "changed"]
 // What these say holds only while the hold runs: once it has run out, the dialog says what happened.
 const WHILE_HELD: readonly Step[] = ["opening", "paying", "closed"]
 
@@ -433,8 +430,14 @@ export function CheckoutForm({
     address: opens("address") || finished.address === null ? null : [finished.address],
   }
 
+  // A shopper who comes back from the window has the focus on the button (ADR 0194): as the store is asked
+  // about a window that is gone, and once the confirm of its payment gives Pay back. What the store says of a
+  // window that is gone leaves the focus where the shopper has it by then (ADR 0203).
+  const stepBefore = useRef<Step>("ready")
   useEffect(() => {
-    if (BACK.includes(step)) button.current?.focus()
+    const isConfirmed = step === "changed" && stepBefore.current === "confirming"
+    stepBefore.current = step
+    if (step === "checking" || isConfirmed) button.current?.focus()
   }, [step])
 
   const said = wordsOf(step, cashOffered)

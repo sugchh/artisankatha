@@ -271,11 +271,18 @@ test("closing it once the payment goes back, since the bag changed in another ta
   await shopper.addTo(bag)
   await payAtFake(orderId)
 
+  const { arrived } = await holdAsk(page)
   await closeHeldCheckout(page)
+  const asked = await arrived
+  await expect(checking(page)).toBeFocused()
+  // The shopper goes on in the form, and the answer leaves the focus there.
+  const phone = page.getByRole("main").getByLabel("Mobile number")
+  await phone.focus()
+  await asked.continue()
   await expect(
     said(page, /^Your bag changed while you paid, so we're refunding that payment\./)
   ).toBeVisible()
-  await expect(payButton(page)).toBeFocused()
+  await expect(phone).toBeFocused()
   await expect(holdBar(page)).toHaveCount(0)
   expect((await fakeOrder(orderId)).refunds).toHaveLength(1)
 })
