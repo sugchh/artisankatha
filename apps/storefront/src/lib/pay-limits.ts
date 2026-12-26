@@ -25,15 +25,21 @@ export function manyPieces(
 }
 
 /**
+ * A payment of the shopper's own is open (ADR 0204). It closes nothing before a press: the bag it is for
+ * answers it, and nobody can tell here which bag that is. A press for another bag is refused.
+ */
+export type PaymentOpen = Readonly<{ reason: "payment_open" }>
+
+/**
  * Why the shopper can't pay online for the bag just now, or null while they can. An account's own limit
  * comes first: taking pieces out doesn't open it.
  */
 export function onlineClosedWords(
   count: number,
-  closed: OnlineClosed | null,
+  closed: OnlineClosed | PaymentOpen | null,
   now: Date
 ): string | null {
-  if (closed) return onlineClosedSentence(closed, now)
+  if (closed && closed.reason !== "payment_open") return onlineClosedSentence(closed, now)
   const many = manyPieces(count, false)
   return many && `${many.lead} ${many.rest}`
 }

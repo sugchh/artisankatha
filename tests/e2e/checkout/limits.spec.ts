@@ -16,7 +16,7 @@ import {
   freshAddress,
   publishableKey,
 } from "../stack/addresses"
-import { installCheckoutFakes, installTurnstileFake } from "./fakes"
+import { CHECKOUT_SCRIPT, installCheckoutFakes, installTurnstileFake } from "./fakes"
 
 // The payment limits as a shopper meets them (ADR 0195), the store's own cases: a bag of more pieces than
 // one online order can have, and an account with as many cash orders on their way as it can. Each says so
@@ -193,11 +193,16 @@ test("an account whose payments didn't go through reads from when it can pay onl
   await expectPageHeading(page, /^Order AK-\d+$/)
 })
 
-/** What Pay says after three unpaid holds in an hour, with the time in the first group. */
-const PAUSED =
-  /^We can hold pieces for you 3 times an hour while you pay\. You can pay online again from (\d{1,2}(?::\d{2})? [ap]m(?: tomorrow)?), or choose cash on delivery now\.$/
-const PAUSED_WITHOUT_CASH =
-  /^We can hold pieces for you 3 times an hour while you pay\. You can pay online again from (\d{1,2}(?::\d{2})? [ap]m(?: tomorrow)?)\.$/
+/** From when paying online goes on after three unpaid holds in an hour, with the time in the first group. */
+const PAUSE = String.raw`We can hold pieces for you 3 times an hour while you pay\. You can pay online again from (\d{1,2}(?::\d{2})? [ap]m(?: tomorrow)?)`
+/** What the checkout says of the pause before a press, and what a press that it refused says. */
+const PAUSED = new RegExp(`^${PAUSE}\\.$`)
+const PAUSED_AT_PAY = new RegExp(`^${PAUSE}, or choose cash on delivery now\\.$`)
+
+/** Cash's own reasons, in words that send the shopper nowhere. */
+const CASH_ORDERS =
+  "Up to 3 cash on delivery orders can be on their way to one account or mobile number."
+const NO_COURIER = "Cash on delivery isn't available at this PIN code."
 
 /** An instant on the clock in India, as the page writes it: "8:05 pm". */
 function clockInIndia(at: Date): string {
@@ -213,10 +218,24 @@ function clockInIndia(at: Date): string {
 const timesAround = (minutes: number) =>
   [-1, 0, 1, 2].map((more) => clockInIndia(new Date(Date.now() + (minutes + more) * 60_000)))
 
-test("an account whose payments failed three times within the hour is told to wait at Pay, and orders in cash at once", async ({
+/** Holds the time that the pause's words name to so many minutes from now. */
+function expectOpensIn(minutes: number, words: string, said: RegExp) {
+  const [, from] = said.exec(words)!
+  expect(timesAround(minutes)).toContain(from!.replace(" tomorrow", ""))
+}
+
+/** Neither way to pay is there to choose or to press, and no sentence sends the shopper to one. */
+async function expectNoWayToPay(page: Page) {
+  const main = page.getByRole("main")
+  await expect(main.getByRole("radio", { name: /^(Pay online|Cash on delivery)$/ })).toHaveCount(0)
+  await expect(main.getByRole("button", { name: /^(Pay|Place order)/ })).toHaveCount(0)
+  await expect(main.getByText(/pay online(\.| for)|paying online|choose cash/i)).toHaveCount(0)
+}
+
+test("an account whose payments failed three times within the hour reads from when it can pay online, before any press, and orders in cash at once", async ({
   page,
 }) => {
-  await installCheckoutFakes(page.context(), "dismiss")
+  await installTurnstileFake(page.context())
   const shopper = await newShopper(page.request)
   // They began 45, 30 and 15 minutes ago, so the first is an hour old in 15.
   for (let hold = 0; hold < 3; hold += 1) await shopper.unpaidHold(15)
@@ -226,17 +245,15 @@ test("an account whose payments failed three times within the hour is told to wa
   await page.setViewportSize({ width: 360, height: 740 })
   await page.goto("/checkout")
   await expectPageHeading(page, "Check out")
-  await expect(option(page, "Pay online")).toBeChecked()
-  await main.getByRole("button", { name: /^Pay ₹/ }).click()
-  const words = main.getByText(PAUSED)
-  await expect(words).toBeVisible()
-  const [, from] = PAUSED.exec((await words.textContent())!)!
-  expect(timesAround(15)).toContain(from!.replace(" tomorrow", ""))
-  await expect(page.locator("[data-hold-bar]")).toHaveCount(0)
+  const online = option(page, "Pay online")
+  await expect(online).toHaveAttribute("aria-disabled", "true")
+  await expect(online).not.toBeChecked()
+  await expect(online).toHaveAccessibleDescription(PAUSED)
+  expectOpensIn(15, (await main.getByText(PAUSED).textContent())!, PAUSED)
 
   const cash = option(page, "Cash on delivery")
   await expect(cash).not.toHaveAttribute("aria-disabled", "true")
-  await cash.check()
+  await expect(cash).toBeChecked()
   await expectNoOverflow(page)
   await expectAccessible(page)
   await main.getByRole("button", { name: "Place order" }).click()
@@ -255,11 +272,103 @@ test("an account that pauses so isn't sent to cash on delivery where the courier
   await page.setViewportSize({ width: 360, height: 740 })
   await page.goto("/checkout")
   await expectPageHeading(page, "Check out")
-  await main.getByRole("button", { name: /^Pay ₹/ }).click()
-  await expect(main.getByText(PAUSED_WITHOUT_CASH)).toBeVisible()
-  await expect(main.getByText(/choose cash on delivery now/)).toHaveCount(0)
+  await expect(main.getByText(new RegExp(`^${PAUSE}\\. ${NO_COURIER}$`))).toBeVisible()
+  await expectNoWayToPay(page)
+  // Another PIN code can open cash, so its field stays.
+  await expect(main.getByLabel("PIN code")).toHaveValue(GUWAHATI.postal_code)
   await expectNoOverflow(page)
   await expectAccessible(page)
+})
+
+/** Why neither way to pay is open, to an account with three cash orders and three unpaid holds of the hour. */
+const NEITHER = new RegExp(`^${PAUSE}\\. ${CASH_ORDERS}$`)
+
+test("an account with three cash orders on their way and three unpaid holds in the hour reads why for each, and when paying online opens again, before any press", async ({
+  page,
+}) => {
+  await installCheckoutFakes(page.context(), "dismiss")
+  const shopper = await newShopper(page.request)
+  for (let order = 0; order < 3; order += 1) await shopper.cashOrder()
+  for (let hold = 0; hold < 3; hold += 1) await shopper.unpaidHold(15)
+  await shopper.open(page, (await shopper.bag(1)).id)
+  const main = page.getByRole("main")
+
+  await page.setViewportSize({ width: 360, height: 740 })
+  await page.goto("/checkout")
+  await expectPageHeading(page, "Check out")
+  const words = main.getByText(NEITHER)
+  await expect(words).toBeVisible()
+  expectOpensIn(15, (await words.textContent())!, NEITHER)
+  await expectNoWayToPay(page)
+  await expectNoOverflow(page)
+  await expectAccessible(page)
+})
+
+test("a press that closes the last way to pay leaves the page as it opens after it, for Pay and for Place order", async ({
+  page,
+}) => {
+  await installCheckoutFakes(page.context(), "dismiss")
+  await page.setViewportSize({ width: 390, height: 844 })
+  const main = page.getByRole("main")
+  // What fills the limit, on the shopper's other phone, while this page stands open.
+  for (const [way, button, cashOrders, holds] of [
+    ["Pay online", /^Pay ₹/, 3, 2],
+    ["Cash on delivery", "Place order", 2, 3],
+  ] as const) {
+    const shopper = await newShopper(page.request)
+    for (let order = 0; order < cashOrders; order += 1) await shopper.cashOrder()
+    for (let hold = 0; hold < holds; hold += 1) await shopper.unpaidHold(15)
+    await shopper.open(page, (await shopper.bag(1)).id)
+    await page.goto("/checkout")
+    await expectPageHeading(page, "Check out")
+    await expect(option(page, way)).toBeChecked()
+
+    if (way === "Pay online") await shopper.unpaidHold(15)
+    else await shopper.cashOrder()
+    await main.getByRole("button", { name: button }).click()
+
+    const words = main.getByText(NEITHER)
+    await expect(words).toBeFocused()
+    await expectNoWayToPay(page)
+    const said = await words.textContent()
+    await page.reload()
+    await expect(words).toHaveText(said!)
+    await expectNoWayToPay(page)
+  }
+})
+
+test("a press that the hour's pause refuses names cash on delivery, which the page then has chosen", async ({
+  page,
+}) => {
+  await installCheckoutFakes(page.context(), "dismiss")
+  const shopper = await newShopper(page.request)
+  for (let hold = 0; hold < 2; hold += 1) await shopper.unpaidHold(15)
+  await shopper.open(page, (await shopper.bag(1)).id)
+  const main = page.getByRole("main")
+
+  await page.setViewportSize({ width: 360, height: 740 })
+  await page.goto("/checkout")
+  await expectPageHeading(page, "Check out")
+  await expect(option(page, "Pay online")).toBeChecked()
+  // The third, on the shopper's other phone.
+  await shopper.unpaidHold(15)
+  await main.getByRole("button", { name: /^Pay ₹/ }).click()
+  const words = main.getByText(PAUSED_AT_PAY)
+  await expect(words).toBeVisible()
+  expectOpensIn(15, (await words.textContent())!, PAUSED_AT_PAY)
+  await expect(page.locator("[data-hold-bar]")).toHaveCount(0)
+
+  // The card says what it says when the page opens.
+  const online = option(page, "Pay online")
+  await expect(online).toHaveAccessibleDescription(PAUSED)
+  const card = await main.getByText(PAUSED).textContent()
+  await expect(option(page, "Cash on delivery")).toBeChecked()
+  await expectNoOverflow(page)
+  await expectAccessible(page)
+  await page.reload()
+  await expect(online).toHaveAccessibleDescription(card!)
+  await main.getByRole("button", { name: "Place order" }).click()
+  await expectPageHeading(page, /^Order AK-\d+$/)
 })
 
 /** What a press says while the shopper pays for another bag, with the time in the first group. */
@@ -370,4 +479,47 @@ test("an account with three cash orders on their way reads why the fourth can't 
     .getByRole("button", { name: /^Pay ₹/ })
     .click()
   await expect(page.locator("[data-hold-bar]")).toBeVisible()
+})
+
+test("an account with three cash orders on their way isn't sent to pay online while its payment for another bag is open, the hour's third", async ({
+  page,
+}) => {
+  await installCheckoutFakes(page.context(), "dismiss")
+  const shopper = await newShopper(page.request)
+  for (let order = 0; order < 3; order += 1) await shopper.cashOrder()
+  for (let hold = 0; hold < 2; hold += 1) await shopper.unpaidHold(15)
+  await shopper.openPayment(await shopper.bag(1))
+  await shopper.open(page, (await shopper.bag(1)).id)
+
+  await page.goto("/checkout")
+  await expectPageHeading(page, "Check out")
+  await expect(option(page, "Cash on delivery")).toHaveAccessibleDescription(CASH_ORDERS)
+  // The page can't tell which bag the payment is for, and that bag's own Pay answers it.
+  await expect(option(page, "Pay online")).toBeChecked()
+  await page
+    .getByRole("main")
+    .getByRole("button", { name: /^Pay ₹/ })
+    .click()
+  await expect(page.getByRole("main").getByText(ANOTHER_OPEN)).toBeVisible()
+})
+
+test("a payment window that doesn't open names cash on delivery only where the bag can have it", async ({
+  page,
+}) => {
+  await installCheckoutFakes(page.context(), "dismiss")
+  await page.context().route(CHECKOUT_SCRIPT, (route) => route.abort())
+  const main = page.getByRole("main")
+  const blocked = "The payment window didn't open, so nothing is ordered. Try again"
+
+  for (const [place, words] of [
+    [KOLKATA, `${blocked}, or choose cash on delivery.`],
+    [GUWAHATI, `${blocked}.`],
+  ] as const) {
+    const shopper = await newShopper(page.request)
+    await shopper.open(page, (await shopper.bag(1, place)).id)
+    await page.goto("/checkout")
+    await expectPageHeading(page, "Check out")
+    await main.getByRole("button", { name: /^Pay ₹/ }).click()
+    await expect(main.getByText(words, { exact: true })).toBeVisible()
+  }
 })
