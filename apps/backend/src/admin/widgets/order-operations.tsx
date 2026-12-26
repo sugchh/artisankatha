@@ -11,7 +11,7 @@ import type { DetailWidgetProps, HttpTypes } from "@medusajs/framework/types"
 import { Spinner } from "@medusajs/icons"
 import { Button, Container, Heading, Text, toast } from "@medusajs/ui"
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query"
-import { useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 
 import { OperationsSummary } from "../components/order-operations/operations-summary"
 import { ShipmentDialog } from "../components/order-operations/shipment-dialog"
@@ -31,9 +31,12 @@ import { sdk } from "../lib/sdk"
 // took and then failed has Send it again (ADR 0199), POST /admin/orders/:id/refunds/:refund_id/send-again,
 // and each refund that waits for the operator has Dismiss (ADR 0200), /dismiss in its place. Built from
 // Medusa's own UI components as they are (ADR 0113), usable at 390 px. A press the route refuses shows
-// the refusal and reads the order again, so the step that stopped is shown.
+// the refusal and reads the order again, so the step that stopped is shown. What a cancelled order has still
+// to refund goes without a press, so the widget reads that again each minute.
 
 const operationsKey = (orderId: string) => ["order-operations", orderId]
+/** How often the widget reads an order again that has money still to refund, which the store's job sends. */
+const READ_AGAIN_MS = 60_000
 /** The button that opens the dialog. The focus goes back to it when the dialog closes. */
 const DIALOG_BUTTON = "order-operations-button"
 /** The widget's heading, which takes the focus instead once a press leaves nothing to press. */
@@ -52,14 +55,25 @@ const OrderOperationsWidget = ({ data: order }: DetailWidgetProps<HttpTypes.Admi
     queryKey: [...operationsKey(order.id), orderStateOf(order)],
     queryFn: () => sdk.client.fetch<OrderOperationsDTO>(path),
     placeholderData: keepPreviousData,
+    refetchInterval: ({ state }) => (state.data?.still_to_refund ? READ_AGAIN_MS : false),
   })
 
-  const refresh = () => {
-    // The widget, and the dashboard's own order queries, whose fulfilment section shows the
-    // fulfilment a press created. "orders" is the dashboard's key for them in Medusa 2.23.1.
-    void queryClient.invalidateQueries({ queryKey: operationsKey(order.id) })
+  // The dashboard's own order queries. "orders" is its key for them in Medusa 2.23.1.
+  const refreshPage = () =>
     void queryClient.invalidateQueries({ queryKey: ["orders", "detail", order.id] })
+  const refresh = () => {
+    // The widget, and the page, whose fulfilment section shows the fulfilment a press created.
+    void queryClient.invalidateQueries({ queryKey: operationsKey(order.id) })
+    refreshPage()
   }
+
+  // Once the job has sent what was still to refund, the page's Payments has that refund too.
+  const owes = data?.still_to_refund !== undefined
+  const owed = useRef(owes)
+  useEffect(() => {
+    if (owed.current && !owes) refreshPage()
+    owed.current = owes
+  }, [owes])
 
   const ship = useAdminMutation({
     mutationFn: (body: ShipmentBodyInput) =>

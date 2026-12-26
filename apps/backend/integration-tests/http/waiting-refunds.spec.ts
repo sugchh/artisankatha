@@ -421,7 +421,9 @@ medusaIntegrationTestRunner({
         /** What Order operations says of that, in rupees, and whether the store goes on trying. */
         const still = async (id: string) => {
           const { still_to_refund } = await panel(id)
-          return still_to_refund && [still_to_refund.amount_paise / 100, still_to_refund.tries_again]
+          return (
+            still_to_refund && [still_to_refund.amount_paise / 100, still_to_refund.tries_again]
+          )
         }
         const bank = (id: string, mode: "refused" | "processed" | "failed" | "away") =>
           razorpay.refundMode(desk.razorpayOrderOf(id), mode)
