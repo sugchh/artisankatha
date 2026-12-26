@@ -57,8 +57,9 @@ import { isStillTried, readWaiting, unsentOf } from "./waiting-refunds"
 
 // What the Order operations widget shows of an order (ADR 0141), shaped once into the shared DTO
 // that GET and POST /admin/orders/:id/shipments answer: when it was cancelled, how it was paid and
-// refunded, each refund as Razorpay holds it now, those that it failed and that wait for the operator's
-// press (ADR 0199), those that never reached it (ADR 0200), the delivery promise, the phone confirmation,
+// refunded, each refund as Razorpay holds it now, what a cancelled order has still to refund and whether the
+// store tries that again (ADR 0200), the refunds that Razorpay failed and that wait for the operator's press
+// (ADR 0199), those that never reached it (ADR 0200), the delivery promise, the phone confirmation,
 // the invoice and its credit notes, oldest first (ADR 0144), the current shipment's stage while its
 // steps are unfinished and then its fulfilment's label, AWB and dates, the courier's last status
 // (ADR 0143), what Create shipment would do, the parcel summed from the variants, and whether the

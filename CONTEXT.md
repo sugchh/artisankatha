@@ -298,6 +298,10 @@ _Avoid_: Ban, block, fraud check, rate limit (that counts tries, whoever makes t
 Where an account's own email arrives, which the payment limits take for one shopper: the email in lower case, without the part from the first `+` on, and at Gmail, whose other name is googlemail.com, without its dots. It is worked out each time and stored nowhere. Signing in and every email go by the address as the shopper gave it (ADR 0210).
 _Avoid_: Email address (one mailbox can have several), inbox, duplicate account, linked account
 
+**Still to refund**:
+What the payments by Razorpay of a cancelled order have left to give back, since Razorpay refused the refund or couldn't be reached. The follow-up job tries it again for 30 days, and after that it waits for the operator's Refund. Order operations says how much it is, and which of the two is so (ADR 0200).
+_Avoid_: Waiting refund (the job sends none of those), outstanding (Medusa's own, of the whole order)
+
 **Waiting refund**:
 An order's refund that didn't go and that only the operator's press sends: one pressed in Admin that never reached Razorpay, or one that Razorpay took and the shopper's bank then failed. Order operations lists it, and Sentry tells of it each day until it has gone or the operator dismisses it. The first kind is over with its order's cancellation too. In code it is a `waiting_refund` row (ADR 0200).
 _Avoid_: Pending refund (Medusa's own, of which nobody knows yet whether it went), refused refund (Razorpay said no, and nothing waits), refund owed
