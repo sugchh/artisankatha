@@ -22,6 +22,7 @@ import { CHECKOUT_MODULE } from "../../src/modules/checkout"
 import type CheckoutModuleService from "../../src/modules/checkout/service"
 import { runRefundAttempt } from "../../src/scripts/refund-attempt"
 import { setupStore } from "../../src/scripts/setup-store"
+import { startPaymentAttemptWorkflow } from "../../src/workflows/checkout/start-payment-attempt"
 import { checkoutAddress } from "../helpers/address"
 import { catalogFixture, createPiece, type CatalogFixture } from "../helpers/catalog"
 import { standInRazorpay } from "../helpers/razorpay"
@@ -589,30 +590,41 @@ medusaIntegrationTestRunner({
         ])
       })
 
+      // Each of these is paid, and a visit to it takes three minutes and more of the store's clock, since
+      // Razorpay doesn't answer. Answers what brings Razorpay back.
+      function paidInAnOutage(presses: readonly { orderId: string }[]): () => void {
+        for (const { orderId } of presses) {
+          pay(orderId)
+          razorpay.outage(orderId, "down")
+        }
+        const answered = globalThis.fetch
+        globalThis.fetch = (input, init) => {
+          if (presses.some(({ orderId }) => String(input).includes(orderId))) {
+            advance(1.6 * MINUTE_MS)
+          }
+          return answered(input, init)
+        }
+        return () => {
+          globalThis.fetch = answered
+          for (const { orderId } of presses) razorpay.outage(orderId, "up")
+        }
+      }
+      /** One run: which of these attempts it visited, in its order. */
+      const runOver = async (ids: readonly string[]) =>
+        (await runReconciler(container))!.flatMap(({ attempt_id }) => {
+          const which = ids.indexOf(attempt_id)
+          return which < 0 ? [] : [which]
+        })
+
       it("starts no new visit once a run has gone on for five minutes, as while Razorpay is away, and the next run begins with those it left", async () => {
         const waiting = [
           await pressedPay("outage-one"),
           await pressedPay("outage-two"),
           await pressedPay("outage-three"),
         ]
-        for (const { orderId } of waiting) {
-          pay(orderId)
-          razorpay.outage(orderId, "down")
-        }
-        // A visit to one of the three takes three minutes and more of the store's clock.
-        const answered = globalThis.fetch
-        globalThis.fetch = (input, init) => {
-          if (waiting.some(({ orderId }) => String(input).includes(orderId))) {
-            advance(1.6 * MINUTE_MS)
-          }
-          return answered(input, init)
-        }
+        const back = paidInAnOutage(waiting)
         const mine = waiting.map(({ attempt }) => attempt.id)
-        const run = async () =>
-          (await runReconciler(container))!.flatMap(({ attempt_id }) => {
-            const which = mine.indexOf(attempt_id)
-            return which < 0 ? [] : [which]
-          })
+        const run = () => runOver(mine)
         const silent = watchForSilence()
         try {
           advance(3 * MINUTE_MS)
@@ -627,13 +639,43 @@ medusaIntegrationTestRunner({
             expect(await silent()).not.toContain(RECONCILER_LOCK_KEY)
           }
         } finally {
-          globalThis.fetch = answered
+          back()
         }
 
-        for (const { orderId } of waiting) razorpay.outage(orderId, "up")
         advance(HOUR_MS)
         await reconcilePaymentAttempts(container)
         for (const id of mine) expect(await row(id)).toMatchObject({ status: "converted" })
+      })
+
+      it("begins each run with a payment that waits for a cash order, also while Razorpay is away for others and a run stops at its time", async () => {
+        const paid = await pressedPay("cash-instead")
+        const others = [
+          await pressedPay("away-one"),
+          await pressedPay("away-two"),
+          await pressedPay("away-three"),
+        ]
+        // More than half an hour on, so each is visited once an hour. The press for cash stops halfway.
+        advance(40 * MINUTE_MS)
+        const { result: cash } = await startPaymentAttemptWorkflow(container).run({
+          input: { cart_id: paid.cartId, provider: "cod", total_paise: 159800 },
+        })
+        pay(paid.orderId)
+        const back = paidInAnOutage(others)
+        const run = () =>
+          runOver([...[paid, ...others].map(({ attempt }) => attempt.id), cash.attempt.id])
+        try {
+          advance(MINUTE_MS)
+          expect(await run()).toEqual([0, 1, 2])
+          advance(MINUTE_MS)
+          expect(await run()).toEqual([0, 3, 4])
+          expect(await row(paid.attempt.id)).toMatchObject({ status: "expired" })
+          // That run gave the cash press up, so the next can say why the payment goes back.
+          advance(MINUTE_MS)
+          expect(await run()).toEqual([0])
+          expect(await row(paid.attempt.id)).toMatchObject({ status: "refund_pending" })
+        } finally {
+          back()
+        }
       })
 
       it("takes the last look at an attempt that has ended after its visits to those that haven't", async () => {

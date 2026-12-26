@@ -101,7 +101,8 @@ export async function reconcilePaymentAttempts(
     { select: ["id", "status", "order_id"] }
   )
   // The one that has waited longest is first, so a run that stops at its time leaves none out for good. A last
-  // look that Razorpay doesn't answer leaves no time behind, so those come after the rest.
+  // look that Razorpay doesn't answer leaves no time behind, so those come after the rest. Nor does a payment
+  // that waits for a cash order, which is first at each run for the ten minutes that it can wait (ADR 0205).
   const visitedAt = ({ last_reconciled_at: visited }: (typeof attempts)[number]) =>
     visited ? new Date(visited).getTime() : 0
   const unfinished = [...attempts]
