@@ -122,12 +122,29 @@ export async function codeIn(address: string): Promise<string> {
   return code
 }
 
-/** The token in the newest password email's link to an address (ADR 0131). */
-export async function resetTokenIn(address: string): Promise<string> {
-  const { text } = await newestEmail(address, "Your link to set a new password")
+const PASSWORD_LINK_SUBJECT = "Your link to set a new password"
+
+/** The token in a password email's link, as the shopper opens it (ADR 0131). */
+function resetTokenOf({ text }: SentEmail): string {
   const link = text?.match(/\/reset-password\/([A-Za-z0-9_.-]+)/)
   if (!link) throw new Error("the password email carried no link")
   return link[1]!
+}
+
+/** The token in the newest password email's link to an address (ADR 0131). */
+export async function resetTokenIn(address: string): Promise<string> {
+  return resetTokenOf(await newestEmail(address, PASSWORD_LINK_SUBJECT))
+}
+
+/** Every password email the fake SES took for an address. */
+export async function passwordEmailsTo(address: string): Promise<SentEmail[]> {
+  return (await inbox(address)).filter(({ subject }) => subject === PASSWORD_LINK_SUBJECT)
+}
+
+/** The token in each password email's link to an address, once this many have come. */
+export async function resetTokensIn(address: string, count: number): Promise<string[]> {
+  await eventually(async () => (await passwordEmailsTo(address)).length === count)
+  return (await passwordEmailsTo(address)).map(resetTokenOf)
 }
 
 /**

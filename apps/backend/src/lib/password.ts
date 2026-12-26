@@ -16,7 +16,12 @@ import { RESET_LINK_PATH, type PasswordLinkDTO } from "@artisankatha/shared"
 
 import { config } from "../config/env"
 import { createAccountEmailSender, type AccountEmailSender } from "../modules/email/account"
-import { bearerClaims, passwordIdentityOf, type PasswordIdentity } from "./password-identity"
+import {
+  bearerClaims,
+  passwordIdentityOf,
+  underEmailLock,
+  type PasswordIdentity,
+} from "./password-identity"
 import { captureError } from "./sentry"
 
 // The store's rules on the password routes and on every Store route a shopper's token reaches
@@ -135,9 +140,13 @@ export async function sendPasswordLink(container: MedusaContainer, email: string
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
   try {
     if (!isShoppers(await passwordIdentityOf(container, email))) return
-    const { jti } = await container
-      .resolve(Modules.AUTH)
-      .createPasswordResetToken({ entity_id: email, provider: "emailpass" })
+    // Medusa ends the earlier token and makes the new one in two steps, so two at once would leave
+    // two links live.
+    const { jti } = await underEmailLock(container, email, () =>
+      container
+        .resolve(Modules.AUTH)
+        .createPasswordResetToken({ entity_id: email, provider: "emailpass" })
+    )
     const http = jwtSettings(container)
     const token = generateResetToken(email, jti, http)
     const resetUrl = new URL(`${RESET_LINK_PATH}/${token}`, storefrontUrl()).href
