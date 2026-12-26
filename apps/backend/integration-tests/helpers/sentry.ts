@@ -30,7 +30,8 @@ function eventsOf(body: string | Uint8Array): Sentry.ErrorEvent[] {
 }
 
 /** The id that a report names its record by, as its tag. An email that isn't sent names its order `order`. */
-type RecordTag = "attempt_id" | "awb" | "order_id" | "order" | "razorpay_order_id" | "customer_id"
+type RecordTag =
+  "attempt_id" | "awb" | "order_id" | "order" | "razorpay_order_id" | "customer_id" | "job"
 
 export function recordSentry() {
   const events: Sentry.ErrorEvent[] = []

@@ -18,6 +18,7 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 - Order operations lists a refund that you pressed in Admin and that never reached Razorpay, with its amount and when you pressed it. Sentry tells you of it every day, `refund_failed`, until a refund of that amount goes, you cancel the order or you press Dismiss. The email comes each day, and each order has one of its own. The store keeps who dismissed one, and when.
 - Inside Instagram's and Facebook's own browsers the checkout says, above the ways to pay, that paying online may not open there, and to open the page in the phone's browser. It names cash on delivery too where the courier takes it. The line goes while paying online is closed to the shopper or ordering is paused.
 - Order operations says when a cancelled order still has money to give back, as when Razorpay refused its refund for a balance that is too low: "₹1,650 still to refund. The store tries again by itself." Medusa's own message is green either way. The line goes by itself once the money has gone. After 30 days it says that the store has stopped trying, and to press Refund.
+- Sentry tells you when one of the store's two jobs has stopped, `job_silent`: the one that finishes late payments, or the one that sends what a crash lost and looks after refunds. The email comes once the job has ended no run for 15 minutes, and then once a day until it runs. `deploy/README.md` says what waits meanwhile, and what to do.
 
 ### Changed
 
@@ -36,6 +37,10 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 
 ### Fixed
 
+- A password link that can't be used any more says why as it opens. One that already saved a password says that it was used, with Sign in, or Go to your account for a shopper who is signed in. One that a newer link replaced says to open the latest email. Until now both showed "Choose a new password", and only Save said that the link had expired, which wasn't the reason.
+- With two people's password links open in one browser, Save changes the password of the person its own page names. Until now it changed the one whose link was opened last, and signed in as them. A double click on Save now ends in the account.
+- A double click on Send the link under "Forgot your password?" sends one email. It sent two, and only the second one's link worked.
+- When two password links are asked for at the same moment, as from a phone and a laptop, only one of them works. Until now both did, and the second could still change the password after the first had saved one. Two saves at the same moment through one link no longer both say that the password was saved.
 - Sentry tells you of an order, a payment or a parcel that the store can't put right whatever else fails that day, and repeats the same words at most twice a day while it lasts. What a page's visitors set off has a limit of its own by the day.
 - The backend answers only the changes that the shop's pages make. Medusa's own routes for returns and for moving an order to another account, which the shop never used, are shut, and a payment that a shopper is making answers that shopper alone.
 - A restart of the backend, as every release makes, no longer forgets what it still had to do. An order's emails, a credit note or a cash payment that waited when it stopped goes through once it starts again, and an email it is sending gets a minute to finish. A script such as `issue-invoice` now waits while the backend works on the same thing, where it could fail before.

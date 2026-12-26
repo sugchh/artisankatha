@@ -2,6 +2,7 @@ import { logger } from "@medusajs/framework/logger"
 import { WorkflowManager } from "@medusajs/framework/orchestration"
 
 import { causeOf } from "./errors"
+import { watchForSilence } from "./jobs"
 import { redisClient } from "./redis"
 import { reportFailure } from "./report"
 
@@ -35,16 +36,24 @@ export async function scheduleLostJobs(): Promise<string[]> {
   return lost.map(({ id }) => id)
 }
 
-/** Looks from now on, for as long as the process runs, and tells the operator of what was lost. */
-export function keepJobsScheduled(): void {
-  const look = async () => {
+/**
+ * Looks from now on, for as long as the process runs. It tells the operator of schedules that were lost, and
+ * of a job that has ended no run lately, whatever stopped it (jobs.ts, ADR 0211). Neither look waits for
+ * the other: a Redis that is away stops the first.
+ */
+export function lookAfterJobs(): void {
+  const schedules = async () => {
     const lost = await scheduleLostJobs()
     if (lost.length === 0) return
     const why = "Redis was emptied while the backend ran: its jobs are scheduled again"
     reportFailure(logger, "redis_emptied", { jobs: lost.join() }, why)
   }
+  const runs = watchForSilence()
   // A Redis that is away is no emptied one: the next look asks again.
-  const failed = (cause: unknown) =>
-    logger.warn(`the jobs' schedules weren't looked at: ${causeOf(cause)}`)
-  setInterval(() => void look().catch(failed), LOOK_EVERY_MS).unref()
+  const failed = (what: string) => (cause: unknown) =>
+    logger.warn(`the jobs' ${what} weren't looked at: ${causeOf(cause)}`)
+  setInterval(() => {
+    void schedules().catch(failed("schedules"))
+    void runs().catch(failed("runs"))
+  }, LOOK_EVERY_MS).unref()
 }

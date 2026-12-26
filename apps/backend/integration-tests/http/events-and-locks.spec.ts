@@ -16,12 +16,20 @@ import {
 import { acquireLockStep, releaseLockStep } from "@medusajs/medusa/core-flows"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
+import { overrideClock } from "../../src/lib/clock"
+import { runFollowUpJob } from "../../src/lib/finish-follow-ups"
 import { scheduleLostJobs } from "../../src/lib/job-schedules"
+import { watchForSilence } from "../../src/lib/jobs"
+import { overrideLongestJob } from "../../src/lib/lease"
 import { runUnderLock } from "../../src/lib/locks"
+import { runReconciler } from "../../src/lib/reconcile-attempts"
 import { redisClient } from "../../src/lib/redis"
+import { CHECKOUT_MODULE } from "../../src/modules/checkout"
+import type CheckoutModuleService from "../../src/modules/checkout/service"
 import lockingProvider from "../../src/modules/locking"
 import { EVENTS_QUEUE, eventsHaveRun, tryAgainNow } from "../helpers/events"
 import { holdLock } from "../helpers/locks"
+import { recordSentry } from "../helpers/sentry"
 import { eventually } from "../helpers/ses"
 import { emptyWorkerRedis } from "../helpers/worker-redis"
 
@@ -122,7 +130,7 @@ describe("a worker's Redis database", () => {
 
 medusaIntegrationTestRunner({
   moduleName: "events-and-locks",
-  testSuite: ({ getContainer }) => {
+  testSuite: ({ api, getContainer }) => {
     describe("events and locks in Redis", () => {
       let container: MedusaContainer
 
@@ -347,6 +355,170 @@ medusaIntegrationTestRunner({
           held: false,
           answer: "the third's answer",
         })
+      })
+    })
+
+    // The backend looks every 30 seconds whether a job has ended a run lately (ADR 0211). The store's own
+    // clock moves here, and the two jobs run as their schedules start them.
+    describe("a job that has stopped", () => {
+      const RECONCILER = "reconcile-payment-attempts"
+      const FOLLOW_UPS = "finish-follow-ups"
+      const BOTH = [FOLLOW_UPS, RECONCILER]
+      const MINUTE_MS = 60_000
+      let container: MedusaContainer
+      let sentry: ReturnType<typeof recordSentry>
+      let offset = 0
+      let restoreClock = () => {}
+      const later = (ms: number) => void (offset += ms)
+
+      beforeAll(() => {
+        container = getContainer()
+        restoreClock = overrideClock(() => new Date(Date.now() + offset))
+      })
+      // No run of either job has ever ended.
+      beforeEach(async () => {
+        offset = 0
+        sentry = recordSentry()
+        await emptyWorkerRedis(process.env.REDIS_URL)
+      })
+      afterEach(() => sentry.close())
+      afterAll(() => restoreClock())
+
+      const runBoth = () => Promise.all([runFollowUpJob(container), runReconciler(container)])
+      /** Whose list of attempts both jobs read. */
+      const checkout = () => container.resolve<CheckoutModuleService>(CHECKOUT_MODULE)
+
+      it("since its run never ends is told once a day, each time in an issue of its own, until a run ends, and /health answers as before", async () => {
+        const giveUpSoon = overrideLongestJob(200)
+        const look = watchForSilence()
+        await runReconciler(container)
+        // A read that isn't answered, as when Postgres ends a connection under it.
+        let answer = () => {}
+        const hung = jest.spyOn(checkout(), "listPaymentAttempts").mockImplementation(
+          () =>
+            new Promise((done) => {
+              answer = () => done([])
+            })
+        )
+        try {
+          const givenUp = () => expect(runReconciler(container)).rejects.toThrow(/^given up/)
+          later(13 * MINUTE_MS)
+          await givenUp()
+          // Each of its two reads is answered after all, and the run goes on to its end.
+          for (let reads = 0; reads < 2; reads += 1) {
+            answer()
+            await sleep(100)
+          }
+          expect(await look()).not.toContain(RECONCILER)
+          later(3 * MINUTE_MS)
+          expect(await look()).toContain(RECONCILER)
+          expect((await api.get("/health")).status).toBe(200)
+          later(23 * 60 * MINUTE_MS)
+          await givenUp()
+          expect(await look()).not.toContain(RECONCILER)
+          later(61 * MINUTE_MS)
+          expect(await look()).toContain(RECONCILER)
+        } finally {
+          giveUpSoon()
+          hung.mockRestore()
+        }
+        const told = await sentry.reported(RECONCILER, "job")
+        expect(told.map(({ label }) => label)).toEqual(["job_silent", "job_silent"])
+        expect(new Set(await sentry.issuesOf(RECONCILER, "job")).size).toBe(2)
+
+        await runReconciler(container)
+        expect(await look()).not.toContain(RECONCILER)
+        // It runs again, and stops again on the same day.
+        later(16 * MINUTE_MS)
+        expect(await look()).toContain(RECONCILER)
+      })
+
+      it("since nothing starts it is told once the backend has been up for 15 minutes, whichever job it is", async () => {
+        const look = watchForSilence()
+        later(14 * MINUTE_MS)
+        expect(await look()).toEqual([])
+        later(2 * MINUTE_MS)
+        expect(await look()).toEqual(BOTH)
+        expect(await look()).toEqual([])
+        for (const job of BOTH) {
+          expect(await sentry.reported(job, "job")).toEqual([
+            {
+              label: "job_silent",
+              value: expect.stringMatching(/^No run of it has ended since \d+\s\w+ \d{4}, \d/),
+            },
+          ])
+        }
+      })
+
+      it("is told though its runs go on being skipped, and one whose every run fails isn't, since that is reported by itself", async () => {
+        const look = watchForSilence()
+        const letGo = await holdLock(container, FOLLOW_UPS)
+        const fails = jest
+          .spyOn(checkout(), "listPaymentAttempts")
+          .mockRejectedValue(new Error("Connection terminated unexpectedly"))
+        try {
+          later(16 * MINUTE_MS)
+          expect(await runFollowUpJob(container)).toBeNull()
+          await expect(runReconciler(container)).rejects.toThrow("Connection terminated")
+          expect(await look()).toEqual([FOLLOW_UPS])
+        } finally {
+          await letGo()
+          fails.mockRestore()
+        }
+      })
+
+      it("isn't told of as a backend starts again after a day away, and is when it doesn't run from then on", async () => {
+        await runBoth()
+        later(DAY_MS)
+        const look = watchForSilence()
+        expect(await look()).toEqual([])
+        later(14 * MINUTE_MS)
+        expect(await look()).toEqual([])
+        later(2 * MINUTE_MS)
+        expect(await look()).toEqual(BOTH)
+      })
+
+      it("is told though its last run ended by a clock that has been set back since", async () => {
+        await runBoth()
+        later(-5 * 60 * MINUTE_MS)
+        const look = watchForSilence()
+        later(14 * MINUTE_MS)
+        expect(await look()).toEqual([])
+        later(2 * MINUTE_MS)
+        expect(await look()).toEqual(BOTH)
+      })
+
+      it("isn't told of again by a backend that was restarted, until a day has passed or it has run", async () => {
+        await runBoth()
+        const before = watchForSilence()
+        later(16 * MINUTE_MS)
+        expect(await before()).toEqual(BOTH)
+        const after = watchForSilence()
+        later(16 * MINUTE_MS)
+        expect(await after()).toEqual([])
+        await runFollowUpJob(container)
+        later(16 * MINUTE_MS)
+        expect(await after()).toEqual([FOLLOW_UPS])
+        later(DAY_MS)
+        expect(await after()).toEqual(BOTH)
+      })
+
+      it("isn't told of once Redis was emptied and forgot when it last ran, and is when it doesn't run from then on", async () => {
+        const look = watchForSilence()
+        later(60 * MINUTE_MS)
+        await runBoth()
+        later(14 * MINUTE_MS)
+        expect(await look()).toEqual([])
+        await emptyWorkerRedis(process.env.REDIS_URL)
+        expect(await look()).toEqual([])
+        later(14 * MINUTE_MS)
+        expect(await look()).toEqual([])
+        later(2 * MINUTE_MS)
+        expect(await look()).toEqual(BOTH)
+        // What Redis forgets now is that they were told of.
+        await emptyWorkerRedis(process.env.REDIS_URL)
+        later(16 * MINUTE_MS)
+        expect(await look()).toEqual([])
       })
     })
 

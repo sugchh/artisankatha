@@ -27,7 +27,8 @@ import {
 } from "./follow-ups"
 import { forgetMailboxes } from "./forget-mailboxes"
 import { readHalfMadeReports, reportHalfMade } from "./half-made-reports"
-import { isUnderWay, runJob } from "./locks"
+import { runJob } from "./jobs"
+import { isUnderWay } from "./locks"
 import {
   notifyOrderCancelled,
   notifyOrderPlaced,
