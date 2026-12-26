@@ -27,6 +27,21 @@ Razorpay can take a refund and fail it days later, when the shopper's bank sends
 
 A press of Refund for its amount still sends it, and says in words that it sent no other. It is what an operator does who reads of the failure in Razorpay's dashboard.
 
+### One that failed before the store had heard of it
+
+Razorpay's answer to a refund can be lost, and Razorpay can fail that refund before the store looks again. Nothing of the store's says then that Razorpay ever took it: its row waits, or Medusa has hidden it. Every look reads Razorpay's own list first, and that list tells the three apart.
+
+- **It has the refund as failed.** The look writes it down as taken, as if the answer had come: on the order's books, with its credit note and its email (`failedUnheard`, `lib/refund-work.ts`). From there on it is like any other here: told, shown with Send it again, and sent by a press alone. What the dashboard gave of it counts.
+- **It has the refund standing.** The look writes it down, and it is never sent twice (ADR 0191).
+- **It has none.** The refund never got there, so the job sends a cancelled order's, and tells of one that was pressed on an order that stands (ADR 0191).
+
+Medusa hides the refund that Cancel order asked for, also when Razorpay took it and failed it at once. So of a cancelled order a hidden one counts, the last first, for as long as the payment has room for it. On an order that stands a hidden one stays out of the books: the operator read that nothing went.
+
+The provider sends nothing under the receipt of a refund that the payment's data has as failed. It is asked only so that Medusa writes that refund down, and the press goes past it.
+
+- `refunds.spec.ts` has it on the booted backend: asked for by Cancel order, by the job and by a press, on an order that stands and on a cancelled one, beside the rest of the money and a part from the dashboard, and beside a refund that never reached Razorpay, which the job sends. The unit cases of `failedUnheard` and of the provider have the edges. No old case changed.
+- Rejected: its row waits until the press. The money would read as still owed, so the job's sending, Refund and the order's page would each have to know better.
+
 ### Tests
 
 - `refunds.spec.ts` has it on the booted backend: told once a day and sent by nobody; sent once by the button, on an order that stands and on a cancelled one; the rest of a cancelled order beside it; the dashboard's refund of the same amount, of a part, of a part that fails later, and of more; no answer, a refusal, two presses in one second, and an edit that is open.
