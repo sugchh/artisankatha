@@ -15,8 +15,8 @@ import {
 import type { HttpTypes } from "@medusajs/framework/types"
 
 // The Order operations widget's words and its Create shipment form (ADR 0141): what each shipment
-// stage reads as, a cancelled order's line, a credit note's line and each document's download
-// (ADR 0144), what the widget reads the order again on, the parcel fields the dialog opens with,
+// stage reads as, a cancelled order's line, a failed refund's line (ADR 0199), a credit note's line and
+// each document's download (ADR 0144), what the widget reads the order again on, the parcel fields the dialog opens with,
 // and the body it posts. The rules stay with the shared `ShipmentBody` and the route: the form
 // reads the schema before a press only to name, in the dialog's words, what the route would refuse.
 
@@ -122,6 +122,21 @@ export function cameBackLineOf({ came_back, payment }: OrderOperationsDTO): stri
   const refund = payment.refunds.length > 0 ? "what the shopper hasn't had back" : "the shopper"
   const then = payment.method === "razorpay" ? `, then refund ${refund}` : ""
   return `The courier brought this parcel back to the warehouse. Receive its ${pieces}${then}.`
+}
+
+/**
+ * A refund that Razorpay took and then failed, which nothing sends again but the operator's press (ADR
+ * 0199): what of it is still to go, and what went back from Razorpay's dashboard that may have been for it.
+ */
+export function failedRefundLineOf({
+  amount_paise,
+  beside_paise,
+}: NonNullable<OrderOperationsDTO["failed_refunds"]>[number]): string {
+  const amount = formatINR(amount_paise)
+  const said = `Razorpay took a refund and failed it afterwards, so ${amount} is still to go to the shopper. The store doesn't send it by itself.`
+  return beside_paise === undefined
+    ? said
+    : `${said} ${formatINR(beside_paise)} went back from Razorpay's dashboard as well, which may have been for it too, so send it again only if the ${amount} is still to go.`
 }
 
 /**

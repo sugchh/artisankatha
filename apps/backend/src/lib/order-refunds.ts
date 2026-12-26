@@ -49,8 +49,8 @@ import { forgetCancelling, isCancelling, noteCancelling, noteGivenUp } from "./c
 import { now } from "./clock"
 import { unfinishedBooking, withdrawBooking } from "./courier-booking"
 import { causeOf } from "./errors"
-import { assertHeld, isGivenUp, isHeld } from "./lease"
 import { tellAgain, tellOfFailed } from "./failed-refunds"
+import { assertHeld, isGivenUp, isHeld } from "./lease"
 import { isUnderWay, workUnderLock, type LockedRun } from "./locks"
 import { closeEmptyReceive, openChanges } from "./open-changes"
 import { hasTwoSummaries, removeTransactions } from "./order-transactions"
@@ -61,9 +61,9 @@ import {
   ANSWER_WITHIN_MS,
   OWED_FIELDS,
   creditedTwice,
+  failedRefunds,
   isCancelled,
   isMarkedAsPaid,
-  failedRefunds,
   madeByHandSince,
   shortOf,
   heldFor,
@@ -585,38 +585,31 @@ async function sendAgainUnderLock(
 ): Promise<Paise> {
   const order = (await readOrder(container, orderId))!
   const payment = refundedPayment(order, refundId)!
-  const { standing } = await lookForPress(container, order, payment)
-  const records = await recordsOf(container, payment.id)
-  const untold = records.filter(isUntold)
-  const row = standing.failed.find(({ id }) => id === refundId)
-  if (!row) {
+  const { failed } = await lookForPress(container, order, payment)
+  const untold = await untoldOf(container, payment.id)
+  const tell = (refunds: readonly RecordedRefund[]) =>
+    void telling.told.push(...refunds.map(({ refund_id }) => refund_id))
+  const refund = failed.find(({ row }) => row.id === refundId)
+  if (!refund) {
     // By an earlier press whose answer was lost, by another tab's, or from the dashboard.
-    const gone = payment.refunds!.find((one) => one?.id === refundId)!
-    const own = untold.filter(({ receipt }) => receipt === receiptOf(gone))
-    telling.told.push(...own.map(({ refund_id }) => refund_id))
+    const gone = payment.refunds!.find((row) => row?.id === refundId)!
+    tell(untold.filter(({ receipt }) => receipt === receiptOf(gone)))
     throw refusal(WORDS.goneAlready(Number(gone.amount)))
   }
+  const left = toRupees(refund.left)
   // Any of them may have been for this one, and only the operator knows. All of a cancelled order's
   // money goes back, so there is nothing to ask of it.
   if (!isCancelled(order) && untold.length > 0) {
-    telling.told.push(...untold.map(({ refund_id }) => refund_id))
-    const goOn = WORDS.stillToGo(shortOf(row, records) / 100)
-    throw refusal(
-      WORDS.untold(
-        untold.map(({ amount }) => amount / 100),
-        goOn
-      )
-    )
+    tell(untold)
+    const amounts = untold.map(({ amount }) => amount / 100)
+    throw refusal(WORDS.untold(amounts, WORDS.stillToGo(left)))
   }
-  const { refund_id, amount } = await sendAgain(container, orderId, payment, row).catch(
-    (error: unknown) => {
-      const left = shortOf(row, records) / 100
-      if (codeOf(error) === REFUND_UNANSWERED) throw refusal(WORDS.unansweredAgain(left))
-      throw saidOf(error, left)
-    }
-  )
-  telling.told.push(refund_id)
-  return paise(amount)
+  const sent = await sendAgain(container, orderId, payment, refund.row).catch((error: unknown) => {
+    if (codeOf(error) === REFUND_UNANSWERED) throw refusal(WORDS.unansweredAgain(left))
+    throw saidOf(error, left)
+  })
+  tell([sent])
+  return paise(sent.amount)
 }
 
 /** The look before a press sends anything, with what went wrong in the operator's words. */

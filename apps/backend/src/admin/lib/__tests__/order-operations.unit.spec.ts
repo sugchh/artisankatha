@@ -7,6 +7,7 @@ import {
   cancelledLineOf,
   creditNoteLineOf,
   documentHref,
+  failedRefundLineOf,
   orderStateOf,
   receiveReturnPath,
   shipmentBodyOf,
@@ -81,6 +82,16 @@ describe("the Order operations widget's words", () => {
       "The courier brought this parcel back to the warehouse. Receive its piece, then refund what the shopper hasn't had back."
     )
     expect(cameBackLineOf(dto())).toBeNull()
+  })
+
+  it("say what is still to go of a refund that Razorpay failed, and what may have been for it already", () => {
+    const failed = { id: "ref_1", amount_paise: 165_000 as Paise }
+    expect(failedRefundLineOf(failed)).toBe(
+      "Razorpay took a refund and failed it afterwards, so ₹1,650 is still to go to the shopper. The store doesn't send it by itself."
+    )
+    expect(failedRefundLineOf({ ...failed, beside_paise: 170_000 as Paise })).toBe(
+      "Razorpay took a refund and failed it afterwards, so ₹1,650 is still to go to the shopper. The store doesn't send it by itself. ₹1,700 went back from Razorpay's dashboard as well, which may have been for it too, so send it again only if the ₹1,650 is still to go."
+    )
   })
 
   it("say why a credit note was issued in words, never RTO, and what it takes back with its paise, as its PDF does", () => {

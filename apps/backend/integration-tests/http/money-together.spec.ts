@@ -308,19 +308,19 @@ medusaIntegrationTestRunner({
               /^Razorpay has given back ₹300 of order #\d+ that the store didn't know of, so nothing was booked\. The order shows it now\. If the parcel should still go, press Create shipment again\.$/
             ),
           })
-          // The failed one is sent again: ₹300 is none of it.
-          expect(givenBack(orderId)).toEqual([300, 500])
+          // The failed one waits for the operator: ₹300 is none of it.
+          expect(givenBack(orderId)).toEqual([300])
           expect((await operator.moneyOf(orderId)).recorded).toEqual([
             ...["capture 1598", "refund -500", "refund -300"],
           ])
           expect(await refund(orderId, 300)).toEqual({
             status: 400,
-            said: "Nothing was sent now. Razorpay already held a refund of ₹300 and one of ₹500 that the store didn't know of, and the order shows it now. The store asks for a refund reason before it sends another ₹300. The ₹500 is what Razorpay had failed before, and no new refund.",
+            said: "Nothing was sent now. Razorpay already held a refund of ₹300 that the store didn't know of, and the order shows it now. The store asks for a refund reason before it sends another ₹300.",
           })
 
           const { reference } = await desk.shipped(orderId)
           expect(await desk.parcelsOf(orderId)).toEqual([`${reference} Prepaid 798 NEW`])
-          expect(givenBack(orderId)).toEqual([300, 500])
+          expect(givenBack(orderId)).toEqual([300])
           expect(await desk.documentsOf(orderId)).toEqual(["invoice issued 798 razorpay"])
         })
 
