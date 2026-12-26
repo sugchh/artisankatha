@@ -2,7 +2,7 @@
 
 import { REFUND_WORKING_DAYS, type PaymentProvider } from "@artisankatha/shared"
 import { TriangleAlertIcon } from "lucide-react"
-import { useRouter } from "next/navigation"
+import { unstable_rethrow, useRouter } from "next/navigation"
 import {
   useEffect,
   useEffectEvent,
@@ -529,8 +529,9 @@ export function CheckoutForm({
         if (became === "changed") paymentHold.paid(paying)
         say(became === "changed" ? became : became === "unpaid" ? gone : unknown)
       } catch (error) {
-        // No answer, or a page left open across a deploy.
-        if (guardCodeOf(error) === null) throw error
+        // The page of what became of the payment opens. Everything else is no answer: no connection, a page
+        // left open across a deploy, or the edge's word for a storefront that is starting again.
+        unstable_rethrow(error)
         say(unknown)
       } finally {
         window.clearTimeout(wait)

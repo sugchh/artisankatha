@@ -183,7 +183,7 @@ test("closing it unpaid says so only once the store has answered: Pay reads Chec
   expect((await fakeOrder(orderId)).payments).toEqual([])
 })
 
-test("closing it while nobody can say whether it was paid reads the same: Razorpay away, no connection, and a shopper who signed out", async ({
+test("closing it while nobody can say whether it was paid reads the same: Razorpay away, no connection, the shop itself away, and a shopper who signed out", async ({
   page,
 }) => {
   await installCheckoutFakes(page.context(), "hold")
@@ -198,6 +198,14 @@ test("closing it while nobody can say whether it was paid reads the same: Razorp
   const { arrived } = await holdAsk(page)
   await closeHeldCheckout(page)
   await (await arrived).abort("internetdisconnected")
+  await expect(said(page, CLOSED)).toBeVisible()
+  await expect(payButton(page)).toBeEnabled()
+
+  // The edge answers for a storefront that is starting again.
+  await openWindow(page)
+  const { arrived: again } = await holdAsk(page)
+  await closeHeldCheckout(page)
+  await (await again).fulfill({ status: 502, body: "" })
   await expect(said(page, CLOSED)).toBeVisible()
   await expect(payButton(page)).toBeEnabled()
 
