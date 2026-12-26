@@ -14,6 +14,7 @@ import CheckoutPage from "./page"
 // reads are stubbed, and the form too, so that a case reads what the page hands it.
 
 vi.mock("server-only", () => ({}))
+vi.mock("next/headers", () => ({ headers: vi.fn(async () => new Headers()) }))
 vi.mock("@/components/commerce/checkout-form", () => ({ CheckoutForm: vi.fn(() => null) }))
 vi.mock("@/lib/data/checkout", () => ({
   readCheckout: vi.fn(),

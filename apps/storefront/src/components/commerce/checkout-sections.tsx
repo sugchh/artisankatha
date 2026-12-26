@@ -1,11 +1,12 @@
 import type { PaymentProvider } from "@artisankatha/shared"
-import { TruckIcon } from "lucide-react"
+import { TriangleAlertIcon, TruckIcon } from "lucide-react"
 import type { ReactNode } from "react"
 
 import type { LookupRefusal } from "@/components/commerce/use-pin-lookup"
 import { ActionFailure } from "@/components/feedback/action-failure"
 import { CheckingDelivery } from "@/components/feedback/checking-delivery"
 import { ChoiceCard } from "@/components/ui/choice"
+import { Notice } from "@/components/ui/notice"
 import type { CodChoice } from "@/lib/checkout"
 import type { PinView } from "@/lib/pin-view"
 
@@ -13,6 +14,7 @@ import type { PinView } from "@/lib/pin-view"
 
 // Every field's id starts with the form's.
 const FORM = "checkout"
+const IN_APP_LINE_ID = `${FORM}-in-app-line`
 
 /** The way to deliver and its fee, as the Delivery panel names them. */
 export type DeliveryWay = Readonly<{ name: string; fee: string }>
@@ -94,16 +96,18 @@ export function DeliverySection({
 }
 
 /**
- * The Payment section: the total the page adds, then a card for each way to pay that the store's
- * region offers. Cash on delivery waits for the PIN code's answer, and says why while it isn't
- * offered, as paying online does while it is closed. A choice says which way the shopper chose; the island keeps it. Once cash on delivery
- * is chosen and offered, its security check runs inside its card, under its words (ADR 0135).
+ * The Payment section: the total the page adds, the line for a shopper inside Instagram or Facebook
+ * (ADR 0212), then a card for each way to pay that the store's region offers. Cash on delivery waits for
+ * the PIN code's answer, and says why while it isn't offered, as paying online does while it is closed. A
+ * choice says which way the shopper chose; the island keeps it. Once cash on delivery is chosen and offered,
+ * its security check runs inside its card, under its words (ADR 0135).
  */
 export function PaymentSection({
   choices,
   cod,
   way,
   onChoose,
+  inAppLine = null,
   codCheck,
   children,
 }: Readonly<{
@@ -111,6 +115,8 @@ export function PaymentSection({
   cod: CodChoice
   way: PaymentProvider
   onChoose: (provider: PaymentProvider) => void
+  /** Inside Instagram or Facebook: that paying online may not open there, and what to do (ADR 0212). */
+  inAppLine?: string | null
   /** Cash on delivery's security check, drawn in its card while it is offered and chosen. */
   codCheck?: ReactNode
   children?: ReactNode
@@ -121,6 +127,15 @@ export function PaymentSection({
         Payment
       </h2>
       {children}
+      {inAppLine === null ? null : (
+        <div className="mt-4">
+          {/* No live region: a screen reader reads it with Pay online, and not at every PIN code's answer. */}
+          <Notice kind="warning" role={undefined} id={IN_APP_LINE_ID}>
+            <TriangleAlertIcon aria-hidden="true" focusable="false" />
+            <p>{inAppLine}</p>
+          </Notice>
+        </div>
+      )}
       <fieldset className="mt-4 flex min-w-0 flex-col gap-3">
         <legend className="sr-only">How would you like to pay?</legend>
         {choices.online !== null ? (
@@ -131,7 +146,9 @@ export function PaymentSection({
             // Closed, it stays focusable, so its reason is read, and a press chooses nothing.
             aria-disabled={Boolean(choices.onlineClosed) || undefined}
             aria-labelledby={`${FORM}-online`}
-            aria-describedby={`${FORM}-online-line`}
+            aria-describedby={
+              inAppLine === null ? `${FORM}-online-line` : `${FORM}-online-line ${IN_APP_LINE_ID}`
+            }
             // The button's words follow the way to pay chosen, with or without a script.
             data-online=""
             onChange={() => {

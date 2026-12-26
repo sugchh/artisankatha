@@ -63,6 +63,7 @@ import type {
 } from "@/lib/checkout"
 import { confirmingPagePath } from "@/lib/confirming"
 import { COD_CHECK_UNAVAILABLE, SECURITY_CHECK_UNAVAILABLE } from "@/lib/copy"
+import { payingInsideLine, type InAppBrowser } from "@/lib/in-app-browser"
 import { PAY_HOLD_NOTE } from "@/lib/payment-hold"
 import type { Claim } from "@/lib/razorpay"
 
@@ -233,6 +234,8 @@ export type CheckoutFormProps = Readonly<{
   codBeforePin: string
   /** A payment of the shopper's is open, maybe for another bag, so cash's reason doesn't send them to Pay. */
   paymentOpen?: boolean
+  /** Instagram or Facebook, while the shopper is in that app's own browser (ADR 0212), or null. */
+  payingIn?: InAppBrowser | null
   /** Why nothing can be ordered just now, or null while ordering is open (ADR 0126). */
   pauseNotice: string | null
   /** What a press of the button agrees to, with its links, drawn by the server. */
@@ -278,6 +281,7 @@ export function CheckoutForm({
   choices,
   codBeforePin,
   paymentOpen = false,
+  payingIn = null,
   pauseNotice,
   agreement,
   turnstile,
@@ -324,6 +328,9 @@ export function CheckoutForm({
   const cashOffered = choices.cod !== null && view.cod.offered
   const noWayYet = onlyCash && !cashOffered
   const noWayToPay = noWayYet && view.answer !== null
+  // Nothing to say of paying online while nobody can: it is closed to the shopper, or ordering is paused.
+  const canPayOnline = choices.online !== null && !onlyCash && !pauseNotice
+  const inAppLine = payingIn && canPayOnline ? payingInsideLine(payingIn, cashOffered) : null
   // Cash's reason sends the shopper to pay online only while they can (ADR 0204).
   const codAlone = view.answer?.codAlone
   const cod = paymentOpen && codAlone ? ({ offered: false, reason: codAlone } as const) : view.cod
@@ -731,6 +738,7 @@ export function CheckoutForm({
               choices={choices}
               cod={cod}
               way={way}
+              inAppLine={inAppLine}
               onChoose={(provider) => {
                 // A choice made while Pay waits goes back to the one sent.
                 if (waiting) return
