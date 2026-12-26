@@ -5,6 +5,7 @@ import { redirect } from "next/navigation"
 
 import { GoogleSignIn } from "@/components/auth/google-sign-in"
 import { SignInForm } from "@/components/auth/sign-in-form"
+import { ThisVisit } from "@/components/feedback/this-visit"
 import { rowButton } from "@/components/ui/button-variants"
 import { Notice } from "@/components/ui/notice"
 import { registerPath, safeReturnPath, sessionEndedIn } from "@/lib/auth-return-path"
@@ -68,18 +69,21 @@ export async function SignInChoice({ searchParams }: { searchParams: SearchParam
   // a Google sign-in that didn't finish it describes Continue with Google, which takes the focus.
   const noticeId = answer?.field === null ? "sign-in-refusal" : undefined
   const googleRefused = refusal === "google"
-  const refusalId = googleRefused ? undefined : noticeId
+  // The typed email comes back only with a refusal, not on every visit to Sign in.
+  const email = refusal ? (typedEmail ?? "") : ""
   return (
     <>
       <div>
         <h1 className="text-h1">{heading.title}</h1>
         <p className="mt-2 text-lead text-dust">{heading.lead}</p>
       </div>
-      {answer?.field === null ? (
-        <Notice kind="danger" id={noticeId}>
-          <CircleAlertIcon aria-hidden="true" focusable="false" />
-          <p>{answer.message}</p>
-        </Notice>
+      {refusal && answer?.field === null ? (
+        <ThisVisit of={refusal}>
+          <Notice kind="danger" id={noticeId}>
+            <CircleAlertIcon aria-hidden="true" focusable="false" />
+            <p>{answer.message}</p>
+          </Notice>
+        </ThisVisit>
       ) : null}
       {notice ? (
         <Notice kind="info">
@@ -97,12 +101,18 @@ export async function SignInChoice({ searchParams }: { searchParams: SearchParam
         refusalId={googleRefused ? noticeId : undefined}
       />
       <SignInForm
+        // Next keeps the form of a page that was left, with a field as it was first drawn. A page drawn
+        // for another email, or for none, as once somebody has signed in and out, begins it anew.
+        key={email}
         next={returnTo}
-        // The typed email comes back only with a refusal, not on every visit to Sign in.
-        email={refusal ? (typedEmail ?? "") : ""}
-        emailError={answer?.field === "email" ? answer.message : undefined}
-        passwordError={answer?.field === "password" ? answer.message : undefined}
-        refusalId={refusalId}
+        email={email}
+        refusal={
+          answer && {
+            email: answer.field === "email" ? answer.message : undefined,
+            password: answer.field === "password" ? answer.message : undefined,
+            noticeId: googleRefused ? undefined : noticeId,
+          }
+        }
         focusPassword={refusal === "failed"}
       />
       {checkingOut ? (

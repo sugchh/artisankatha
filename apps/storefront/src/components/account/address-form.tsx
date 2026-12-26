@@ -129,7 +129,9 @@ export function AddressForm(props: AddressFormProps) {
       return { answer, names: new Set([...names, ...changed]) }
     })
 
-  const fields = answer?.fields ?? props.defaults
+  // What was typed outlives the visit, where the answer's words don't: Next shows a page that was left again,
+  // and React writes a default that has changed into its fields.
+  const fields = saved?.fields ?? props.defaults
   const problems = FORM_ORDER.flatMap((name) => {
     const message = answer?.errors?.[name]
     return message && !edited.has(name) ? [[name, message] as const] : []
@@ -196,9 +198,9 @@ export function AddressForm(props: AddressFormProps) {
         <p className="mt-6 text-body text-dust">{props.defaultNote}</p>
       ) : (
         <label className={`mt-6 ${checkRow} has-checked:font-bold`}>
-          {/* Its default is the answer's, as each field's is: React resets the form as an answer
+          {/* Its default is the last answer's, as each field's is: React resets the form as an answer
               lands, and a refused save keeps the box as the shopper left it. */}
-          <Checkbox name="make_default" defaultChecked={answer?.fields.make_default === "on"} />
+          <Checkbox name="make_default" defaultChecked={saved?.fields.make_default === "on"} />
           Make this my default address
         </label>
       )}
