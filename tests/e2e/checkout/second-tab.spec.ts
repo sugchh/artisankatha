@@ -1,9 +1,10 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test"
 
 import { adminApi, stockOf } from "../admin-api"
-import { expectAccessible, expectPageHeading } from "../browse/checks"
+import { expectAccessible, expectNoOverflow, expectPageHeading } from "../browse/checks"
+import { newestText } from "../inbox"
 import { BACKEND, EDGE_IP_HEADER, freshAddress } from "../stack/addresses"
-import { fakeOrder, installCheckoutFakes } from "./fakes"
+import { fakeOrder, installCheckoutFakes, payHeldCheckout } from "./fakes"
 import { openedOrders, payButton } from "./journey"
 import { shopperOf } from "./shopper"
 
@@ -93,6 +94,51 @@ test("Pay in any other tab opens the order that the first one paid for, whether 
   const { payments, refunds } = await fakeOrder(orderId)
   expect(payments).toHaveLength(1)
   expect(refunds).toEqual([])
+})
+
+// ADR 0205.
+test("a payment made in the first tab once another tab ordered the bag in cash goes back, and the payment-confirming page and the email say that the shopper chose cash", async ({
+  page,
+}) => {
+  await installCheckoutFakes(page.context(), "hold")
+  const shopper = await newShopper(page.request)
+  await shopper.open(page, (await shopper.bag(1)).id)
+  await openCheckout(page)
+  const inCash = await checkoutTab(page)
+  await payButton(page).click()
+  await expect.poll(async () => (await openedOrders(page)).length).toBe(1)
+  const [orderId = ""] = await openedOrders(page)
+
+  const checkout = inCash.getByRole("main")
+  await checkout.getByRole("radio", { name: /^Cash on delivery/ }).check()
+  await checkout.getByRole("button", { name: "Place order" }).click()
+  const number = await orderShown(inCash)
+
+  await payHeldCheckout(page)
+  await expect(page).toHaveURL(/\/order\/confirmed\/pending\?attempt=pa_/)
+  await expectPageHeading(page, "We're refunding this payment")
+  const main = page.getByRole("main")
+  const { order, payments, refunds } = await fakeOrder(orderId)
+  const chose = `You chose cash on delivery after paying online, so we're refunding your ₹${(order.amount / 100).toLocaleString("en-IN")} online payment.`
+  await expect(
+    main.getByText(
+      `${chose} It goes back to the account you paid from. You'll have it within 5 to 7 working days. We'll email you the details.`,
+      { exact: true }
+    )
+  ).toBeVisible()
+  await expect(main.getByText(/bag changed/i)).toHaveCount(0)
+  await expectAccessible(page)
+  await page.setViewportSize({ width: 360, height: 740 })
+  await expectNoOverflow(page)
+  expect(payments).toHaveLength(1)
+  expect(refunds).toHaveLength(1)
+
+  const email = await newestText(shopper.credentials.email, "We're refunding your online payment")
+  expect(email).toContain(chose)
+  expect(email).not.toMatch(/bag changed/i)
+  // The cash order stands.
+  await inCash.reload()
+  expect(await orderShown(inCash)).toBe(number)
 })
 
 test("a bag filled since stays in the header, and stays a bag, when a tab of the older one opens its order", async ({

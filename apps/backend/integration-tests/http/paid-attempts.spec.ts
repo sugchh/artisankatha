@@ -1245,6 +1245,23 @@ medusaIntegrationTestRunner({
           }
         )
 
+        it("says so too when the order was cancelled since and the operator gave the payment back in Razorpay's dashboard", async () => {
+          const pressed = await pressedPay()
+          const { as, started, email } = pressed
+          const { order_id } = started.razorpay
+          const placed = await pressAgain(pressed, "cod")
+          await api.post(`/admin/orders/${placed.order!.id}/cancel`, {}, admin)
+          razorpay.made(razorpay.pay({ order_id }).id, 159800)
+
+          expect(await confirm(started.attempt_id, as)).toMatchObject({
+            ...{ status: "refund_pending", refund_reason: "paid_in_cash_instead" },
+          })
+          expect(givenBack(order_id)).toHaveLength(1)
+          await eventsHaveRun()
+          const subjects = (await refundEmails(email)).map(({ subject }) => subject)
+          expect(subjects).toEqual(["We're refunding your online payment"])
+        })
+
         // Place order holds the pieces first and makes the order a moment later.
         it("waits while the cash order is being placed, since nobody can say yet why it would go back", async () => {
           const pressed = await pressedPay()
@@ -1290,6 +1307,21 @@ medusaIntegrationTestRunner({
           expect(told!.subject).toBe("We've started your ₹1,598 refund")
           expect(told!.text).toContain("Your bag changed while you paid")
           expect(told!.text).not.toMatch(/cash on delivery/i)
+        })
+
+        it("keeps them too when another payment online made the bag's order", async () => {
+          const pressed = await pressedPay()
+          const { cartId, as, started } = pressed
+          await changedAndPutBack(pressed)
+          const again = await pressAgain(pressed)
+          razorpay.pay({ order_id: again.razorpay!.order_id })
+          const { order } = await confirm(again.attempt_id, as)
+          expect(await ordersOf(cartId)).toEqual([order!.id])
+
+          razorpay.pay({ order_id: started.razorpay.order_id })
+          expect(await confirm(started.attempt_id, as)).toMatchObject({
+            ...{ status: "refund_pending", refund_reason: "bag_changed" },
+          })
         })
       })
     })
