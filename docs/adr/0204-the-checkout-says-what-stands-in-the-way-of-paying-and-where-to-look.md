@@ -69,3 +69,28 @@ Considered:
 - A page that opens paying online by itself at the minute it names. Rejected: the way to pay and the button would change while the shopper is about to press. A page that stood open past that minute has it open once it is loaded again, as for a limit of a day.
 - Paying online's reason alone, with when it opens again, as the page had it. Rejected: the shopper couldn't tell that another PIN code, or an order that arrives, opens cash on delivery again.
 - The bag's id in the read, to say the pause while another bag's payment is open. Rejected above, for the open payment itself.
+
+## Every answer about a payment is in view
+
+What a press of Pay or Place order comes to stands 16 px under the button. On a phone the button can be at the foot of the screen, and the answer was then below it. On 25 December 2026 the owner decided that every answer that shows there comes into view, and that the error page's "Were you paying?" shows on a laptop as it does on a phone.
+
+- **Each answer comes into view whole as it appears**, at every width: a refusal, and what the page says of the payment window, from "Opening the payment window." and "Pay in the window over this page." to its closing. ADR 0194 had this for a shopper who comes back from the window, and this rule takes its place. The same refusal at a second press is a new answer.
+- **It does so again once the press is accepted**, as the hold bar then takes its place at the top of the page and moves what is under it.
+- **The page moves no further than it has to, and in one step.** Nothing slides, so a shopper who asks for less motion gets none.
+- **The focus stays where it was.** A shopper who comes back from the window has it on Pay (ADR 0194), a press that got no answer has it on its words, and a press that left no way to pay has it on the reasons, which come into view with it.
+- **A refusal moves the page once.** One that another PIN code hid, with the button, and that stands again after the next, leaves the page where the shopper has it.
+- **A section that the press found folded stays folded while the window opens** (ADR 0097). A phone opened it for that moment, which moved everything under it.
+- **The error page asks "Were you paying?" at every width.** The store can stop answering in the middle of a payment on a laptop too, and the notice sends the shopper to their email before they pay twice.
+
+How it is built: one effect in `checkout-form.tsx` scrolls the region under the button into view, `block: "nearest"`, when a refusal or a step of the payment window takes its place there. The focus of the refusals above goes by `useFocusOnAnswer`, as before.
+
+`in-view.spec.ts` puts the button at the foot of a screen of 360 by 740 px, with the browser's own scroll anchoring off, and reads each answer whole. `error-state.test.tsx` has the notice. Each case failed first, or on a copy whose page slides or that brings an old refusal into view again.
+
+On a store with the real Razorpay in test mode, 26 December 2026, at 360 by 740 and at 1,280 by 800 px, a payment open for another bag, the hour's pause, an address deleted in another tab and Razorpay's own window, opened and closed, each left their words whole on the screen, 32 px over its foot. With the backend stopped, the search page asked "Were you paying?" at 360, 768 and 1,280 px.
+
+Considered:
+
+- The button and its answer pinned to the foot of a phone's screen. Rejected: an answer of five lines would cover a third of the page, over the fields that it may ask to change.
+- The focus on every answer. Rejected: a screen reader hears the region already, and the shopper's next press is most often the same button.
+- A page that slides to the answer. Rejected: no page of the store slides, and a slide would need a second way for less motion.
+- A look at the page's size, to scroll again whenever something above the answer grows. Rejected: the page is drawn again in the same moment as the answer, and a shopper who has scrolled away would be pulled back.
