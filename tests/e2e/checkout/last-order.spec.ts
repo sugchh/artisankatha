@@ -39,12 +39,13 @@ const lastOrder = (page: Page) => {
   return { said, link: said.getByRole("link", { name: "See your order" }) }
 }
 
-/** The empty bag as it opened, with nothing of an order. */
+/** The empty bag as it opened, with nothing of an order. Next.js keeps earlier pages in it, hidden. */
 async function expectNoOrder(page: Page) {
   await expect(page).toHaveURL(/\/bag$/)
   await expectPageHeading(page, "Your bag is empty")
   await waitForStillPage(page)
-  await expect(page.getByRole("main").getByText(/AK-\d+/)).toHaveCount(0)
+  const orders = page.getByRole("main").getByText(/AK-\d+/)
+  await expect(orders.filter({ visible: true })).toHaveCount(0)
 }
 
 /**

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { readAccount } from "@/lib/data/account"
-import { readCart } from "@/lib/data/bag"
+import { readCart, readOrderedBagId } from "@/lib/data/bag"
 import { clearCartId } from "@/lib/medusa/cookies"
 
 import { connectGoogle, moveBagToCustomer } from "./sign-in"
@@ -20,7 +20,7 @@ vi.mock("next/headers", () => ({
   headers: async () => new Headers({ "x-ak-edge-ip": "203.0.113.7" }),
 }))
 vi.mock("@/lib/data/account", () => ({ readAccount: vi.fn() }))
-vi.mock("@/lib/data/bag", () => ({ readCart: vi.fn() }))
+vi.mock("@/lib/data/bag", () => ({ readCart: vi.fn(), readOrderedBagId: vi.fn() }))
 vi.mock("@/lib/medusa/cookies", () => ({ clearCartId: vi.fn() }))
 vi.mock("@/lib/medusa/sdk", () => ({
   medusa: () => ({ auth: { callback }, client: { fetch }, store: { cart: { transferCart } } }),
@@ -56,6 +56,18 @@ describe("moveBagToCustomer", () => {
 
     expect(transferCart).not.toHaveBeenCalled()
     expect(clearCartId).toHaveBeenCalled()
+  })
+
+  // The store's own (ADR 0203): the empty bag names that order to the shopper who is back.
+  it("keeps a bag that is an order of the customer who signed in, and moves nothing", async () => {
+    vi.mocked(readCart).mockResolvedValueOnce(null)
+    vi.mocked(readOrderedBagId).mockResolvedValueOnce("cart_1")
+
+    await moveBagToCustomer(TOKEN)
+
+    expect(readOrderedBagId).toHaveBeenCalledWith(BEARER)
+    expect(transferCart).not.toHaveBeenCalled()
+    expect(clearCartId).not.toHaveBeenCalled()
   })
 })
 
