@@ -19,6 +19,9 @@ node_modules/
 .medusa/
 static/
 
+# What Admin exports, each file for an hour (ADR 0214): shoppers' names and addresses
+apps/backend/private/
+
 # The name of the Mac's last whole backup, which deploy/backup/backup.sh notes
 deploy/last-backup
 

@@ -5,7 +5,7 @@ import { promisify } from "node:util"
 
 import { expect, test, type Page, type Response } from "@playwright/test"
 
-import { OPERATOR, signInToAdmin } from "../admin-api"
+import { OPERATOR, saveExport, signInToAdmin } from "../admin-api"
 import { RELEASE_WORDS } from "../stack/about"
 
 // Admin as the backend's image serves it (ADR 0162): `medusa build` makes it there and nowhere else
@@ -60,4 +60,21 @@ test("the image's Admin draws the About editor in the store's two fonts, which i
     const theStores = readFileSync(path.join(STORES_FONTS, `${name}.woff2`))
     expect((await answer!.body()).equals(theStores), `${name} is the storefront's`).toBe(true)
   }
+})
+
+test("the image's Admin gives the operator the export it made, through Caddy, and nobody else", async ({
+  page,
+  request,
+}) => {
+  const who = { ...OPERATOR, email: "e2e-exports@artisankatha.test" }
+  await promisify(execFile)("docker", [
+    ...["exec", BACKEND_CONTAINER, "npx", "--no-install", "medusa", "user"],
+    ...["--email", who.email, "--password", who.password],
+  ])
+  await signInToAdmin(page, who)
+
+  const { file, address } = await saveExport(page, "products")
+
+  expect(readFileSync(await file.path(), "utf8")).toContain("green-white-spectacle-case")
+  expect((await request.get(address)).status()).toBe(401)
 })
