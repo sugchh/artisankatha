@@ -74,7 +74,7 @@ Two kinds of an order's refund don't go, and nothing sends them by itself: one p
 
 - `waiting-refunds.spec.ts` has it on the booted backend: a first report that Sentry lost, a Redis that was emptied, two orders and two days, each end in the table, Razorpay away, and Dismiss.
 - `refund-work.unit.spec.ts` has the edges of the two rules (`isStillUnsent`, `ordersToTellOf`), `report.unit.spec.ts` the issues, and the widget's unit cases its words. The browser's `order-operations.spec.ts` dismisses one of each kind.
-- One old case changes: the one of `report.unit.spec.ts` that took `refund_failed` for a label with no issue of its own.
+- Tried on 26 December 2026 in Razorpay's Test Mode, with two refunds cut off before they left the backend. Razorpay held neither, the job told of each, and Admin listed both. The first, pressed again, went and was off the list. A day on, with the times set back in the database, the job told of the second alone, and after Dismiss of nothing. That Sentry emails each day wasn't seen there.
 
 ### Considered options
 
