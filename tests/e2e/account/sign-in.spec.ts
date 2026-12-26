@@ -218,3 +218,79 @@ test("After Sign out, Sign in and Create an account show their forms again, thou
   await expectPageHeading(page, "Create an account")
   await expect(main.getByRole("button", { name: "Create account" })).toBeVisible()
 })
+
+// Next.js keeps a page that was left and shows it at Back. forms-kept.test.tsx has the form's own cases.
+test("Sign in holds the email at Back and never the password, says no old refusal there, and shows the next person no email", async ({
+  page,
+  context,
+}) => {
+  const shopper = await registerCiShopper(context.request)
+  const main = page.getByRole("main")
+  // Next.js keeps the forms of earlier pages in the document, hidden (ADR 0048).
+  const email = main.getByLabel("Email").filter({ visible: true })
+  const password = main.getByLabel("Password", { exact: true }).filter({ visible: true })
+  const signIn = main.getByRole("button", { name: "Sign in" })
+  const said = (words: string) => main.getByText(words).filter({ visible: true })
+  const leaveAndGoBack = async () => {
+    await main.getByRole("link", { name: "Forgot your password?" }).click()
+    await expectPageHeading(page, "Forgot your password?")
+    await page.goBack()
+    await expectPageHeading(page, "Sign in")
+  }
+
+  await page.goto("/login")
+  await email.fill(shopper.email)
+  await password.fill("not the password")
+  await leaveAndGoBack()
+  await expect(email).toHaveValue(shopper.email)
+  await expect(password).toHaveValue("")
+
+  await password.fill("not the password")
+  await signIn.click()
+  await expect(said("That email and password don't match.")).toBeVisible()
+  await leaveAndGoBack()
+  await expect(page).toHaveURL("/login?error=invalid_credentials")
+  await expect(email).toHaveValue(shopper.email)
+  await expect(said("That email and password don't match.")).toHaveCount(0)
+  await expect(password).not.toHaveAttribute("aria-invalid", "true")
+
+  // The same refusal of a new press shows.
+  await password.fill("not the password")
+  await signIn.click()
+  await expect(said("That email and password don't match.")).toBeVisible()
+
+  // A refusal over the form goes too, and a press that got no answer.
+  await page.goto("/login?error=google")
+  await expect(said("We couldn't sign you in with Google.")).toBeVisible()
+  await leaveAndGoBack()
+  await expect(said("We couldn't sign you in with Google.")).toHaveCount(0)
+  await expectAccessible(page)
+  await email.fill(shopper.email)
+  await password.fill(shopper.password)
+  await context.setOffline(true)
+  await signIn.click()
+  await expect(said("We didn't hear back from the stall")).toBeVisible()
+  await context.setOffline(false)
+  await leaveAndGoBack()
+  await expect(said("We didn't hear back from the stall")).toHaveCount(0)
+  await expect(email).toHaveValue(shopper.email)
+  await expect(password).toHaveValue("")
+
+  // The shopper signs in, and signs out in the page: whoever has the browser next reads no email.
+  await password.fill(shopper.password)
+  await signIn.click()
+  await expect(page).toHaveURL("/account")
+  await page
+    .getByRole("navigation", { name: "Your account" })
+    .getByRole("link", { name: "Your details" })
+    .click()
+  await main
+    .getByRole("region", { name: "Sign out" })
+    .getByRole("button", { name: "Sign out" })
+    .click()
+  await expect(page).toHaveURL("/")
+  await page.getByRole("banner").getByRole("link", { name: "Sign in", exact: true }).click()
+  await expectPageHeading(page, "Sign in")
+  await expect(email).toHaveValue("")
+  await expect(password).toHaveValue("")
+})

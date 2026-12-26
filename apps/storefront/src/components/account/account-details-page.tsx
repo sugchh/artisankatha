@@ -131,14 +131,14 @@ export async function SignedInAs() {
 
 /** The sections read at request time: exported for the test, which calls it as the server does. */
 export async function AccountDetails({ searchParams }: Readonly<{ searchParams: SearchParams }>) {
-  const [query, { account, methods }] = await Promise.all([
+  const [query, { account, methods, shopper }] = await Promise.all([
     searchParams,
     readForAccount(DETAILS_PATH, async (session) => {
       const [account, methods] = await Promise.all([
         readAccount(session),
         readSignInMethods(session),
       ])
-      return { account, methods }
+      return { account, methods, shopper: session.customerId }
     }),
   ])
   const refusal = refusalOf(DETAILS_REFUSALS, query.details)
@@ -158,7 +158,14 @@ export async function AccountDetails({ searchParams }: Readonly<{ searchParams: 
           </FocusedNotice>
         ) : null}
         {answer?.field === null ? <RefusalNotice>{answer.message}</RefusalNotice> : null}
-        <form action={saveDetails} aria-labelledby="details-names" className="flex flex-col gap-6">
+        <form
+          // Next keeps the form of a page that was left, and one shopper's fields are never another's
+          // (ADR 0095).
+          key={shopper}
+          action={saveDetails}
+          aria-labelledby="details-names"
+          className="flex flex-col gap-6"
+        >
           <div className="grid gap-6 md:grid-cols-2 md:gap-x-4">
             {NAMES.map((spec) => (
               <TextField

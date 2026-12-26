@@ -17,6 +17,7 @@ import {
   expectPageHeading,
 } from "../browse/checks"
 import { installTurnstileFake } from "../checkout/fakes"
+import { registerCiShopper, signInCiShopper } from "../ci-shopper"
 import { codeFor, newestText } from "../inbox"
 import { BACKEND, EDGE_IP_HEADER, freshAddress } from "../stack/addresses"
 import { googleCode, playGoogle } from "./google"
@@ -235,5 +236,43 @@ test("a password account connects Google from Your details: another Google accou
   await expect(main.getByRole("alert")).toHaveCount(0)
   expect(await cookieValue(context, "ak_jwt")).toBe(session)
   await expectAccessibleAtBothWidths(page)
+  await context.close()
+})
+
+// The store's own case (ADR 0095): Next.js keeps a page that was left, with its form.
+test("Your details has the shopper who signed in last, and nothing of the one who signed out there", async ({
+  browser,
+}) => {
+  const { context, page } = await shopper(browser)
+  const main = page.getByRole("main")
+  await signInCiShopper(context)
+  const next = await registerCiShopper(context.request)
+  const openDetails = async () => {
+    const nav = page.getByRole("navigation", { name: "Your account" }).filter({ visible: true })
+    await nav.getByRole("link", { name: "Your details" }).click()
+    await expectPageHeading(page, "Your details")
+  }
+
+  await page.goto("/account")
+  await openDetails()
+  await field(page, "First name").fill("Priya")
+  await field(page, "Mobile number").fill("98300 12345")
+  await main.getByRole("button", { name: "Save changes" }).click()
+  await expect(main.getByText("Your details are saved.")).toBeVisible()
+  await field(page, "Last name").fill("Sen")
+  await main.getByRole("button", { name: "Sign out" }).filter({ visible: true }).click()
+  await expect(page).toHaveURL("/")
+
+  await page.getByRole("banner").getByRole("link", { name: "Sign in", exact: true }).click()
+  await expectPageHeading(page, "Sign in")
+  await field(page, "Email").fill(next.email)
+  await main.getByLabel("Password", { exact: true }).fill(next.password)
+  await main.getByRole("button", { name: "Sign in" }).click()
+  await expectPageHeading(page, "Your orders")
+  await openDetails()
+  await expect(main.getByText("You're signed in as")).toContainText(next.email)
+  await expect(field(page, "First name")).toHaveValue("Test")
+  await expect(field(page, "Last name")).toHaveValue("Shopper")
+  await expect(field(page, "Mobile number")).toHaveValue("")
   await context.close()
 })

@@ -10,6 +10,7 @@ import {
   pieces,
 } from "@artisankatha/shared"
 import type { Metadata } from "next"
+import { headers } from "next/headers"
 import Link from "next/link"
 import { redirect } from "next/navigation"
 
@@ -27,6 +28,7 @@ import { readPauseNotice } from "@/lib/data/storefront"
 import { formatFee, orderTotal } from "@/lib/delivery"
 import { noneOnceEnded } from "@/lib/ended-session"
 import { env } from "@/lib/env"
+import { payingInside } from "@/lib/in-app-browser"
 import { pageContainer, tallSmallLink } from "@/lib/layout"
 import { onlineClosedWords } from "@/lib/pay-limits"
 
@@ -84,6 +86,9 @@ export default async function CheckoutPage() {
   const noCash =
     noOrder && offers(CASH_ON_DELIVERY) && !cash.eligible ? cashRefusedAlone(cash.reason) : null
   const paymentOpen = closed?.reason === "payment_open"
+  // Instagram or Facebook, where Razorpay's window may not open (ADR 0212). The page is drawn for each
+  // request anyway, since it holds the shopper's bag, so nothing leaves the cache for this read.
+  const payingIn = payingInside((await headers()).get("user-agent"))
   // Cash on delivery's security check, where the store has a site key (ADR 0135).
   const siteKey = env().public.turnstileSiteKey
   return (
@@ -122,6 +127,8 @@ export default async function CheckoutPage() {
           </dl>
         </section>
         <CheckoutForm
+          // Next keeps the form as it draws the page again, and what one shopper typed is never another's.
+          key={customer.id}
           defaults={defaults}
           finished={finishedSections(address, customer.email)}
           initialLookup={initialLookup}
@@ -139,6 +146,7 @@ export default async function CheckoutPage() {
           }}
           codBeforePin={codBeforePin(cash, !paymentOpen)}
           paymentOpen={paymentOpen}
+          payingIn={payingIn}
           pauseNotice={pauseNotice}
           agreement={<Agreement />}
           turnstile={siteKey ? { siteKey, action: COD_TURNSTILE_ACTION } : null}

@@ -46,7 +46,10 @@ export function AddressFormPage({ params }: { params?: Params }) {
 export async function AddressFormSection({ params }: { params?: Params }) {
   const id = params ? (await params).id : null
   const here = id ? `${ADDRESSES}/${id}` : `${ADDRESSES}/new`
-  const { addresses } = await readForAccount(here, readAccount)
+  const { addresses, shopper } = await readForAccount(here, async (session) => {
+    const { addresses } = await readAccount(session)
+    return { addresses, shopper: session.customerId }
+  })
   const address = id ? addresses.find((saved) => saved.id === id) : null
   if (id && !address) notFound()
   const initialLookup = address
@@ -54,6 +57,8 @@ export async function AddressFormSection({ params }: { params?: Params }) {
     : null
   return (
     <AddressForm
+      // Next keeps the form of a page that was left, and what one shopper typed is never another's.
+      key={shopper}
       labelledBy={HEADING}
       addressId={id}
       defaults={address?.fields ?? EMPTY_ADDRESS_VALUES}
