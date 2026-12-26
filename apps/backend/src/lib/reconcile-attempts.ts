@@ -122,11 +122,10 @@ export async function reconcilePaymentAttempts(
 
 /**
  * What the visit does before it ends. Settle places no cash order: a cash attempt still holding is
- * a placement that stopped, which the end of the visit gives up. A late payment's pieces stay held for the
- * ten minutes that settle takes them for, though it makes no order (ADR 0210). A refund is made again until
- * Razorpay takes it. One that Razorpay took and then failed isn't: that one is the operator's, and the
- * visit only looks whether its money went back since (ADR 0200). Answers whether the visit may end the
- * attempt: not while Razorpay couldn't be asked about it for the last time.
+ * a placement that stopped, which the end of the visit gives up. A refund is made again until Razorpay
+ * takes it. One that Razorpay took and then failed isn't: that one is the operator's, and the visit only
+ * looks whether its money went back since (ADR 0200). Answers whether the visit may end the attempt: not
+ * while Razorpay couldn't be asked about it for the last time.
  */
 async function visit(
   container: MedusaContainer,
@@ -136,7 +135,7 @@ async function visit(
   switch (action) {
     case "settle":
       await settlePaymentAttemptWorkflow(container).run({
-        input: { ...input, place_cod_order: false, keeps_hold: true },
+        input: { ...input, place_cod_order: false },
       })
       return true
     // Its shopper has read that the order was placed, in cash too.
