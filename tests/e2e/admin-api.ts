@@ -15,6 +15,33 @@ export const OPERATOR: AdminLogin = {
   password: "e2e-operator-password-not-for-production",
 }
 
+/**
+ * Exports a list of Admin's as the operator does, and saves the file from Admin's newest notice, once
+ * it has come. Answers the file, and the address that the notice links.
+ */
+export async function saveExport(page: Page, list: "orders" | "products") {
+  await page.goto(`/app/${list}`)
+  await page.getByRole("link", { name: "Export" }).click()
+  // Medusa 2.23.1 draws the pieces' form twice, and each hides the other from a screen reader.
+  const form = page.getByRole("dialog", { includeHidden: true }).last()
+  await form.getByRole("button", { name: "Export", includeHidden: true }).click()
+  await expect(page).toHaveURL(new RegExp(`/app/${list}$`))
+  const notices = page.getByRole("dialog", { name: "Notifications" })
+  const title = { orders: "Order export", products: "Product export" }[list]
+  // Admin reads its notices as they open, and then not again for a while, but for a page that is new.
+  await expect(async () => {
+    await page.reload()
+    await expect(page.getByRole("link", { name: "Export" })).toBeVisible()
+    await page.keyboard.press("Control+n") // Admin's own key: the button for them has no name
+    await expect(notices.getByText(title, { exact: true })).toBeVisible({ timeout: 2_000 })
+  }).toPass({ timeout: 30_000 })
+  const link = notices.getByRole("link").first()
+  const saving = page.waitForEvent("download")
+  await link.click()
+  const address = new URL((await link.getAttribute("href"))!, page.url()).href
+  return { file: await saving, address }
+}
+
 export type Json = Record<string, unknown>
 
 /** Signs an Admin user in on Admin's own page, the operator unless another is named. */

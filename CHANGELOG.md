@@ -30,6 +30,7 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 - Refund in Admin asks for a refund reason once nothing more is owed for the pieces that came back. The first press sends nothing and says why, and the next one for the same amount goes with a reason. When there is more than one thing to ask about a refund, Admin says all of it at once. A refund for goodwill on an order with no return goes at the first press.
 - Refund in Admin names a refund that went: after an answer in words that said so, the next press for the same amount sends nothing and gives that refund's amount and when Razorpay made it. To send another, choose a refund reason and press Refund again. Another amount goes as before.
 - A refund of an order goes at Razorpay's normal speed, and its emails say that it takes 5 to 7 working days. A payment that made no order still goes back at instant speed, where the shopper's bank can take it.
+- A list that you export in Admin, of orders, pieces, customers or stock, is for Admin alone. The browser saves it from Admin's notice while you are signed in, for an hour. After that, or once a release has restarted the store, export it again.
 
 ### Fixed
 

@@ -6,6 +6,7 @@ import { PASSWORD_HASH } from "./src/lib/password-hash"
 import { EVENT_TRIES } from "./src/lib/tries"
 import { UPLOAD_LIMITS } from "./src/lib/upload-limits"
 import type { EmailOtpOptions } from "./src/modules/email-otp/service"
+import type { FileOptions } from "./src/modules/files/service"
 
 // Every setting comes from src/config/env.ts, the one place that reads them (ADR 0021).
 // medusa build loads this file too, in the build phase, where no setting exists: it only
@@ -46,40 +47,45 @@ const google =
       ]
     : []
 
-// Where Admin's photographs are kept: R2 when its settings are set, through Medusa's S3 provider
-// (ADR 0115). Without them, or with FILE_STORAGE=local as in the tests, Medusa keeps its default:
-// the backend's own folder served under /static, as on GitHub. Medusa serves /static either way,
-// so a photograph saved there before R2 still shows.
-const s3Files =
-  config.phase === "run" && config.s3
+// Where the store keeps its files, through its own provider over Medusa's two (ADR 0214). A photograph
+// goes to R2 when its settings are set (ADR 0115). Without them, or with FILE_STORAGE=local as in the
+// tests, it goes to the backend's own folder served under /static, as on GitHub. Medusa serves /static
+// either way, so a photograph saved there before R2 still shows. What Admin exports stays on the
+// backend, whatever the settings say.
+const files =
+  config.phase === "run"
     ? [
         {
           resolve: "@medusajs/medusa/file",
           options: {
             providers: [
               {
-                resolve: "@medusajs/medusa/file-s3",
-                id: "s3",
+                resolve: "./src/modules/files",
+                id: "files",
                 options: {
-                  file_url: config.s3.fileUrl,
-                  access_key_id: config.s3.accessKeyId,
-                  secret_access_key: config.s3.secretAccessKey,
-                  region: config.s3.region,
-                  bucket: config.s3.bucket,
-                  endpoint: config.s3.endpoint,
-                  // Medusa puts the prefix right before the file's name: the slash makes it a folder.
-                  prefix: `${config.s3.prefix}/`,
-                  // A photograph's address never changes: Medusa adds a new id to every file's name.
-                  cache_control: "public, max-age=31536000, immutable",
-                  // R2 keeps no access list on an object and refuses the ACL header, so none is sent.
-                  acl: false,
-                  // The AWS SDK adds a CRC32 checksum to every upload by default, a kind R2 takes for
-                  // a multipart upload only. A checksum goes only where an operation needs one.
-                  additional_client_config: {
-                    requestChecksumCalculation: "WHEN_REQUIRED",
-                    responseChecksumValidation: "WHEN_REQUIRED",
-                  },
-                },
+                  ...(config.s3 && {
+                    s3: {
+                      file_url: config.s3.fileUrl,
+                      access_key_id: config.s3.accessKeyId,
+                      secret_access_key: config.s3.secretAccessKey,
+                      region: config.s3.region,
+                      bucket: config.s3.bucket,
+                      endpoint: config.s3.endpoint,
+                      // Medusa puts the prefix right before the file's name: the slash makes it a folder.
+                      prefix: `${config.s3.prefix}/`,
+                      // A photograph's address never changes: Medusa adds a new id to every file's name.
+                      cache_control: "public, max-age=31536000, immutable",
+                      // R2 keeps no access list on an object and refuses the ACL header, so none is sent.
+                      acl: false,
+                      // The AWS SDK adds a CRC32 checksum to every upload by default, a kind R2 takes for
+                      // a multipart upload only. A checksum goes only where an operation needs one.
+                      additional_client_config: {
+                        requestChecksumCalculation: "WHEN_REQUIRED",
+                        responseChecksumValidation: "WHEN_REQUIRED",
+                      },
+                    },
+                  }),
+                } satisfies FileOptions,
               },
             ],
           },
@@ -255,7 +261,7 @@ module.exports = defineConfig({
       },
     },
     ...inRedis,
-    ...s3Files,
+    ...files,
     ...email,
   ],
 })

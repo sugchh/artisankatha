@@ -29,7 +29,7 @@ A thief can still **add** files, for as long as the keys work. Encryption doesn'
 
 - A dump goes within two days of the end of its 30-day lock, with both providers.
 - The month's first is kept a second time, under `monthly/`, for eight years, for tax records. The law's own period is for the CA to confirm before ordering opens (lesson 154), and both numbers can change then. R2 locks these for the eight years, and the owner can lift that rule. In Mumbai the lock is 30 days. After that the server's key still can't delete one. It can put another file over it, and the older version then stays for a year, which is the time to notice. R2's copy is untouched by any of it.
-- The photographs' copy has no end. A photograph deleted in Admin stays in Mumbai until the owner deletes it there. They are public pictures, so they go unencrypted, and only they go: Admin's exports land in the same bucket, and once there are orders an export holds customers' details.
+- The photographs' copy has no end. A photograph deleted in Admin stays in Mumbai until the owner deletes it there. They are public pictures, so they go unencrypted, and only they go, by the endings of their names. What Admin exports stays on the backend for an hour, and is in no backup (ADR 0214).
 
 ## How it runs
 
