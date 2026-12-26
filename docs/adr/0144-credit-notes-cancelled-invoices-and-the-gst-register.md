@@ -38,7 +38,7 @@ Slice 67 in round 3. Since lesson 125 (ADR 0140) an order can have a GST invoice
 
 ## The emails
 
-- `order-cancelled`, once per order on `order.canceled`, when the order is cancelled: that everything paid is being refunded, or that there is nothing to pay.
+- `order-cancelled`, once per order on `order.canceled`, when the order is cancelled: that everything paid is being refunded, or that there is nothing to pay. What had gone back before the cancellation is named apart (ADR 0205).
 - `refund-initiated`, once per refund on `payment.refunded`: an online refund's 5 to 7 working days, back to the account it came from; a cash refund already sent by UPI, with its reference (UTR) from the refund's note. A cancelled order's refunds are left to the cancelled email.
 - Both go to the account that placed the order and greet its first name (ADR 0139), skip an order that asked for no notification, follow DESIGN.md's order emails line, and link the order on the account's page until the signed link (slice 68).
 
