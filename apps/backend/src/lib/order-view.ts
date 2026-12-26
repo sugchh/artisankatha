@@ -43,6 +43,7 @@ import {
   type ParcelShipmentRow,
 } from "../modules/logistics/shipping"
 import { lastStatusOf, wayBackOf, type WayBack } from "../modules/logistics/tracking"
+import { withClosedAccounts } from "./closed-accounts"
 import { iso, isoOrNull } from "./dates"
 import { leftOf, leftToRefund, type PaymentMoney } from "./refunds-owed"
 import { reportFailure } from "./report"
@@ -265,13 +266,14 @@ export type OrderRecord = Readonly<{
   refund_paise: Paise
   /** Medusa's switch for an order that gets no email. */
   no_notification: boolean
-  /** The account that placed the order, or null for an order without one. */
+  /** The account that placed the order, or what stands for a closed one (ADR 0215), or null for none. */
   account: Readonly<{ email: string; first_name: string }> | null
 }>
 
 /** The order with Medusa's switch for its emails, and its customer. */
 type RecordRow = OrderRow &
   Readonly<{
+    customer_id?: string | null
     no_notification?: boolean | null
     customer?: Readonly<{
       email?: string | null
@@ -296,13 +298,14 @@ export async function readOrderRecord(
     fields: [
       ...ORDER_FIELDS,
       "no_notification",
+      "customer_id",
       "customer.email",
       "customer.first_name",
       "customer.has_account",
     ],
     filters: { id: orderId, is_draft_order: false },
   })
-  const order = data[0] as RecordRow | undefined
+  const [order] = await withClosedAccounts(scope, data as RecordRow[])
   if (!order) return null
   const { customer } = order
   const [[invoice], shipments] = await Promise.all([

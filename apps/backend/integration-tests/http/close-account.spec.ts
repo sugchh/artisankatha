@@ -2,19 +2,23 @@ import { randomUUID } from "node:crypto"
 
 import { CLIENT_IP_HEADER, TURNSTILE_TOKEN_HEADER, toPaise } from "@artisankatha/shared"
 import type { MedusaContainer } from "@medusajs/framework/types"
-import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
+import { ContainerRegistrationKeys, FulfillmentWorkflowEvents } from "@medusajs/framework/utils"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { overrideClock } from "../../src/lib/clock"
+import { runFollowUpJob } from "../../src/lib/finish-follow-ups"
+import { LOGISTICS_MODULE } from "../../src/modules/logistics"
+import type LogisticsModuleService from "../../src/modules/logistics/service"
 import { setupStore } from "../../src/scripts/setup-store"
 import { checkoutAddress } from "../helpers/address"
 import { signInOperator } from "../helpers/admin"
 import { catalogFixture, createPiece, type CreatedPiece } from "../helpers/catalog"
-import { eventsHaveRun } from "../helpers/events"
+import { eventsHaveRun, loseEvents } from "../helpers/events"
 import { googleAccount, googleCode, reachGoogleFake, type GoogleFake } from "../helpers/google"
-import { orderPlacer, shipOrder, type OrderPlacer } from "../helpers/orders"
+import { orderPlacer, recordedCaptures, shipOrder, type OrderPlacer } from "../helpers/orders"
 import { standInRazorpay } from "../helpers/razorpay"
-import { standInShiprocket } from "../helpers/shiprocket"
+import { orderLinkTokenIn, sentWith } from "../helpers/ses"
+import { courierScan, standInShiprocket } from "../helpers/shiprocket"
 import { accountHolder, clientIp } from "../helpers/shopper"
 
 jest.setTimeout(300_000)
@@ -23,6 +27,7 @@ jest.setTimeout(300_000)
 // erases who the shopper is, ends every session, and leaves each order with all that it needs.
 
 const KOLKATA = "700029"
+const MINUTE = 60_000
 
 const razorpay = standInRazorpay()
 standInShiprocket()
@@ -165,6 +170,18 @@ medusaIntegrationTestRunner({
         return { order, invoice: invoice.status }
       }
 
+      /** The courier's scan of an order's parcel. */
+      const scanned = async (orderId: string, label: string) => {
+        const [shipment] = await container
+          .resolve<LogisticsModuleService>(LOGISTICS_MODULE)
+          .listShipments({ order_id: orderId })
+        const token = String(process.env.SHIPROCKET_WEBHOOK_TOKEN)
+        await api.post("/webhooks/courier-events", await courierScan(shipment!.awb!, label), {
+          headers: { "x-api-key": token },
+        })
+        await eventsHaveRun()
+      }
+
       const close = (id: string) =>
         api.delete(`/admin/customers/${id}`, { headers: admin, validateStatus: () => true })
 
@@ -271,6 +288,86 @@ medusaIntegrationTestRunner({
         expect(rows.map((row: { resource_type: string }) => row.resource_type).sort()).toEqual([
           ...["fulfillment", "order"],
         ])
+      })
+
+      describe("sends the emails of an order that is on its way", () => {
+        it("to the address that the order holds, and records its cash as it arrives", async () => {
+          const who = newShopper()
+          const { as, id } = await open(who)
+          const orderId = await ordered(await bagOf(as, who))
+          expect((await close(id)).status).toBe(200)
+
+          expect((await shipOrder(api, admin, orderId, { cod_confirmed: true })).status).toBe(200)
+          await scanned(orderId, "PICKED UP")
+          const [shipped] = await sentWith(who.email, "order-shipped")
+          const link = orderLinkTokenIn(shipped?.text ?? null)
+          const opened = await api.get(`/store/order-links/${link}`, { headers: storefront })
+          expect(opened.data).toMatchObject({ stage: "shipped", email: who.email })
+
+          await scanned(orderId, "DELIVERED")
+          expect(await recordedCaptures(container, orderId)).toHaveLength(1)
+        })
+
+        it("when it is cancelled, refunded or taken back", async () => {
+          const who = newShopper()
+          const { as, id } = await open(who)
+          const [cancelled, refunded] = [
+            await placer.placedPrepaid([{ piece }], KOLKATA, as.headers),
+            await placer.placedPrepaid([{ piece }], KOLKATA, as.headers),
+          ]
+          await eventsHaveRun()
+          expect((await close(id)).status).toBe(200)
+
+          await api.post(`/admin/orders/${cancelled.order_id}/cancel`, {}, { headers: admin })
+          const { data } = await api.get(
+            `/admin/orders/${refunded.order_id}?fields=payment_collections.payments.id`,
+            { headers: admin }
+          )
+          const paymentId = data.order.payment_collections[0].payments[0].id
+          const body = { amount: 100, note: "goodwill" }
+          await api.post(`/admin/payments/${paymentId}/refund`, body, { headers: admin })
+          await eventsHaveRun()
+
+          expect(await sentWith(who.email, "order-cancelled")).toHaveLength(1)
+          expect(await sentWith(who.email, "refund-initiated")).toHaveLength(1)
+        })
+
+        it("by the follow-up job, when the event of one was lost", async () => {
+          const who = newShopper()
+          const { as, id } = await open(who)
+          const orderId = await ordered(await bagOf(as, who))
+          expect((await close(id)).status).toBe(200)
+          const restore = loseEvents(container, FulfillmentWorkflowEvents.SHIPMENT_CREATED)
+          await shipOrder(api, admin, orderId, { cod_confirmed: true })
+          await scanned(orderId, "PICKED UP")
+          restore()
+          expect(await sentWith(who.email, "order-shipped")).toEqual([])
+          offset += 20 * MINUTE
+
+          await runFollowUpJob(container)
+
+          expect(await sentWith(who.email, "order-shipped")).toHaveLength(1)
+        })
+
+        it("never to an address that a request gave its bag, and to the one that the operator gave it", async () => {
+          const [who, stranger, corrected] = [newShopper(), newShopper(), newShopper()]
+          const { as, id } = await open(who)
+          const bag = await bagOf(as, who)
+          await api.post(`/store/carts/${bag.cartId}`, { email: stranger.email }, as)
+          const misdirected = await ordered(bag)
+          const changed = await ordered(await bagOf(as, who))
+          const { email } = corrected
+          await api.post(`/admin/orders/${changed}`, { email }, { headers: admin })
+          expect((await close(id)).status).toBe(200)
+
+          for (const orderId of [misdirected, changed]) {
+            await api.post(`/admin/orders/${orderId}/cancel`, {}, { headers: admin })
+          }
+          await eventsHaveRun()
+
+          const told = [who, stranger, corrected].map((one) => sentWith(one.email, "order-cancelled"))
+          expect((await Promise.all(told)).map(({ length }) => length)).toEqual([1, 0, 1])
+        })
       })
     })
   },

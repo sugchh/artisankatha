@@ -3,6 +3,7 @@ import { WorkflowResponse, createWorkflow } from "@medusajs/framework/workflows-
 import { eraseBagsStep } from "./steps/erase-bags"
 import { eraseCustomerStep } from "./steps/erase-customer"
 import { eraseSignInsStep } from "./steps/erase-sign-ins"
+import { keepOrderEmailsStep } from "./steps/keep-order-emails"
 import { markAccountClosedStep } from "./steps/mark-account-closed"
 
 // Closes an account, or erases a guest's record (ADR 0215), under the lock of its email
@@ -17,6 +18,7 @@ export const closeAccountWorkflow = createWorkflow(
   function (input: CloseAccountInput) {
     markAccountClosedStep(input)
     eraseSignInsStep(input)
+    keepOrderEmailsStep(input)
     eraseBagsStep(input)
     eraseCustomerStep(input)
     return new WorkflowResponse(input)

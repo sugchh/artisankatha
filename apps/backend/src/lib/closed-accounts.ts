@@ -62,3 +62,34 @@ export async function closedOfMailbox(
   )
   return closed.map(({ customer_id }) => customer_id)
 }
+
+/** An order as the reads of its emails take it, with the account that placed it. */
+type PlacedOrder = Readonly<{
+  email?: string | null
+  customer_id?: string | null
+  customer?: Readonly<{
+    email?: string | null
+    first_name?: string | null
+    has_account?: boolean | null
+  }> | null
+}>
+
+/**
+ * Orders as their emails go by them. An order of a closed account has no customer any more, so the email
+ * that the order itself holds stands in its place, and greets nobody by name. That email is the account's
+ * own, or what the operator put there (`keepOrderEmailsStep`). An order whose guest's record is gone has
+ * nobody, as before.
+ */
+export async function withClosedAccounts<Order extends PlacedOrder>(
+  container: MedusaContainer,
+  orders: readonly Order[]
+): Promise<Order[]> {
+  const gone = orders.flatMap(({ customer, customer_id }) =>
+    customer || !customer_id ? [] : [customer_id]
+  )
+  const closed = await closedAmong(container, gone)
+  return orders.map((order) => {
+    if (order.customer || !order.customer_id || !closed.has(order.customer_id)) return order
+    return { ...order, customer: { email: order.email, first_name: null, has_account: true } }
+  })
+}

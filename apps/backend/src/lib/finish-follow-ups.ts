@@ -10,6 +10,7 @@ import { wayBackOf } from "../modules/logistics/tracking"
 import { markFollowUpFailedWorkflow } from "../workflows/checkout/mark-follow-up-failed"
 import { readCancelling } from "./cancelling-orders"
 import { now } from "./clock"
+import { withClosedAccounts } from "./closed-accounts"
 import { captureDeliveredCash } from "./cod-capture"
 import { takeWaitingScans } from "./courier-scans"
 import { recordOnlinePayment } from "./finish-capture"
@@ -251,6 +252,8 @@ async function readOwed(container: MedusaContainer, at: Date) {
       "status",
       "canceled_at",
       "no_notification",
+      "email",
+      "customer_id",
       "customer.email",
       "customer.has_account",
       "transactions.reference",
@@ -277,7 +280,8 @@ async function readOwed(container: MedusaContainer, at: Date) {
   // Typed by hand, so the code reads the same with or without Medusa's generated types. An order that
   // is being cancelled is left to that: its pieces may be free by now and its money gone, and the next
   // run finds what its end owes.
-  const found = (data as unknown as FollowUpOrder[]).filter(({ id }) => !cancelling.has(id))
+  const standing = (data as unknown as FollowUpOrder[]).filter(({ id }) => !cancelling.has(id))
+  const found = await withClosedAccounts(container, standing)
   // An older order's reports and confirmation are over, so nothing asks what of it is reserved.
   const placed = found.filter(({ created_at }) => new Date(created_at) >= recent.$gte)
   const sent = found.filter(({ fulfillments }) => fulfillments?.some((one) => one?.shipped_at))
