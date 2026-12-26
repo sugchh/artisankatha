@@ -33,7 +33,7 @@ Until lesson 90, the checkout's fields were the page's own HTML, posted to one o
 Next.js keeps a page that a shopper leaves by a link, hidden, and shows it again at Back (ADR 0048). A refused press's fields used to go with its refusal then: a shopper whose Pay was refused, and who looked at the terms and came back, found the fields as the page had first opened. On 25 December 2026 the owner decided that what they typed is still there, on the checkout, an address's form and Sign in alike.
 
 - **Every field holds what was typed**, with or without a press before, and so does the box that makes an address the default. A field that the shopper emptied stays empty, though its PIN code's answer had filled it.
-- **The refusal is gone:** the list of what to fix, the sentence under a field, the words under the button, and what Sign in said of the last try, under a field or over the form. The next press says it afresh.
+- **The refusal is gone:** the list of what to fix, the sentence under a field, the words under the button, and what Sign in said of the last try, under a field or over the form, also once the store has drawn the page again meanwhile. The next press says it afresh.
 - **No page holds a password**, not Sign in's, which holds the email (ADR 0092), nor Register's or Reset's. The field is emptied as its page is left (ADR 0132).
 - **On a phone, a section that was open stays open** until the next accepted press (ADR 0097), also one that the refusal opened. Pay sends the fields, which can hold another address than the card would say.
 - **After an accepted Pay it is the same**, also once the store has drawn the page again (ADR 0196). When another tab has sent the bag elsewhere by then, a phone opens both sections.

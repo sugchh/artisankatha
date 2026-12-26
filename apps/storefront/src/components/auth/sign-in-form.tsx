@@ -53,9 +53,10 @@ export function SignInForm({
 }) {
   const [state, signInAction, pending] = useGuardedActionState(signIn, null, failedSignIn)
   const answer = useAnswerOfThisVisit(state)
+  // By its words, which are the same when the store draws the page again from the same address.
+  const isThisVisits = useAnswerOfThisVisit(refusal && JSON.stringify(refusal)) !== null
   // A press with no answer never reached the server, so the last refusal no longer stands.
-  const lastRefusal = useAnswerOfThisVisit(refusal)
-  const refused = state ? null : lastRefusal
+  const refused = state || !isThisVisits ? null : refusal
   const emailLine = refused?.email
   const fieldError = refused?.password
   const describedBy = [refused?.noticeId, fieldError && "sign-in-password-error"]

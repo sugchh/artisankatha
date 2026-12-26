@@ -12,6 +12,7 @@ import { ForgotPasswordForm } from "@/components/auth/forgot-password-page"
 import { AddToBag } from "@/components/commerce/add-to-bag"
 import { BagForms, BagLineForm } from "@/components/commerce/bag-line-forms"
 import { CheckoutForm } from "@/components/commerce/checkout-form"
+import { ThisVisit } from "@/components/feedback/this-visit"
 import { lookupAddressPin, saveAddress } from "@/lib/actions/addresses"
 import { addToBag, changeBagLine } from "@/lib/actions/bag"
 import { lookupDeliveryPin, startPayment } from "@/lib/actions/checkout"
@@ -448,6 +449,25 @@ describe("Sign in, left and shown again", () => {
     expect(form().textContent).not.toContain(NO_MATCH)
     expect(field("password").hasAttribute("aria-invalid")).toBe(false)
     expect(field("password").hasAttribute("aria-describedby")).toBe(false)
+  })
+
+  it("says nothing of it either once the store has drawn the page again, with that refusal in its address", async () => {
+    const refused = () => (
+      <>
+        <ThisVisit of="google">
+          <p>We couldn&apos;t sign you in with Google.</p>
+        </ThisVisit>
+        {signInForm({ email: "asha@example.com", refusal: { password: NO_MATCH } })}
+      </>
+    )
+    await open(refused())
+    expect(document.body.textContent).toContain("We couldn't sign you in with Google.")
+
+    await show("hidden")
+    await open(refused())
+
+    expect(document.body.textContent).not.toContain("We couldn't sign you in with Google.")
+    expect(document.body.textContent).not.toContain(NO_MATCH)
   })
 
   it("doesn't bring that refusal back either, once a later press got no answer", async () => {
