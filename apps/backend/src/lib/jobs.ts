@@ -4,7 +4,7 @@ import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 
 import { now } from "./clock"
-import { isGivenUp, longestJob } from "./lease"
+import { isHeld, longestJob } from "./lease"
 import { runUnderLock } from "./locks"
 import { redisClient } from "./redis"
 import { reportFailure } from "./report"
@@ -39,8 +39,8 @@ const toldKey = (name: JobName) => `job-silent-told:${name}`
 /**
  * One run of a scheduled job, under a lock of the job's name: Medusa may start a run while another
  * goes on. Answers what the run did, or null when it left the work to the run that holds the lock. It
- * writes down when the run ended, also when it failed: that is reported by itself. A run that was skipped
- * did nothing, and one that was given up is still going on.
+ * writes down when the run ended, also when it failed: that is reported by itself. A run that had no lock
+ * did nothing, and one that was given up counts for nothing, also when its answer comes after all.
  */
 export async function runJob<Answer>(
   container: MedusaContainer,
@@ -49,18 +49,18 @@ export async function runJob<Answer>(
 ): Promise<Answer | null> {
   // A second run leaves after a second. A process that dies frees the lock within 2 minutes.
   const times = { timeout: 1, expire: 120, longestMs: longestJob() }
-  const run = await runUnderLock(container, name, times, job).catch(async (error: unknown) => {
-    if (!isGivenUp(error)) await writeEnd(name)
-    throw error
+  const run = await runUnderLock(container, name, times, async () => {
+    try {
+      return await job()
+    } finally {
+      if (isHeld()) await writeEnd(name)
+    }
   })
-  if (run.held) {
-    container
-      .resolve(ContainerRegistrationKeys.LOGGER)
-      .info(`${name} skipped: another run holds the lock`)
-    return null
-  }
-  await writeEnd(name)
-  return run.answer
+  if (!run.held) return run.answer
+  container
+    .resolve(ContainerRegistrationKeys.LOGGER)
+    .info(`${name} skipped: another run holds the lock`)
+  return null
 }
 
 /** A Redis that doesn't take it fails no run. The next run writes its own. */

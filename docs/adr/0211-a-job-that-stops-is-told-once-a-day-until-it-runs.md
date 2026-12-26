@@ -9,7 +9,7 @@ The store has two jobs. The reconciler finishes late payments, every two minutes
 ## When a job has stopped
 
 - **Each job writes when its last run ended**, in Redis (`runJob`, `lib/jobs.ts`), whether the run did its work or failed by itself. A failure is reported already, under a label of its own.
-- A run that was skipped, since another held the job's lock, did nothing and is no end. Neither is one that was given up for holding its lock for a quarter of an hour (ADR 0167): what it waited for still hasn't answered, and the next run can meet the same.
+- A run that didn't get the job's lock, since another held it or Redis couldn't be asked for it, did nothing and is no end. Neither is one that was given up for holding its lock for a quarter of an hour (ADR 0167): the next run can meet what it waited for.
 - **A job has stopped once its last end is more than 3 times its interval ago, and more than 15 minutes.** For both jobs that is 15 minutes today. `job_silent` names the job and since when no run of it has ended.
 - **It is told once a day until a run ends**, each time in an issue of its own at Sentry, so that each report emails (ADR 0150). When the job runs again and then stops again, that is another stop: it is told once its 15 minutes are over, and not a day later. When it was last told is in Redis too, so a restart in between doesn't repeat it.
 

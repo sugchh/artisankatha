@@ -392,14 +392,23 @@ medusaIntegrationTestRunner({
         const giveUpSoon = overrideLongestJob(200)
         const look = watchForSilence()
         await runReconciler(container)
-        // A read that is never answered, as when Postgres ends a connection under it.
-        const hung = jest
-          .spyOn(checkout(), "listPaymentAttempts")
-          .mockImplementation(() => new Promise(() => {}))
+        // A read that isn't answered, as when Postgres ends a connection under it.
+        let answer = () => {}
+        const hung = jest.spyOn(checkout(), "listPaymentAttempts").mockImplementation(
+          () =>
+            new Promise((done) => {
+              answer = () => done([])
+            })
+        )
         try {
           const givenUp = () => expect(runReconciler(container)).rejects.toThrow(/^given up/)
           later(13 * MINUTE_MS)
           await givenUp()
+          // Each of its two reads is answered after all, and the run goes on to its end.
+          for (let reads = 0; reads < 2; reads += 1) {
+            answer()
+            await sleep(100)
+          }
           expect(await look()).not.toContain(RECONCILER)
           later(3 * MINUTE_MS)
           expect(await look()).toContain(RECONCILER)
