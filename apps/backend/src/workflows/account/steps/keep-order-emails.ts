@@ -1,7 +1,7 @@
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { StepResponse, createStep } from "@medusajs/framework/workflows-sdk"
 
-import { readClosing } from "../../../lib/close-account"
+import { readClosing } from "../../../lib/closing"
 import type { CloseAccountInput } from "../close-account"
 
 /**
@@ -15,19 +15,21 @@ export const keepOrderEmailsStep = createStep(
   "keep-order-emails",
   async ({ customer_id }: CloseAccountInput, { container }) => {
     const closing = await readClosing(container, customer_id)
-    if (!closing?.email || !closing.has_account) return new StepResponse(undefined)
-    const { id, email } = closing
+    if (!closing?.email || closing.accounts.length === 0) return new StepResponse(undefined)
+    const { accounts, email } = closing
     const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
       entity: "order",
       fields: ["id", "email", "cart.email"],
-      filters: { customer_id: id },
+      filters: { customer_id: accounts },
     })
     const orders = data as unknown as Readonly<{
       id: string
       email?: string | null
       cart?: Readonly<{ email?: string | null }> | null
     }>[]
-    const others = orders.filter((order) => order.email !== email && order.email === order.cart?.email)
+    const others = orders.filter(
+      (order) => order.email !== email && order.email === order.cart?.email
+    )
     if (others.length > 0) {
       const own = others.map((order) => ({ id: order.id, email }))
       await container.resolve(Modules.ORDER).updateOrders(own)

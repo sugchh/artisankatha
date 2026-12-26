@@ -25,17 +25,17 @@ function mailboxMark(email: string): string {
   return createHmac("sha256", config.otpHashSecret).update(what).digest("hex")
 }
 
-/** Writes down that an account is closed, once. */
+/** Writes down that these accounts of an email are closed, each once. */
 export async function markClosed(
   container: MedusaContainer,
-  account: Readonly<{ id: string; email: string }>
+  customerIds: readonly string[],
+  email: string
 ): Promise<void> {
-  if ((await closedAmong(container, [account.id])).has(account.id)) return
-  await accounts(container).createClosedAccounts({
-    customer_id: account.id,
-    mailbox_mark: mailboxMark(account.email),
-    closed_at: now(),
-  })
+  const closed = await closedAmong(container, customerIds)
+  const rows = customerIds
+    .filter((id) => !closed.has(id))
+    .map((customer_id) => ({ customer_id, mailbox_mark: mailboxMark(email), closed_at: now() }))
+  if (rows.length > 0) await accounts(container).createClosedAccounts(rows)
 }
 
 /** Which of these accounts were closed. */

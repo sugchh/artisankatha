@@ -11,7 +11,7 @@ Admin's Delete on a customer only marked Medusa's row as deleted. The name, the 
 - **Admin's own Delete closes the account**, after Admin's own question, which asks the operator to type the shopper's email. `DELETE /admin/customers/:id` is the store's own route at Medusa's path. It is the one route of Medusa's that deletes a customer, and a case reads Medusa's own files to hold that after an upgrade.
 - **It is for good.** Nothing of it is undone when a later part fails. The customer goes last, so Admin shows it until all the rest is gone, and the next press of Delete finishes one that stopped halfway. Two presses at once take turns, and the second finds nothing left to do.
 - **It takes everything under the email that the operator typed**: the account, a registration or a Google sign-in of that email that nobody finished, and the guests' records of it. A guest's record can be deleted by itself, and that leaves the account of the same email alone.
-- An account that Medusa's own Delete had marked as deleted before this is erased by the same route, asked by its id. Admin shows no such account.
+- **An account that Medusa's own Delete had marked as deleted before this** goes with the account that its email made since, or by the same route, asked by its id. Admin shows no such account. The one account of an email that stands never goes with another.
 
 ## What becomes of each thing
 

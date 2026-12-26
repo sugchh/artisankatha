@@ -2,7 +2,7 @@ import type { INotificationModuleService } from "@medusajs/framework/types"
 import { Modules } from "@medusajs/framework/utils"
 import { StepResponse, createStep } from "@medusajs/framework/workflows-sdk"
 
-import { readClosing } from "../../../lib/close-account"
+import { readClosing } from "../../../lib/closing"
 import type { CloseAccountInput } from "../close-account"
 
 /** Medusa's Notification module as it runs. Its type leaves out that it deletes a row (Medusa 2.23.1). */

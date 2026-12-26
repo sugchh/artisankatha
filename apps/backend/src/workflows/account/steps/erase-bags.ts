@@ -1,7 +1,7 @@
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { StepResponse, createStep } from "@medusajs/framework/workflows-sdk"
 
-import { bagsOf, readClosing } from "../../../lib/close-account"
+import { bagsOf, readClosing } from "../../../lib/closing"
 import type { CloseAccountInput } from "../close-account"
 
 /** As long as a payment that settles waits for a bag, which it holds while it makes the order. */

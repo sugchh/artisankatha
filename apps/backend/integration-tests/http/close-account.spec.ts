@@ -495,6 +495,30 @@ medusaIntegrationTestRunner({
         expect(await tablesWith(everythingOf(who))).toEqual([])
       })
 
+      it("erases such an account with the one that its email made since, and never the other way round", async () => {
+        const who = newShopper()
+        const marked = async () => {
+          const { id } = await open(who)
+          await removeCustomerAccountWorkflow(container).run({ input: { customerId: id } })
+          return id
+        }
+        const [first, second] = [await marked(), await marked()]
+        const { as, id } = await open(who)
+
+        expect((await close(first)).status).toBe(200)
+        expect((await api.get("/store/customers/me", as)).data.customer.id).toBe(id)
+        const customers = async () => (await dbConnection.raw("select id from customer")).rows
+        expect(await customers()).toEqual([{ id }])
+        expect(second).not.toBe(id)
+
+        await removeCustomerAccountWorkflow(container).run({ input: { customerId: id } })
+        const newest = await open(who)
+        expect((await close(newest.id)).status).toBe(200)
+
+        expect(await tablesWith(everythingOf(who))).toEqual([])
+        expect(await customers()).toEqual([])
+      })
+
       it("is the one route of Medusa's that deletes a customer", () => {
         const routes = path.join(
           path.dirname(require.resolve("@medusajs/medusa/package.json")),

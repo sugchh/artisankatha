@@ -1,7 +1,7 @@
 import { Modules } from "@medusajs/framework/utils"
 import { StepResponse, createStep } from "@medusajs/framework/workflows-sdk"
 
-import { readClosing, refuseWhileUnsettled } from "../../../lib/close-account"
+import { readClosing, refuseWhileUnsettled } from "../../../lib/closing"
 import { markClosed } from "../../../lib/closed-accounts"
 import { mailboxKey } from "../../../lib/mailbox"
 import { mailboxLock } from "../../../lib/pay-limits"
@@ -19,13 +19,13 @@ export const markAccountClosedStep = createStep(
   "mark-account-closed",
   async ({ customer_id }: CloseAccountInput, { container }) => {
     const closing = await readClosing(container, customer_id)
-    if (!closing?.email || !closing.has_account) return new StepResponse(undefined)
-    const { id, email } = closing
+    if (!closing?.email || closing.accounts.length === 0) return new StepResponse(undefined)
+    const { accounts, email } = closing
     await container.resolve(Modules.LOCKING).execute(
       mailboxLock(mailboxKey(email)),
       async () => {
         await refuseWhileUnsettled(container, closing)
-        await markClosed(container, { id, email })
+        await markClosed(container, accounts, email)
       },
       { timeout: WAIT_S }
     )
