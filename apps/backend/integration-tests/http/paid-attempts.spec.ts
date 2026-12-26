@@ -646,7 +646,7 @@ medusaIntegrationTestRunner({
 
         // Seen by a trial on the real Razorpay: each visit of a late payment takes the pieces again and
         // moves the deadline ten minutes ahead, which moved the end of the 72 hours with it.
-        it("goes back once its 72 hours are over, though every visit failed to make its order and held the piece again", async () => {
+        it("goes back once its 72 hours are over, though every visit failed to make its order", async () => {
           const { cartId, as, started } = await pressedPay()
           const { order_id } = started.razorpay
           razorpay.pay({ order_id })
@@ -664,7 +664,9 @@ medusaIntegrationTestRunner({
               })
             }
             const { expires_at } = await row(started.attempt_id)
-            expect(new Date(expires_at).getTime()).toBeGreaterThan(Date.now() + 72 * HOUR)
+            // Two minutes past the deadline it was made with, and the moment in which the database wrote it.
+            const furthest = new Date(started.expires_at).getTime() + 2 * MINUTE + 10_000
+            expect(new Date(expires_at).getTime()).toBeLessThanOrEqual(furthest)
             expect(givenBack(order_id)).toEqual([])
 
             advance(HOUR)
