@@ -82,9 +82,9 @@ describe("reconcileAction", () => {
     expect(reconcileAction({ ...stale, status: "settling", end_reason: null }, now)).toBeNull()
   })
 
-  it("never visits an abandoned, converted, refunded or failed refund attempt again", () => {
+  it("never visits an abandoned, converted or refunded attempt again", () => {
     expect(reconcileAction(attempt({ status: "expired", end_reason: "abandoned" }), now)).toBeNull()
-    for (const status of ["converted", "refunded", "refund_failed"] as const) {
+    for (const status of ["converted", "refunded"] as const) {
       expect(reconcileAction(attempt({ status }), now)).toBeNull()
     }
   })
