@@ -73,7 +73,9 @@ const ORDER_FIELDS = [
 ] as const
 
 /** The order as ORDER_FIELDS reads it: Query answers it untyped, so the read names what it reads. */
-type OrderRow = PaidOrder<MethodPayment & Readonly<{ refunds: readonly (RefundRow | null)[] }>> &
+type OrderRow = PaidOrder<
+  Omit<MethodPayment, "refunds"> & Readonly<{ refunds: readonly (RefundRow | null)[] }>
+> &
   Readonly<{
     display_id: unknown
     status: string
