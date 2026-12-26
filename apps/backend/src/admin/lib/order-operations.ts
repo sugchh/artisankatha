@@ -15,10 +15,11 @@ import {
 import type { HttpTypes } from "@medusajs/framework/types"
 
 // The Order operations widget's words and its Create shipment form (ADR 0141): what each shipment
-// stage reads as, a cancelled order's line, a failed refund's line (ADR 0199), a credit note's line and
-// each document's download (ADR 0144), what the widget reads the order again on, the parcel fields the dialog opens with,
-// and the body it posts. The rules stay with the shared `ShipmentBody` and the route: the form
-// reads the schema before a press only to name, in the dialog's words, what the route would refuse.
+// stage reads as, a cancelled order's line, the lines of a refund that waits for the operator (ADRs 0199
+// and 0200), a credit note's line and each document's download (ADR 0144), what the widget reads the order
+// again on, the parcel fields the dialog opens with, and the body it posts. The rules stay with the shared
+// `ShipmentBody` and the route: the form reads the schema before a press only to name, in the dialog's
+// words, what the route would refuse.
 
 /** Where a shipment stands, as the operator reads it. */
 export const STAGE_LABELS: Record<ShipmentStage, string> = {
@@ -126,17 +127,40 @@ export function cameBackLineOf({ came_back, payment }: OrderOperationsDTO): stri
 
 /**
  * A refund that Razorpay took and then failed, which nothing sends again but the operator's press (ADR
- * 0199): what of it is still to go, and what went back from Razorpay's dashboard that may have been for it.
+ * 0199): what of it is still to go, what went back from Razorpay's dashboard that may have been for it, and
+ * whether the operator hears no more of it (ADR 0200).
  */
 export function failedRefundLineOf({
   amount_paise,
   beside_paise,
+  dismissed_at,
 }: NonNullable<OrderOperationsDTO["failed_refunds"]>[number]): string {
   const amount = formatINR(amount_paise)
-  const said = `Razorpay took a refund and failed it afterwards, so ${amount} is still to go to the shopper. The store doesn't send it by itself.`
+  return [
+    `Razorpay took a refund and failed it afterwards, so ${amount} is still to go to the shopper. The store doesn't send it by itself.`,
+    beside_paise !== undefined &&
+      `${formatINR(beside_paise)} went back from Razorpay's dashboard as well, which may have been for it too, so send it again only if the ${amount} is still to go.`,
+    dismissed_at &&
+      `Its daily report was dismissed on ${formatDay(istDate(new Date(dismissed_at)))}.`,
+  ]
+    .filter(Boolean)
+    .join(" ")
+}
+
+/**
+ * A refund pressed in Admin that never reached Razorpay (ADR 0200): when it was pressed, and what went back
+ * from Razorpay's dashboard since that may have been for it.
+ */
+export function unsentRefundLineOf({
+  amount_paise,
+  asked_at,
+  beside_paise,
+}: NonNullable<OrderOperationsDTO["unsent_refunds"]>[number]): string {
+  const amount = formatINR(amount_paise)
+  const said = `The ${amount} refund pressed in Admin on ${whenOf(asked_at)}, never reached Razorpay`
   return beside_paise === undefined
-    ? said
-    : `${said} ${formatINR(beside_paise)} went back from Razorpay's dashboard as well, which may have been for it too, so send it again only if the ${amount} is still to go.`
+    ? `${said}, so nothing went. Press Refund again if it is still to go.`
+    : `${said}. ${beside_paise.map(formatINR).join(" and ")} went back from Razorpay's dashboard since, which may have been for it too, so press Refund for the ${amount} only if it is still to go as well.`
 }
 
 /**

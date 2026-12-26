@@ -438,3 +438,90 @@ test("Order operations sends a cancelled order's refund again that the bank fail
     expect(more).toEqual([])
   })
 })
+
+// A refund that never reached Razorpay, and one that its bank failed, wait for the operator (ADR 0200). The
+// amounts: ₹200 that never arrives and that ₹150 left at Razorpay has no room for, so no wait of ten minutes
+// is needed to know so, and then ₹50 that the bank fails.
+test("Order operations lists a refund that never reached Razorpay until the operator dismisses it, and keeps Send it again on one that the bank failed", async ({
+  page,
+}) => {
+  await stock.set(stock.stocked)
+  const order = await placePaidOrder(api, backend, HANDLE)
+  const { order: read } = (await api.get(
+    `/admin/orders/${order.id}?fields=payment_collections.payments.id,payment_collections.payments.amount,payment_collections.payments.data`
+  )) as {
+    order: {
+      payment_collections: {
+        payments: {
+          id: string
+          amount: number
+          data: { razorpay_order_id: string; razorpay_payment_id: string }
+        }[]
+      }[]
+    }
+  }
+  const payment = read.payment_collections[0]!.payments[0]!
+  const bank = async (mode: "away" | "failed" | "processed") => {
+    const path = `${FAKES}/razorpay/_fake/orders/${payment.data.razorpay_order_id}/refunds`
+    expect((await backend.post(path, { data: { mode } })).ok()).toBe(true)
+  }
+  /** Admin's Refund, as its form posts it: what it answers. */
+  const refund = async (amount: number) =>
+    (await page.request.post(`/admin/payments/${payment.id}/refund`, { data: { amount } })).status()
+  const widget = page.getByRole("region", { name: "Order operations" })
+  const unsent = widget.getByText(
+    /^The ₹200 refund pressed in Admin on .* never reached Razorpay\./
+  )
+  const failed = widget.getByText(/^Razorpay took a refund and failed it afterwards, so ₹50 is/)
+  const dismiss = (amount: string) =>
+    widget.getByRole("button", { name: `Dismiss (${amount})`, exact: true })
+
+  await test.step("lists the refund that never arrived, with what went back from Razorpay's dashboard since", async () => {
+    await signInToAdmin(page)
+    await bank("away")
+    expect(await refund(200)).toBe(400)
+    await bank("processed")
+    const made = await backend.post(
+      `${FAKES}/razorpay/payments/${payment.data.razorpay_payment_id}/refund`,
+      {
+        headers: {
+          authorization: `Basic ${Buffer.from("rzp_test_byhand:any").toString("base64")}`,
+        },
+        data: { amount: (payment.amount - 150) * 100 },
+      }
+    )
+    expect(made.ok(), await made.text()).toBe(true)
+    // The press reads of the dashboard's, and sends nothing.
+    expect(await refund(50)).toBe(400)
+
+    await page.goto(`/app/orders/${order.id}`)
+    await expect(unsent).toBeVisible()
+    await expect(unsent).toContainText(
+      `₹${payment.amount - 150} went back from Razorpay's dashboard since`
+    )
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  })
+
+  await test.step("dismisses it, and the line goes without a reload", async () => {
+    await markPage(page)
+    await dismiss("₹200").click()
+    await expect(
+      page.getByText("Dismissed: Sentry tells you no more of that refund", { exact: true })
+    ).toBeVisible()
+    await expect(unsent).toHaveCount(0)
+    await expect(widget.getByRole("heading", { name: "Order operations" })).toBeFocused()
+    expect(await stillMarked(page)).toBe(true)
+  })
+
+  await test.step("dismisses the one that the bank failed: the line says so, and Send it again stays", async () => {
+    await bank("failed")
+    expect(await refund(50)).toBe(200)
+    await page.reload()
+    await expect(failed).toBeVisible()
+    await dismiss("₹50").click()
+    await expect(failed).toContainText(/Its daily report was dismissed on \d+\s\w+\.$/)
+    await expect(dismiss("₹50")).toHaveCount(0)
+    await expect(widget.getByRole("button", { name: "Send it again (₹50)" })).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  })
+})

@@ -75,7 +75,7 @@ const NEXT_ORDER_WITHIN_MS = 15_000
  * One thing the run took up, by its key: an order's refunds or its cancellation, an email, an order's
  * cash, its payment online or its tax documents, which was done, failed, or is left to the run that has
  * it in hand, or what the operator alone can do, which was reported: a half-made order, one whose parcel
- * is back and whose money isn't, or a refund that Razorpay failed.
+ * is back and whose money isn't, or a refund that waits for them.
  */
 export type FollowUpTry = Readonly<{
   key: string
