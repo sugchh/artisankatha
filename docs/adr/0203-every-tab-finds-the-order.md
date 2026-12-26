@@ -43,7 +43,7 @@ A shopper closes Razorpay's window in one tab after they paid in another, or whi
 
 How it is built: `lookForPayment` in `lib/actions/checkout.ts` confirms the attempt with no fields, which settles it as a press does (ADR 0196). An attempt that is `settling` has a payment. One that is `expired` has lost its place or its hold, so what became of its bag is asked too, as above. The confirm's answer says `unread` when Razorpay couldn't be asked. The ask costs one confirm at each closing, and one read of Razorpay.
 
-`closed-window.spec.ts` has each of these in a browser, and each failed first. `paid-unheard.spec.ts` has the confirm's `unread`. `finish-payment.test.ts` has the answers that no stand-in of the browser's gives. The cases that read the old words of a closed window, in `hold.spec.ts` and `addresses.spec.ts`, read the new ones.
+`closed-window.spec.ts` has these in a browser. Each failed first, or on a copy without its rule. `paid-unheard.spec.ts` has the confirm's `unread`. `finish-payment.test.ts` has the answers that no stand-in of the browser's gives, and `start-payment.test.ts` the Pay without a script. The cases that read the old words of a closed window, in `hold.spec.ts` and `addresses.spec.ts`, read the new ones.
 
 On a store with the real Razorpay in test mode, 26 December 2026, Razorpay's own window was closed in one tab before anybody had paid. Pay read "Checking payment", and the store answered in 1.0 s. The words came with the focus on Pay, and Pay opened the window again for the same Razorpay order. Then a second tab paid in a window of its own and read AK-1001. The first tab's window was closed after that, and AK-1001 opened there 1.6 s later. Razorpay had one payment, and the bag one order.
 
