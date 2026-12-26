@@ -408,7 +408,8 @@ test("cash is refused while the store can't check for a payment, and a payment i
   await fillAddress(page)
   const main = page.getByRole("main")
   await payButton(page).click()
-  await expect.poll(async () => (await openedOrders(page)).length).toBe(1)
+  // The page asks the store as its window closes (ADR 0203), so the money comes once it has answered.
+  await expect(main.getByRole("status").filter({ hasText: "You closed" })).toBeVisible()
   const [orderId = ""] = await openedOrders(page)
   await payAtFake(orderId)
 
