@@ -529,6 +529,10 @@ medusaIntegrationTestRunner({
           expect(await job()).toEqual([])
           expect(givenBack(id)).toEqual([])
 
+          // Admin's form starts with the whole payment, which isn't always what is left.
+          expect((await operator.refund(id, 500)).data.message).toBe(
+            "This order is cancelled, so everything left of it goes back. The store has stopped trying. To send it, refund ₹1,598."
+          )
           await refunded(id, 1598)
           expect(await still(id)).toBeUndefined()
           expect(givenBack(id)).toEqual([1598])

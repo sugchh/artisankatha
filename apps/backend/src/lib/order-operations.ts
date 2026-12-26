@@ -32,7 +32,6 @@ import {
 import { lastStatusOf } from "../modules/logistics/tracking"
 import { razorpayAccount } from "../modules/razorpay/account"
 import { readRecordedPayment, recordedRefunds } from "../modules/razorpay/payments"
-import { now } from "./clock"
 import { iso, isoOrNull } from "./dates"
 import { REFUND_ORDER_FIELDS } from "./order-refunds"
 import { piecesToReceive } from "./parcel-back"
@@ -50,12 +49,11 @@ import {
   failedRefunds,
   failureOf,
   isCancelled,
-  isStillLookedAt,
   type RefundOrder,
   type RefundPayment,
   type RefundRow,
 } from "./refund-work"
-import { isTold, readWaiting, unsentOf } from "./waiting-refunds"
+import { isStillTried, readWaiting, unsentOf } from "./waiting-refunds"
 
 // What the Order operations widget shows of an order (ADR 0141), shaped once into the shared DTO
 // that GET and POST /admin/orders/:id/shipments answer: when it was cancelled, how it was paid and
@@ -181,11 +179,7 @@ export async function readOrderOperations(
       refunds: recorded.flatMap((payment) => payment.refunds),
     },
     ...(owed > 0 && {
-      still_to_refund: {
-        amount_paise: owed,
-        // Each look of the job gives back what it can, also one for a refund that waits for the operator.
-        tries_again: isStillLookedAt(order, now()) || listed.some(isTold),
-      },
+      still_to_refund: { amount_paise: owed, tries_again: isStillTried(order, listed) },
     }),
     ...(failed.length > 0 && {
       failed_refunds: failed.map(({ row, left, beside, listed }) => ({

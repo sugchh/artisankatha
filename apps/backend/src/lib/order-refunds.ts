@@ -95,11 +95,13 @@ import { reportFailure } from "./report"
 import { readOwedForReturned } from "./returned-not-refunded"
 import {
   dismissWaiting,
+  isStillTried,
   isTold,
   neverReached,
   neverWent,
   putOnList,
   readListed,
+  readWaiting,
   tell,
   tellOfWaiting,
   type FoundFailed,
@@ -215,10 +217,13 @@ const WORDS = {
     `Razorpay gave no clear answer${UNKNOWN(amount, "Pressing Send it again once more")}`,
   notWritten: (amount: number) =>
     `The ${rupees(amount)} went, but the store couldn't write it on the order. It tries again by itself. Don't press Refund again.`,
-  cancelled: (left: number, byHand: Paise) => {
+  cancelled: (left: number, byHand: Paise, isTried: boolean) => {
     const other = `The other ${formatINR(byHand)} had been marked as paid, and nobody sends that by itself: if you haven't yet, send it to the shopper by UPI, and write to them with the UTR.`
     if (left > 0) {
-      return `This order is cancelled, so everything left of it goes back, and the store sends that by itself. To send it now, refund ${rupees(left)}.${byHand > 0 ? ` ${other}` : ""}`
+      const goOn = isTried
+        ? `, and the store sends that by itself. To send it now, refund ${rupees(left)}.`
+        : `. The store has stopped trying. To send it, refund ${rupees(left)}.`
+      return `This order is cancelled, so everything left of it goes back${goOn}${byHand > 0 ? ` ${other}` : ""}`
     }
     return byHand > 0
       ? `This order is cancelled, and everything that was paid online for it has gone back. ${other} Nothing was sent now.`
@@ -855,7 +860,8 @@ async function refundOfCancelled(
   const payment = payingPayments(order).find(({ id }) => id === paymentId)
   const left = payment ? leftInRupees(payment) : 0
   if (!payment || toPaise(left) !== toPaise(amount) || refundOwed(order.status, [payment]) === 0) {
-    throw refusal(WORDS.cancelled(left, unsentByHand(order)))
+    const isTried = isStillTried(order, await readWaiting(container, order.id))
+    throw refusal(WORDS.cancelled(left, unsentByHand(order), isTried))
   }
   await sent(container, order, payment, amount, telling, () =>
     giveBack(container, order, payment, press)

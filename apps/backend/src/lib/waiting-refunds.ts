@@ -9,6 +9,7 @@ import { now } from "./clock"
 import { assertHeld } from "./lease"
 import {
   TOLD_EVERY_MS,
+  isStillLookedAt,
   isStillUnsent,
   madeByHandSince,
   receiptOf,
@@ -60,6 +61,13 @@ export const readListed = (
 
 /** Whether the operator is told of a refund on the list. */
 export const isTold = ({ ended_at, dismissed_at }: WaitingRefundRow) => !ended_at && !dismissed_at
+
+/**
+ * Whether the job goes on giving back by itself what a cancelled order kept, by the refunds of it on the list.
+ * Each of its looks does, also one that is for a refund on the list.
+ */
+export const isStillTried = (order: RefundOrder, listed: readonly WaitingRefundRow[]): boolean =>
+  isStillLookedAt(order, now()) || listed.some(isTold)
 
 /** Has the operator told no more of a refund on the list. */
 export async function dismissWaiting(
