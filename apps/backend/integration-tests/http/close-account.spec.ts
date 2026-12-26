@@ -1,12 +1,21 @@
 import { randomUUID } from "node:crypto"
+import { globSync, readFileSync } from "node:fs"
+import path from "node:path"
 
 import { BUSINESS, CLIENT_IP_HEADER, TURNSTILE_TOKEN_HEADER, toPaise } from "@artisankatha/shared"
 import type { MedusaContainer } from "@medusajs/framework/types"
-import { ContainerRegistrationKeys, FulfillmentWorkflowEvents } from "@medusajs/framework/utils"
+import {
+  ContainerRegistrationKeys,
+  FulfillmentWorkflowEvents,
+  Modules,
+} from "@medusajs/framework/utils"
+import { removeCustomerAccountWorkflow } from "@medusajs/medusa/core-flows"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { overrideClock } from "../../src/lib/clock"
 import { runFollowUpJob } from "../../src/lib/finish-follow-ups"
+import { mailboxKey } from "../../src/lib/mailbox"
+import { mailboxLock } from "../../src/lib/pay-limits"
 import { reconcilePaymentAttempts } from "../../src/lib/reconcile-attempts"
 import { CHECKOUT_MODULE } from "../../src/modules/checkout"
 import { REFUND_ATTEMPT_STATUSES } from "../../src/modules/checkout/attempt"
@@ -21,7 +30,7 @@ import { eventsHaveRun, loseEvents } from "../helpers/events"
 import { googleAccount, googleCode, reachGoogleFake, type GoogleFake } from "../helpers/google"
 import { orderPlacer, recordedCaptures, shipOrder, type OrderPlacer } from "../helpers/orders"
 import { standInRazorpay } from "../helpers/razorpay"
-import { orderLinkTokenIn, sentWith } from "../helpers/ses"
+import { eventually, orderLinkTokenIn, sentWith } from "../helpers/ses"
 import { courierScan, standInShiprocket } from "../helpers/shiprocket"
 import { accountHolder, clientIp } from "../helpers/shopper"
 
@@ -337,6 +346,129 @@ medusaIntegrationTestRunner({
           headers: admin,
         })
         expect(data.customer.groups).toEqual([])
+      })
+
+      it("answers two presses at once alike, and a third one after them", async () => {
+        const who = newShopper()
+        const { as, id } = await open(who)
+        await joinGoogle(who)
+        await bagOf(as, who)
+
+        const answers = await Promise.all([close(id), close(id)])
+
+        expect(answers.map(({ status }) => status)).toEqual([200, 200])
+        expect(await tablesWith(everythingOf(who))).toEqual([])
+        expect((await close(id)).status).toBe(200)
+        expect((await close("cus_01NOBODYHASTHISID")).status).toBe(404)
+      })
+
+      it("starts no payment for a press that was on its way as the account closed", async () => {
+        const who = newShopper()
+        const { as, id } = await open(who)
+        const its = await bagOf(as, who)
+        const lock = mailboxLock(mailboxKey(who.email))
+        const locks = container.resolve(Modules.LOCKING)
+        const acquire = locks.acquire.bind(locks)
+        let closing: ReturnType<typeof close> | undefined
+        // The press has read whose the bag is, and is about to be counted. The close comes in between, and
+        // then waits for the bag, which the press has.
+        const between = jest.spyOn(locks, "acquire").mockImplementation(async (keys, ...rest) => {
+          if ([keys].flat().includes(lock)) {
+            closing ??= close(id)
+            await eventually(async () => {
+              const { rows } = await dbConnection.raw("select customer_id from closed_account")
+              return rows.length === 1
+            })
+          }
+          return acquire(keys, ...rest)
+        })
+
+        const { data } = await press(its, "razorpay")
+        between.mockRestore()
+
+        expect(data.code).toBe("sign_in_required")
+        expect((await closing)?.status).toBe(200)
+        expect(await tablesWith(everythingOf(who))).toEqual([])
+        expect(razorpay.asked).toEqual([])
+      })
+
+      it.each([
+        ["the sign-ins", Modules.AUTH, "deleteAuthIdentities"],
+        ["the bags", Modules.LOCKING, "execute"],
+        ["the emails about the account", Modules.NOTIFICATION, "deleteNotifications"],
+        ["the customer", Modules.CUSTOMER, "deleteCustomers"],
+      ])("is finished by the next press when it stops at %s", async (_, module, method) => {
+        const who = newShopper()
+        const { as, id } = await open(who)
+        await joinGoogle(who)
+        await ordered(await bagOf(as, who))
+        const { cartId } = await bagOf(as, who)
+        const service = container.resolve(module) as unknown as Record<string, (...args: unknown[]) => unknown>
+        const real = service[method]!.bind(service)
+        const stop = jest.spyOn(service, method).mockImplementation((...args) => {
+          if (method === "execute" && ![args[0]].flat().includes(cartId)) return real(...args)
+          return Promise.reject(new Error("Connection terminated unexpectedly"))
+        })
+        expect((await close(id)).status).toBe(500)
+        stop.mockRestore()
+
+        // Admin still has the customer, for the next press.
+        expect((await api.get(`/admin/customers/${id}`, { headers: admin })).status).toBe(200)
+        expect((await close(id)).status).toBe(200)
+
+        expect(await tablesWith(everythingOf(who))).toEqual([
+          ...["notification", "order", "order_address", "workflow_execution"],
+        ])
+        const orders = await dbConnection.raw("select count(*)::int as count from closed_account")
+        expect(orders.rows).toEqual([{ count: 1 }])
+      })
+
+      it("erases a guest's record, and the guests' records of the email that an account proved", async () => {
+        const who = newShopper()
+        const guest = async () => {
+          const { data } = await api.post(
+            "/store/carts",
+            { region_id: regionId, email: who.email, shipping_address: addressOf(who) },
+            { headers: storefront }
+          )
+          const { rows } = await dbConnection.raw("select customer_id from cart where id = ?", [
+            data.cart.id,
+          ])
+          return rows[0].customer_id as string
+        }
+        const { id } = await open(who)
+        const record = await guest()
+        expect(record).not.toBe(id)
+
+        expect((await close(record)).status).toBe(200)
+        expect((await api.get(`/admin/customers/${id}`, { headers: admin })).status).toBe(200)
+        await guest()
+        expect((await close(id)).status).toBe(200)
+
+        expect(await tablesWith(everythingOf(who))).toEqual([])
+      })
+
+      it("erases an account that Medusa's own Delete had only marked as deleted", async () => {
+        const who = newShopper()
+        const { as, id } = await open(who)
+        await joinGoogle(who)
+        await bagOf(as, who)
+        await removeCustomerAccountWorkflow(container).run({ input: { customerId: id } })
+        expect(await tablesWith(everythingOf(who))).toContain("customer")
+
+        expect((await close(id)).status).toBe(200)
+
+        expect(await tablesWith(everythingOf(who))).toEqual([])
+      })
+
+      it("is the one route of Medusa's that deletes a customer", () => {
+        const routes = path.join(path.dirname(require.resolve("@medusajs/medusa/package.json")), "dist/api")
+        const deleting = globSync("**/route.js", { cwd: routes }).filter((file) =>
+          /\b(removeCustomerAccountWorkflow|deleteCustomersWorkflow|(softD|d)eleteCustomers)\b/.test(
+            readFileSync(path.join(routes, file), "utf8")
+          )
+        )
+        expect(deleting).toEqual(["admin/customers/[id]/route.js"])
       })
 
       describe("leaves the payment limits of the mailbox as they are", () => {
