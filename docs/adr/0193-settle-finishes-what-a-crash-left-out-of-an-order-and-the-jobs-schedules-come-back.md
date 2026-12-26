@@ -44,6 +44,7 @@ The order's page said "We've emailed the details to …" of every order, also in
 
 - Every 30 seconds the backend asks Redis whether the store's two jobs are still scheduled, and schedules the ones that aren't, by the call that Medusa itself makes as it starts. `medusa start` begins it, beside Sentry (`instrumentation.ts`). A script has no jobs, and does none of it.
 - It tells the operator, as `redis_emptied`. The jobs are back by then. But Redis is only ever emptied by hand or with a lost volume, and that is worth knowing.
+- The same timer tells the operator of a job that has ended no run for 15 minutes, whatever stopped it (ADR 0211).
 - A schedule's next run has one id in Redis, whoever writes it, so two backends that both write it make one run. Each job has its own lock besides.
 - **The events that waited in Redis are gone**, and the follow-up job does what they would have done, as ADR 0164 meant it to: an order's emails, its credit notes and cancelled invoices, its cash. The reconciler finishes a payment whose delivery from Razorpay was waiting. That needs both jobs, which is why this fault mattered. Two things have nothing to make up for them: the credit note of an order made in Admin, for which the guide has the operator run `tax-corrections`, and the shipped email of a parcel that the operator had just marked as shipped. An edit of a piece shows in the shop within the hour (ADR 0051). Medusa's own clearing of its old workflow rows, every half hour, starts again at the next restart.
 
