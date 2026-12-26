@@ -217,12 +217,14 @@ const WORDS = {
     `Razorpay gave no clear answer${UNKNOWN(amount, "Pressing Send it again once more")}`,
   notWritten: (amount: number) =>
     `The ${rupees(amount)} went, but the store couldn't write it on the order. It tries again by itself. Don't press Refund again.`,
-  cancelled: (left: number, byHand: Paise, isTried: boolean) => {
+  cancelled: (left: number, byHand: Paise, sends: "store" | "stopped" | "operator") => {
     const other = `The other ${formatINR(byHand)} had been marked as paid, and nobody sends that by itself: if you haven't yet, send it to the shopper by UPI, and write to them with the UTR.`
     if (left > 0) {
-      const goOn = isTried
-        ? `, and the store sends that by itself. To send it now, refund ${rupees(left)}.`
-        : `. The store has stopped trying. To send it, refund ${rupees(left)}.`
+      const goOn = {
+        store: `, and the store sends that by itself. To send it now, refund ${rupees(left)}.`,
+        stopped: `. The store has stopped trying. To send it, refund ${rupees(left)}.`,
+        operator: `. It was paid in cash, and nobody sends that by itself: send the shopper the ${rupees(left)} by UPI first, if you haven't yet, then refund ${rupees(left)} with only the transfer's UTR (12 to 22 letters and digits) as the note. Nothing was written down.`,
+      }[sends]
       return `This order is cancelled, so everything left of it goes back${goOn}${byHand > 0 ? ` ${other}` : ""}`
     }
     return byHand > 0
@@ -858,10 +860,13 @@ async function refundOfCancelled(
   telling: Telling
 ): Promise<void> {
   const payment = payingPayments(order).find(({ id }) => id === paymentId)
-  const left = payment ? leftInRupees(payment) : 0
-  if (!payment || toPaise(left) !== toPaise(amount) || refundOwed(order.status, [payment]) === 0) {
+  // Less than Razorpay refunds is nothing.
+  const left = payment && refundOwed(order.status, [payment]) > 0 ? leftInRupees(payment) : 0
+  if (!payment || left === 0 || toPaise(left) !== toPaise(amount)) {
     const isTried = isStillTried(order, await readWaiting(container, order.id))
-    throw refusal(WORDS.cancelled(left, unsentByHand(order), isTried))
+    const byStore = isTried ? "store" : "stopped"
+    const sends = payment?.provider_id === CASH_ON_DELIVERY ? "operator" : byStore
+    throw refusal(WORDS.cancelled(left, unsentByHand(order), sends))
   }
   await sent(container, order, payment, amount, telling, () =>
     giveBack(container, order, payment, press)
