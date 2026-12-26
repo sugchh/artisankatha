@@ -3,6 +3,7 @@ import {
   lastLook,
   lastLookMadeBetween,
   reconcileAction,
+  refundsFailingAfter,
   type ReconcileSource,
 } from "../reconcile"
 
@@ -27,6 +28,7 @@ function attempt(overrides: Partial<ReconcileSource> = {}): ReconcileSource {
     expires_at: new Date(now.getTime() + 5 * MINUTE),
     last_reconciled_at: null,
     refund_id: null,
+    refund_failing_since: null,
     ...overrides,
   }
 }
@@ -82,9 +84,9 @@ describe("reconcileAction", () => {
     expect(reconcileAction({ ...stale, status: "settling", end_reason: null }, now)).toBeNull()
   })
 
-  it("never visits an abandoned, converted, refunded or failed refund attempt again", () => {
+  it("never visits an abandoned, converted or refunded attempt again", () => {
     expect(reconcileAction(attempt({ status: "expired", end_reason: "abandoned" }), now)).toBeNull()
-    for (const status of ["converted", "refunded", "refund_failed"] as const) {
+    for (const status of ["converted", "refunded"] as const) {
       expect(reconcileAction(attempt({ status }), now)).toBeNull()
     }
   })
@@ -102,6 +104,47 @@ describe("reconcileAction", () => {
     expect(
       reconcileAction(attempt({ ...days, last_reconciled_at: ago(10 * MINUTE) }), now)
     ).toBeNull()
+  })
+})
+
+// The store's own cases (ADR 0200).
+describe("a refund that failed", () => {
+  /** One that first failed this long ago, and that the job last came to so long ago, if it did. */
+  const failing = (since: number, visited: number | null = null) =>
+    attempt({
+      status: "refund_failed",
+      created_at: ago(since + 3 * 24 * HOUR),
+      expires_at: ago(since + 3 * 24 * HOUR),
+      refund_failing_since: ago(since),
+      last_reconciled_at: visited === null ? null : ago(visited),
+    })
+  const DAY = 24 * HOUR
+
+  it("is tried once an hour for three days from when it first failed, however old the payment is", () => {
+    expect(reconcileAction(failing(HOUR - 1), now)).toBeNull()
+    expect(reconcileAction(failing(HOUR), now)).toBe("retry_refund")
+    // The visit that met the refusal is written after it, and one before it counts for nothing.
+    expect(reconcileAction(failing(HOUR, HOUR - 1), now)).toBeNull()
+    expect(reconcileAction(failing(HOUR - 1, 2 * HOUR), now)).toBeNull()
+    expect(reconcileAction(failing(3 * DAY - 1, HOUR), now)).toBe("retry_refund")
+    expect(reconcileAction(failing(3 * DAY - 1, HOUR - 1), now)).toBeNull()
+  })
+
+  it("is tried once a day after them, and no more once 30 days are over", () => {
+    expect(reconcileAction(failing(3 * DAY, HOUR), now)).toBeNull()
+    expect(reconcileAction(failing(3 * DAY, DAY - 1), now)).toBeNull()
+    expect(reconcileAction(failing(3 * DAY, DAY), now)).toBe("retry_refund")
+    expect(reconcileAction(failing(30 * DAY, DAY), now)).toBe("retry_refund")
+    expect(reconcileAction(failing(30 * DAY + 1, DAY), now)).toBeNull()
+  })
+
+  it("is tried at once when nobody wrote down since when, as for one from before the store did", () => {
+    const old = { ...failing(60 * DAY, 60 * DAY), refund_failing_since: null }
+    expect(reconcileAction(old, now)).toBe("retry_refund")
+  })
+
+  it("is asked for by when it first failed", () => {
+    expect(refundsFailingAfter(now)).toEqual(ago(30 * DAY))
   })
 })
 

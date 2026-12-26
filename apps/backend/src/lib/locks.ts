@@ -22,8 +22,9 @@ import type { Run } from "./tries"
 //                                                           typed into a receive, and inside the parcel's
 //                                                           whatever holds that
 //   a payment attempt            payment-attempt:<attempt>  settle, the refund of an attempt
-//   its cart                     the cart's id              settle, Pay, Medusa's completion
-//   the making of its order      making-order:<cart>        settle
+//   its cart                     the cart's id              settle, Pay, Medusa's completion, the read
+//                                                           of what order a bag became
+//   the making of its order      making-order:<cart>        settle, the same read
 //   the mailbox that pays        hold-allowance:<sha256>    Pay (ADR 0210)
 //   a cash order's number        cash-orders:<sha256>       Pay, with the mailbox's, in one go (ADR 0195)
 //   its pieces                   the inventory items' ids   settle, Pay, Medusa's own steps, whatever

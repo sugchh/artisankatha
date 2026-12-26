@@ -77,8 +77,12 @@ export async function clearSessionToken(): Promise<void> {
   await drop(sessionCookie(env().public.siteUrl))
 }
 
-/** Forgets the cart: drops the cart cookie. The cart itself stays at Medusa. */
-export async function clearCartId(): Promise<void> {
+/**
+ * Forgets the cart: drops the cart cookie. The cart itself stays at Medusa. Told which bag became an order,
+ * it drops the cookie only while that names this bag, so a bag filled since stays (ADR 0203).
+ */
+export async function clearCartId(ordered?: string): Promise<void> {
+  if (ordered !== undefined && (await readCartId()) !== ordered) return
   await drop(cartCookie(env().public.siteUrl))
 }
 

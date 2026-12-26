@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
+import { cartCookie } from "@/lib/bag"
 import { payingCookie } from "@/lib/confirming"
 import { orderCookie } from "@/lib/order"
 
 import {
+  clearCartId,
   clearOrderToken,
   clearSession,
   readOrderToken,
@@ -74,6 +76,28 @@ describe("clearSession", () => {
       ["__Host-ak_email", "", 0],
       ["__Host-ak_reset", "", 0],
     ])
+  })
+})
+
+// The store's own (ADR 0203): a bag that became an order goes, and one that was filled since stays.
+describe("clearCartId", () => {
+  const { name, options } = cartCookie("https://artisankatha.com")
+  const ORDERED = "cart_01JDRYAZQ4H5NB6V2W3X4Y5Z6A"
+
+  it("drops the cookie of the bag that became an order, and leaves one that names another, or none", async () => {
+    await clearCartId(ORDERED)
+    jar.values.set(name, "cart_01JDRYAZQ4H5NB6V2W3X4Y5Z7A")
+    await clearCartId(ORDERED)
+    expect(jar.set).not.toHaveBeenCalled()
+
+    jar.values.set(name, ORDERED)
+    await clearCartId(ORDERED)
+    expect(jar.set.mock.calls).toEqual([[name, "", { ...options, maxAge: 0 }]])
+  })
+
+  it("drops whichever bag the cookie names when it is told of none", async () => {
+    await clearCartId()
+    expect(jar.set).toHaveBeenCalledWith(name, "", { ...options, maxAge: 0 })
   })
 })
 

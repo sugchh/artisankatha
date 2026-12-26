@@ -1,8 +1,10 @@
 import {
+  BagOrderResponse,
   PaymentAttemptResponse,
   SIGNATURE_REFUSED,
   TURNSTILE_TOKEN_HEADER,
   attemptNotFound,
+  type BagOrderDTO,
   type PaymentAttemptBody,
   type PaymentAttemptConfirmBody,
   type PaymentAttemptDTO,
@@ -10,6 +12,7 @@ import {
 import { FetchError } from "@medusajs/js-sdk"
 import { cache } from "react"
 
+import { isCartId } from "@/lib/bag"
 import { sessionHeaders, type Bearer } from "@/lib/data/session"
 import {
   clientIpHeaders,
@@ -30,7 +33,8 @@ import { medusa } from "@/lib/medusa/sdk"
 // session, as every cart call does, and the shopper's address, which the backend's limits count by
 // (ADR 0091). Each answer is read with the shared contract. Neither write takes the reads'
 // deadline: the backend would go on holding or settling while the shopper read that it failed. The
-// read goes through readStore, so it does.
+// read goes through readStore, so it does. Beside the three stands the read of what a bag became, its
+// order or its paid attempt (ADR 0203), which is one of the cart's own reads and which no limit counts.
 
 /**
  * Starts the bag's attempt, or answers the one that stands for the same bag, address and way to pay,
@@ -78,6 +82,22 @@ export function isBrowsersFault(error: unknown, attemptId: string): boolean {
   if (isUnauthorized(error) || isRateLimited(error)) return true
   const refusals = [SIGNATURE_REFUSED, attemptNotFound(attemptId)]
   return error instanceof FetchError && refusals.includes(error.message)
+}
+
+/**
+ * What became of a bag that a page names (ADR 0203): its order, or the attempt whose payment is there while
+ * no order is made of it yet. Neither, for a bag that is still a bag, for one that isn't the shopper's or
+ * doesn't exist, which the backend answers alike, and for a text that can't be a bag's id, which asks it
+ * nothing.
+ */
+export async function readBagOrder(cartId: string, as: Bearer): Promise<BagOrderDTO> {
+  if (!isCartId(cartId)) return { order: null }
+  try {
+    return await readStore(BagOrderResponse, storePath`/store/carts/${cartId}/order`, undefined, as)
+  } catch (error) {
+    if (isNotFound(error)) return { order: null }
+    throw error
+  }
 }
 
 /**
