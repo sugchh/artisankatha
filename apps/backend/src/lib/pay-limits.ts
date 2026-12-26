@@ -123,9 +123,9 @@ export type OnlinePaymentNow = Readonly<{
  * Whether paying online is closed to an account now. `press` is what a new press would be refused for:
  * a limit of a day, or the pause after three unpaid holds in an hour, whichever ends last, so that a press
  * once it is over goes through. The day's limits are the mailbox's and the hour's the account's (ADR 0210).
- * The checkout says it before a press (`closed`) while a limit of a day stands, but not while one of the
- * account's own payments runs, since a press then answers that one. That payment is `open`: a press for
- * another bag is refused until its hold ends (ADR 0204).
+ * `closed` is the same while a limit of a day stands, but not while one of the account's own payments runs,
+ * since a press then answers that one. That payment is `open`: a press for another bag is refused until its
+ * hold ends. The checkout says `closed` before a press, and `press` too while nothing is open (ADR 0204).
  */
 export async function readOnlineClosed(
   container: MedusaContainer,

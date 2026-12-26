@@ -47,3 +47,25 @@ Considered:
 - The cookie set by `/login/ended`, which can set one. Rejected: it knows the address alone, and not whether this browser pressed Pay.
 - The words whenever the cookie is there. Rejected: a shopper who signs in for the bag or the account within the hour isn't led to the payment.
 - The words above a refusal too. Rejected: Sign in shows one notice at a time, and the refusal is what the shopper can act on.
+
+## Neither way to pay points at a closed one
+
+Both ways to pay can be closed to a shopper at once: three payments of the last hour went unpaid, and three cash orders are on their way or the courier takes no cash at the PIN code. On 25 December 2026 the owner decided that the checkout says so before a press, and that neither way sends the shopper to the other.
+
+- **The pause after three unpaid holds in an hour is said before the press**, as a limit of a day is (ADR 0195). The card of paying online is turned off, and says why and from when it opens again. Cash on delivery is chosen, where the bag can have it.
+- **Not while a payment of the account is open.** The page can't tell which bag that payment is for, and that bag's own press answers it. So the page closes nothing then, and a press for another bag names the open payment, as above.
+- **Cash's reason sends the shopper to pay online only while nothing stands in the way.** While paying online is closed, or a payment is open, the reason stands alone: "Up to 3 cash on delivery orders can be on their way to one account or mobile number." The security check that can't load, in cash's card, keeps to the same rule. A payment window that doesn't open names cash on delivery only where the bag can have it.
+- **With both closed, the page gives both reasons in place of the ways to pay**: "We can hold pieces for you 3 times an hour while you pay. You can pay online again from 8:05 pm. Cash on delivery isn't available at this PIN code."
+- **After a refused press the page says what it says as it opens.** A limit can fill while the page stands open, as on the shopper's other phone. The page is drawn again after the press, as before, and while paying online is closed the PIN code is asked about again, since cash can have closed too. With no way left, the focus goes to the reasons.
+
+How it is built: `closed` in `GET /store/customers/me/online-payment` stays null during the pause, and the storefront's `readOnlineClosed` takes the pause from `press` while `open_payment` is null. A backend that leaves `open_payment` out closes nothing. `cashRefusedAlone`, beside the refusals' words in `packages/shared`, has each of cash's reasons without its way on. A PIN code's answer carries both sentences, since paying online can close after the answer came.
+
+`limits.spec.ts` has each of these in a browser, and the pages after a refused press beside the same pages loaded again. Each failed first, or on a copy without its rule.
+
+On a store with the real Razorpay in test mode, 25 December 2026, an account left three payments unpaid. Its checkout, at 390 and at 1,280 px, had Pay online turned off with the time, and cash on delivery chosen. Three cash orders later both reasons stood there, with nothing to press.
+
+Considered:
+
+- A page that opens paying online by itself at the minute it names. Rejected: the way to pay and the button would change while the shopper is about to press. A page that stood open past that minute has it open once it is loaded again, as for a limit of a day.
+- Paying online's reason alone, with when it opens again, as the page had it. Rejected: the shopper couldn't tell that another PIN code, or an order that arrives, opens cash on delivery again.
+- The bag's id in the read, to say the pause while another bag's payment is open. Rejected above, for the open payment itself.

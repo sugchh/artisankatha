@@ -2,9 +2,9 @@
 
 import {
   CASH_ON_DELIVERY,
-  CASH_ORDERS_RULE,
   COD_REFUSAL_REASONS,
   attemptMaySettle,
+  cashRefusedAlone,
   customerMessage,
   isIndianPin,
   onlineClosedSentence,
@@ -49,7 +49,7 @@ import { confirmingPagePath, orderPagePath } from "@/lib/confirming"
 import { confirmAttempt, isBrowsersFault, startAttempt } from "@/lib/data/attempt"
 import { readCheckout, readPayments } from "@/lib/data/checkout"
 import { readDelivery } from "@/lib/data/delivery"
-import { readPaymentOpenUntil, readPressClosed } from "@/lib/data/online-payment"
+import { readOnlineClosed, readPaymentOpenUntil, readPressClosed } from "@/lib/data/online-payment"
 import {
   invalidPin,
   pinLookupFailure,
@@ -379,23 +379,25 @@ async function placeCashOrder(
 }
 
 /**
- * A cash order's refusal, for a shopper who can't pay online just now either (ADR 0195). Its shared words
- * send them there, so the words that say when paying online opens again go in their place. The wrong
- * mobile number is theirs to put right, and its words send them nowhere.
+ * A cash order's refusal, for a shopper who can't pay online just now either (ADR 0195), by what the page
+ * reads before a press. Its shared words send them there, so the words that say when paying online opens
+ * again go in their place. The cash orders on their way may be the mobile number's, which no page can know,
+ * so they are named too. While a payment of theirs is open, paying online may be refused for this bag, so
+ * the reason stands alone (ADR 0204). The wrong mobile number is theirs to put right, and its words send
+ * them nowhere.
  */
 async function whileOnlineClosed(
   refusal: PressRefusal,
   count: number,
   as: Bearer
 ): Promise<PressRefusal> {
-  const { code } = refusal
-  if (code === "phone_invalid" || !COD_REFUSAL_REASONS.some((reason) => reason === code)) {
-    return refusal
-  }
-  const closed = onlineClosedWords(count, await readPressClosed(as), new Date())
-  if (closed === null) return refusal
-  const message = code === "cash_orders_open" ? `${CASH_ORDERS_RULE} ${closed}` : closed
-  return { ...refusal, message } as PressRefusal
+  const code = COD_REFUSAL_REASONS.find((reason) => reason === refusal.code)
+  if (!code || code === "phone_invalid") return refusal
+  const online = await readOnlineClosed(as)
+  const closed = onlineClosedWords(count, online, new Date())
+  const alone = cashRefusedAlone(code)
+  if (closed === null) return online ? { code, message: alone } : refusal
+  return { code, message: code === "cash_orders_open" ? `${alone} ${closed}` : closed }
 }
 
 /**
