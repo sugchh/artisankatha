@@ -1709,6 +1709,23 @@ medusaIntegrationTestRunner({
           expect(await books(order)).toEqual(books500)
         })
 
+        it("has what is still to go sent each time, also when the part from the dashboard fails after the rest went", async () => {
+          const order = await paidOrder()
+          await refund(order, 1598)
+          await eventsHaveRun()
+          razorpay.refundsOf(order.razorpay_order)[0]!.status = "failed"
+          const part = razorpay.made(order.razorpay_payment, 100_000)
+          expect(await sendAgain(order)).toEqual(readFirst("₹1,000", "₹598"))
+          expect(await sendAgain(order)).toEqual({ amount_paise: 59_800 })
+
+          part.status = "failed"
+          expect((await offered(order)).map(([, amount]) => amount)).toEqual([1000])
+          expect(await sendAgain(order)).toEqual({ amount_paise: 100_000 })
+          expect(givenBack(order)).toEqual([598, 1000])
+          expect(await offered(order)).toEqual([])
+          expect(await books(order)).toMatchObject({ outstanding: 0, transactions: [-1598] })
+        })
+
         it("is one of the order's own refunds, and Razorpay's: any other isn't there to send", async () => {
           const [order, other, cash] = [await bounced(), await bounced(), await cashOrder()]
           await refund(cash, 500, { note: "AXIS123456789012" })
