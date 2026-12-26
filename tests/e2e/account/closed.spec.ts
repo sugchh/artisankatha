@@ -29,6 +29,8 @@ test("a browser that was signed in reads as signed out once the operator closed 
   browser,
   page,
 }) => {
+  // Admin's page opens twice, and the browser asks for eight pages one after the other.
+  test.setTimeout(180_000)
   const admin = await browser.newContext({
     baseURL: BACKEND,
     viewport: { width: 1280, height: 800 },

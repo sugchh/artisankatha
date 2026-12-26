@@ -237,7 +237,7 @@ select '/app/customers/' || customer_id as page, to_char(closed_at, 'DD Mon HH24
 SQL
 ```
 
-Without that database, go by the shoppers' letters that asked for it.
+A page that says not found is of an account that was made since the moment, and is gone already. Without that database, go by the shoppers' letters that asked for it.
 
 **10. Open ordering**, in Admin under Settings, Store, once each line of steps 4 and 5 is dealt with. Step 4 goes on listing the money that you keep for an order that is gone. A payment for such an order can still come, from a window that was open: `razorpay_unknown_payment` tells you.
 
@@ -402,7 +402,7 @@ One account can hold, order in cash and get back only so much at one time (ADR 0
 
 - **Most are honest.** Six unpaid holds are most often a bank or a UPI app that says no: look the account's payments up in Razorpay, which gives a reason for each that failed. Write to the shopper, and offer cash on delivery if the bag is up to ₹5,000.
 - **`cash_orders` and `parcels_back` say how many cash parcels came back** to the warehouse in the last 90 days, of the account or to its number, whichever is more. The courier is paid both ways for each. With several, ask on the confirming call why, before you press Create shipment, and cancel the order if you don't trust it. `parcels_back` comes at most once a week for each mailbox.
-- **Accounts of one mailbox count together** (ADR 0210): emails that differ only in a part from a `+` on, or at Gmail in their dots. The report then names every account of the mailbox, so look at the orders and payments of each. The one in `customer_id` is the one that pressed.
+- **Accounts of one mailbox count together** (ADR 0210): emails that differ only in a part from a `+` on, or at Gmail in their dots. The report then names every account of the mailbox, so look at the orders and payments of each. The one in `customer_id` is the one that pressed. One marked "(closed)" has no page any more (ADR 0215): find its orders by the shopper's email.
 - **For cash orders, look at the three in Admin.** Cancel one that the shopper didn't mean, or whose number doesn't answer or says that it isn't theirs. It stops counting at once. So does one that you mark as delivered. A parcel that the courier lost counts for as long as its order stands: when it can't be cancelled any more, use the group below.
 - **Many accounts in a few hours**, with new email addresses and the same pieces, are no shoppers. Pause ordering if they keep the shop's pieces off sale, and go through it with an agent.
 
@@ -414,7 +414,7 @@ Close it only for an email that comes from the account's own address. In Admin o
 
 - **"Nothing was deleted."** says why: a payment of theirs is open or being checked, could still arrive, or is going back to them. Press Delete again when it says. For one that hasn't gone back, see to that refund first, by its `attempt_id`, as "Refunds" below has it.
 - **"An unknown error occurred."**, or a customer who is still there after Delete: press it again. It goes on from where it stopped.
-- **Delete by hand what the store can't**: their letters in the mailbox, the new-order alerts once those orders have arrived, their WhatsApp chat, and any export from Admin with their details in it that you saved on your computer.
+- **Delete by hand what the store can't**: their letters in your inbox, the new-order alerts once those orders have arrived, their WhatsApp chat, and any export from Admin with their details in it that you saved on your computer.
 - **Razorpay and Shiprocket** keep what they were given for a payment or a parcel, by their own rules.
 - Accounts of the same mailbox, such as one with a `+` in its email, are accounts of their own: delete each that the shopper names.
 
