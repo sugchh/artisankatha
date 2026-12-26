@@ -15,7 +15,7 @@ import type { Run } from "./tries"
 //   a job's own                  finish-follow-ups, reconcile-payment-attempts
 //   an account's email           customer-email:<sha256>    the account routes, and Delete on a customer,
 //                                                           which asks for the mailbox and the bags under
-//                                                           it, one after the other (ADR 0215)
+//                                                           it, one after the other (ADR 0217)
 //   an order's parcel            shipment:<order>           Create shipment, Cancel order, a courier's
 //                                                           scan, Admin's Mark as shipped, Mark as
 //                                                           delivered, Receive the parcel and cancel of

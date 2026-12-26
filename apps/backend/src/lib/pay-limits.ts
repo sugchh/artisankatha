@@ -92,7 +92,7 @@ export async function refusePastLimits(container: MedusaContainer, press: PayPre
     throw new Refusal("too_many_pieces")
   }
   const shopper = await readShopper(container, customer_id)
-  // Closed while the press was on its way (ADR 0215).
+  // Closed while the press was on its way (ADR 0217).
   if (!shopper.stands) throw new Refusal("sign_in_required")
   if (shopper.let_through) return
   const { accounts } = shopper
@@ -169,7 +169,7 @@ type Shopper = Readonly<{
   stands: boolean
   /** Whether the operator let this account through. It excuses no other account of its mailbox. */
   let_through: boolean
-  /** The accounts that count together with it, itself among them (ADR 0210), the closed ones too (ADR 0215). */
+  /** The accounts that count together with it, itself among them (ADR 0210), the closed ones too (ADR 0217). */
   accounts: readonly string[]
   /** Which of them were closed. */
   closed: readonly string[]
@@ -398,7 +398,7 @@ const cameBack = (shipments: readonly ParcelShipmentRow[]) =>
   currentShipment(shipments, []).outcome?.stage === "rto"
 
 /**
- * Whether the limits still count something of a closed account (ADR 0215): an attempt of the last day, a cash
+ * Whether the limits still count something of a closed account (ADR 0217): an attempt of the last day, a cash
  * order on its way, or a cash parcel that came back lately. Nothing new of it can come.
  */
 export async function stillCounts(

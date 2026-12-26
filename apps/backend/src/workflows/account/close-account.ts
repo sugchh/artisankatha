@@ -6,7 +6,7 @@ import { eraseSignInsStep } from "./steps/erase-sign-ins"
 import { keepOrderEmailsStep } from "./steps/keep-order-emails"
 import { markAccountClosedStep } from "./steps/mark-account-closed"
 
-// Closes an account, or erases a guest's record (ADR 0215), under the lock of its email
+// Closes an account, or erases a guest's record (ADR 0217), under the lock of its email
 // (lib/close-account.ts). No step is undone when a later one fails, since what is erased is meant to be.
 // Each does nothing where its work is done, and each finds its work by the customer, which goes last. So a
 // run that stopped is finished by the next.

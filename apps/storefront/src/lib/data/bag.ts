@@ -134,7 +134,7 @@ export const readBag = cache(async (asOf?: BagAsOf): Promise<Bag | null> => {
 
 /**
  * The bag for the header's count: a read that fails is reported and reads as no bag, so the count
- * goes and the page stays. One that a session of the past is refused is no failure (ADR 0215).
+ * goes and the page stays. One that a session of the past is refused is no failure (ADR 0217).
  */
 export async function readBagOrNone(): Promise<Bag | null> {
   try {

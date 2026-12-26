@@ -8,7 +8,7 @@ import type AccountsModuleService from "../modules/accounts/service"
 import { now } from "./clock"
 import { mailboxOf } from "./mailbox"
 
-// The accounts that the operator closed (ADR 0215), as the rest of the store asks about them: which of a
+// The accounts that the operator closed (ADR 0217), as the rest of the store asks about them: which of a
 // mailbox's still count for the payment limits, and whose orders still get their emails.
 
 const accounts = (container: MedusaContainer) =>

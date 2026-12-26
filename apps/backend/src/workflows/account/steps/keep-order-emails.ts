@@ -6,7 +6,7 @@ import type { CloseAccountInput } from "../close-account"
 
 /**
  * Has each order of the account hold an email that its emails may go to, now that they go by the order alone
- * (ADR 0215). While the account was open they went to the email that it was made with, since a request can
+ * (ADR 0217). While the account was open they went to the email that it was made with, since a request can
  * give a bag anybody's, and the bag's order takes it (ADR 0139). Such an order gets the account's own. One
  * whose email the operator changed in Admin keeps that. It runs before the bags lose theirs, which tell the
  * two apart.

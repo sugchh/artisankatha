@@ -7,7 +7,7 @@ import { registerCiShopper } from "../ci-shopper"
 import { BACKEND, EDGE_IP_HEADER, freshAddress } from "../stack/addresses"
 
 // The operator closes a shopper's account by Admin's own Delete, with its own question, while the shopper's
-// browser is still signed in (ADR 0215): the browser reads as signed out from its next page on, whatever
+// browser is still signed in (ADR 0217): the browser reads as signed out from its next page on, whatever
 // page or press comes next. The case buys a piece that no other case reads.
 
 const PIECE = "kathakali-face-wall-art"

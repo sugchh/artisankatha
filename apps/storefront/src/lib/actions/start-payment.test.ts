@@ -796,7 +796,7 @@ describe("startPayment and the payment hold", () => {
   })
 })
 
-// The store's own (ADR 0215): the account was closed, or its password saved, as the shopper pressed Pay.
+// The store's own (ADR 0217): the account was closed, or its password saved, as the shopper pressed Pay.
 describe("a press whose session ends on its way", () => {
   it("goes to Sign in and back to the checkout, wherever Medusa refuses it", async () => {
     const ended = () => new FetchError("Unauthorized", "Unauthorized", 401)

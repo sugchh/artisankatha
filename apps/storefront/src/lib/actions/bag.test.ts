@@ -913,7 +913,7 @@ describe("updateBag", () => {
   })
 })
 
-// The store's own (ADR 0215): the account was closed, or its password saved on another phone, while this
+// The store's own (ADR 0217): the account was closed, or its password saved on another phone, while this
 // browser kept its session. Its bag needs the shopper, so a press goes to Sign in and back.
 describe("a press once the session is over", () => {
   const ended = new FetchError("Unauthorized", "Unauthorized", 401)

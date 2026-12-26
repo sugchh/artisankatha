@@ -11,7 +11,7 @@ import type { CloseAccountInput } from "../close-account"
 const WAIT_S = 15
 
 /**
- * Refuses an account with a payment that isn't over, or writes down that it is closed (ADR 0215). Both under
+ * Refuses an account with a payment that isn't over, or writes down that it is closed (ADR 0217). Both under
  * the lock of its mailbox, which a press of Pay is counted under: so a press either has its attempt by then,
  * and the account stays, or it finds the account closed and starts nothing. It isn't undone.
  */

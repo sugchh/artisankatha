@@ -9,7 +9,7 @@ const WAIT_S = 30
 
 /**
  * Takes the email and the addresses out of every bag of the account, those that became orders too (ADR
- * 0215). The bags stay with their pieces and with Medusa's id of the customer that was, since the payment
+ * 0217). The bags stay with their pieces and with Medusa's id of the customer that was, since the payment
  * limits count its attempts by them. Each bag is taken under its own lock, so a change that is on its way
  * ends first.
  *

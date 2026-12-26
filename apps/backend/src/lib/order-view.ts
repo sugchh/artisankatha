@@ -266,7 +266,7 @@ export type OrderRecord = Readonly<{
   refund_paise: Paise
   /** Medusa's switch for an order that gets no email. */
   no_notification: boolean
-  /** The account that placed the order, or what stands for a closed one (ADR 0215), or null for none. */
+  /** The account that placed the order, or what stands for a closed one (ADR 0217), or null for none. */
   account: Readonly<{ email: string; first_name: string }> | null
 }>
 

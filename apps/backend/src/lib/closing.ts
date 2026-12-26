@@ -14,7 +14,7 @@ import { findUnsettled, type Unsettled } from "../modules/checkout/unsettled"
 import { now } from "./clock"
 import { findOrderless } from "./orderless"
 
-// What the close of an account reads (ADR 0215): whose records go with it, which bags are theirs, and
+// What the close of an account reads (ADR 0217): whose records go with it, which bags are theirs, and
 // whether a payment of theirs keeps it open.
 
 /** A customer that is being closed. One that Medusa's own Delete only marked as deleted is read too. */

@@ -55,7 +55,7 @@ import { readUnreserved } from "./unreserved"
 // reported once an hour, and nothing is done to it. The courier's scans that the store couldn't take
 // go beside them (lib/courier-scans.ts, ADR 0192), and so does the operator's word of a parcel that is
 // back while its shopper waits for the money (lib/returned-not-refunded.ts, ADR 0206), and the end of what
-// a closed account keeps for the payment limits (lib/forget-mailboxes.ts, ADR 0215). One run at a
+// a closed account keeps for the payment limits (lib/forget-mailboxes.ts, ADR 0217). One run at a
 // time, under a lock that a second run, finding it held, leaves rather than waits for.
 
 /** The lock one run of the job holds. */

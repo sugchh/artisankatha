@@ -1,6 +1,6 @@
 import { findUnsettled } from "../unsettled"
 
-// Whether an account has a payment that isn't over (ADR 0215), from its attempts and the clock.
+// Whether an account has a payment that isn't over (ADR 0217), from its attempts and the clock.
 
 const NOW = new Date("2026-12-26T12:00:00Z")
 const HOUR = 3_600_000

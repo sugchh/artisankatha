@@ -15,7 +15,7 @@ type NotificationRows = INotificationModuleService &
 
 /**
  * Erases the copies of the emails about the account itself, then the customer, whose addresses and groups
- * the database deletes with it (ADR 0215). The customer is the last to go: until then Admin shows it, and
+ * the database deletes with it (ADR 0217). The customer is the last to go: until then Admin shows it, and
  * its Delete can be pressed again.
  */
 export const eraseCustomerStep = createStep(

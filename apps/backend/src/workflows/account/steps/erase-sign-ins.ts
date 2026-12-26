@@ -8,7 +8,7 @@ import type { CloseAccountInput } from "../close-account"
 
 /**
  * Erases every way that the account signs in, its password and its Google sign-in, and with each its emailed
- * codes and its password links (ADR 0215). A registration of the same email that nobody finished goes too.
+ * codes and its password links (ADR 0217). A registration of the same email that nobody finished goes too.
  * From then on every session of the account is refused (`refuseEndedSessions`). A sign-in that an Admin user
  * has as well stays theirs.
  */

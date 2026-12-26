@@ -6,7 +6,7 @@ import { stillCounts } from "./pay-limits"
 
 /**
  * Forgets the mailbox of each closed account that holds nothing any more which a payment limit counts (ADR
- * 0215): most often a day after it was closed. The follow-up job asks at every run. The rest of the row says
+ * 0217): most often a day after it was closed. The follow-up job asks at every run. The rest of the row says
  * that the account was closed, and names nobody.
  */
 export async function forgetMailboxes(container: MedusaContainer, at: Date): Promise<void> {

@@ -1,6 +1,6 @@
 import { model } from "@medusajs/framework/utils"
 
-// An account that the operator closed (ADR 0215). Medusa's customer, its sign-ins and what its bags said of
+// An account that the operator closed (ADR 0217). Medusa's customer, its sign-ins and what its bags said of
 // the shopper are gone, and this row names nobody. It says that the account of these orders was closed, so
 // that their emails still go, and while the account holds something that the payment limits count, whose
 // limits it counts for.

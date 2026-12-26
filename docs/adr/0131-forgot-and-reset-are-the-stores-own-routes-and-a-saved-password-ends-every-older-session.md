@@ -25,7 +25,7 @@ Slice 53 in round 3. The store had no way to set a forgotten password, and Sign 
 
 ## Every older session ends
 
-- Emailpass writes when a password was saved, on the sign-in's own row, and Medusa 2.23.1 checks a token against it only when one is refreshed. The store's middleware on every Store route reads a shopper's token as Medusa reads it and answers 401 to one issued before that second. The storefront then sends the shopper through `/login/ended` to Sign in, which says the session ended (ADR 0094). Since ADR 0215 the same check refuses a token whose sign-in is gone, as once the account is closed.
+- Emailpass writes when a password was saved, on the sign-in's own row, and Medusa 2.23.1 checks a token against it only when one is refreshed. The store's middleware on every Store route reads a shopper's token as Medusa reads it and answers 401 to one issued before that second. The storefront then sends the shopper through `/login/ended` to Sign in, which says the session ended (ADR 0094). Since ADR 0217 the same check refuses a token whose sign-in is gone, as once the account is closed.
 - The old store kept the cut-off in the account's metadata, and so refused any account update that carried metadata. Here no Store route writes the sign-in's row, so an update with metadata keeps the sign-out; the old case says that now.
 - A new token in the same second as the save stays good, as Medusa's own check counts whole seconds too.
 

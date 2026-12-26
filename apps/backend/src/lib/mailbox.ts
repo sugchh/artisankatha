@@ -8,7 +8,7 @@ import { googleHosts } from "./password-identity"
 
 // The mailbox that an account's email reaches, which the payment limits count by (ADR 0210): one
 // mailbox is one shopper. It is worked out each time from the account's own email and stored nowhere but on
-// a closed account's row, as a keyed hash and for as long as a limit counts something of it (ADR 0215).
+// a closed account's row, as a keyed hash and for as long as a limit counts something of it (ADR 0217).
 // Signing in, the emails and Admin go by the address as it is.
 
 /**

@@ -70,7 +70,7 @@ const OpenedBagQuery = StoreGetCartsCart.extend({ payment: z.literal("true").opt
 // cart reads its id where the route's handler does, the delivery check's in its query alone. A
 // payment doesn't start while ordering is paused (ADR 0126), nor for a bag whose PIN code no
 // courier serves. A shopper's token issued before the account's password was saved, or of an
-// account that was closed, is refused on every route (ADRs 0131 and 0215). Medusa's own cart routes
+// account that was closed, is refused on every route (ADRs 0131 and 0217). Medusa's own cart routes
 // allow every cart path the storefront reads but the delivery address's metadata, which holds the
 // landmark, so they allow the shared list (ADR 0136). The account's page of orders checks its query
 // against the shared schema, and Connect Google its body, after the shopper's address counts the

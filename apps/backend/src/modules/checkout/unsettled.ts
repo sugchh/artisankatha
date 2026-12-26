@@ -4,7 +4,7 @@ import { settleWindowEnd } from "./attempt"
 import { HOLDING_STATUSES, isLiveHold } from "./holds"
 import { refundsFailingAfter, type ReconcileSource } from "./reconcile"
 
-// Whether an account has a payment that isn't over (ADR 0215). Such a payment can still become an order, or
+// Whether an account has a payment that isn't over (ADR 0217). Such a payment can still become an order, or
 // is the store's to give back, and only the account says whose it is.
 
 /** What is left of a payment: it can still be made or make its order, it could still arrive, or it goes back. */

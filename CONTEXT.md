@@ -351,7 +351,7 @@ A shopper's registered identity. The checkout needs one, and browsing and the ba
 _Avoid_: User, login, profile
 
 **Closed account**:
-A customer account that the operator ended with Delete in Admin. Who the shopper is and every way they sign in are erased for good. The orders stay whole, with their invoices and emails, and one row says that the account was closed and names nobody. In code it is a `closed_account` row of the accounts module (ADR 0215).
+A customer account that the operator ended with Delete in Admin. Who the shopper is and every way they sign in are erased for good. The orders stay whole, with their invoices and emails, and one row says that the account was closed and names nobody. In code it is a `closed_account` row of the accounts module (ADR 0217).
 _Avoid_: Deleted account, disabled account, anonymised account
 
 **Paise**:

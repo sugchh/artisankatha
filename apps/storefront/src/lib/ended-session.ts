@@ -5,7 +5,7 @@ import { signInAgainPath } from "@/lib/auth-return-path"
 import { clearSessionToken } from "@/lib/medusa/cookies"
 
 // What the store does once Medusa no longer takes the session that the cookie still holds: the account's
-// password was saved elsewhere (ADR 0131), or the account was closed (ADR 0215). A page that shows without
+// password was saved elsewhere (ADR 0131), or the account was closed (ADR 0217). A page that shows without
 // a shopper reads as signed out. What needs the shopper, their bag among it, asks for a sign-in: a page by
 // way of /login/ended (ADR 0094), and a Server Function by itself.
 

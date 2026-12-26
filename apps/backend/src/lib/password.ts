@@ -171,7 +171,7 @@ type CustomerClaims = Readonly<{
 /**
  * On every Store route: a shopper's token whose session is over answers 401, and the storefront sends the
  * shopper to Sign in. One is over once the account is closed, since its sign-ins are erased with it (ADR
- * 0215), and once the account's password was saved after the token was issued, so a password link signs the
+ * 0217), and once the account's password was saved after the token was issued, so a password link signs the
  * account out everywhere (ADR 0131), a Google sign-in joined to it too (ADR 0136). The token is read here
  * as Medusa reads it, whichever runs first; a request without a shopper's token, or with one that names no
  * account yet, passes untouched. Both facts are on the sign-ins' own rows, which no Store route writes.

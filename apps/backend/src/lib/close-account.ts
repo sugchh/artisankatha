@@ -7,7 +7,7 @@ import { readClosing } from "./closing"
 import { underEmailLock } from "./password-identity"
 
 /**
- * Closes the account of a customer, or erases a guest's record (ADR 0215): what Admin's Delete on a customer
+ * Closes the account of a customer, or erases a guest's record (ADR 0217): what Admin's Delete on a customer
  * does. It is for good, so nothing of it is undone. A Delete that stopped halfway leaves the customer in
  * Admin, and the next one finishes it. It runs under the lock that every account route takes for the email,
  * so nobody registers, signs in with Google or saves a password meanwhile. A second Delete waits there, and

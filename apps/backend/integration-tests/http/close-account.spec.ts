@@ -37,7 +37,7 @@ import { accountHolder, clientIp } from "../helpers/shopper"
 
 jest.setTimeout(300_000)
 
-// Closing an account (ADR 0215), on the booted backend with its real routes: Admin's Delete on a customer
+// Closing an account (ADR 0217), on the booted backend with its real routes: Admin's Delete on a customer
 // erases who the shopper is, ends every session, and leaves each order with all that it needs.
 
 const KOLKATA = "700029"
