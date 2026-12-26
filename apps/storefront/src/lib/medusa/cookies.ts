@@ -8,7 +8,12 @@ import { cartCookie, isCartId } from "@/lib/bag"
 import { env } from "@/lib/env"
 import { StartedSignIn, googleSignInCookie } from "@/lib/google-sign-in"
 import { isOrderLinkToken, orderCookie } from "@/lib/order"
-import { doneLinksCookie, resetTokenCookie, typedEmailCookie } from "@/lib/password-form"
+import {
+  OPENED_LINKS,
+  doneLinksCookie,
+  resetTokenCookie,
+  typedEmailCookie,
+} from "@/lib/password-form"
 import { registrationCookie } from "@/lib/register-form"
 
 /** The open cart's id from the shopper's cookie, or null when the cookie holds no cart id. */
@@ -189,33 +194,51 @@ export async function clearTypedEmail(): Promise<void> {
   await drop(typedEmailCookie(env().public.siteUrl))
 }
 
+/** What parts one link's token from the next in the opened links' cookie. No token holds it. */
+const BETWEEN_LINKS = "~"
+
+/** The password links this browser opened, the one Reset is about last: empty for one that can't work. */
+async function readOpenedLinks(): Promise<string[]> {
+  const jar = await cookies()
+  const value = jar.get(resetTokenCookie(env().public.siteUrl).name)?.value ?? ""
+  return value.split(BETWEEN_LINKS)
+}
+
 /**
- * Keeps a password link's token for its 15 minutes, once the link has been opened, so the address
- * bar, the history and any page's referrer never hold it (ADR 0131). Only a route handler can.
+ * Makes Reset be about a password link that resetClaimsOf reads, or, with null, about one that can't
+ * work. The cookie keeps its token, so the address bar, the history and any page's referrer never hold
+ * it (ADR 0131). The links opened before stay beside it, since a form that another tab shows saves
+ * through its own (ADR 0196). Only a Server Function or a route handler can.
  */
-export async function writeResetToken(token: string): Promise<void> {
+export async function writeResetToken(token: string | null): Promise<void> {
+  const opened = await readOpenedLinks()
+  // Nothing to change, and an answer that sets the cookie could drop a link another tab just opened.
+  if (opened.at(-1) === (token ?? "")) return
+  const earlier = opened.filter((link) => link !== "" && link !== token)
+  const kept = token ? [...earlier, token].slice(-OPENED_LINKS) : [...earlier, ""]
   const { name, options } = resetTokenCookie(env().public.siteUrl)
   const jar = await cookies()
-  jar.set(name, token, options)
+  jar.set(name, kept.join(BETWEEN_LINKS), options)
 }
 
-/** The password link's token this browser opened, or undefined for none. */
+/** The token of the password link that Reset is about, or undefined for none. */
 export async function readResetToken(): Promise<string | undefined> {
-  const jar = await cookies()
-  const token = jar.get(resetTokenCookie(env().public.siteUrl).name)?.value
-  return token && isToken(token) ? token : undefined
+  return (await readOpenedLinks()).at(-1) || undefined
 }
 
-/** Drops the password link's token, once a link that can't work was opened. Only a route handler can. */
-export async function clearResetToken(): Promise<void> {
-  await drop(resetTokenCookie(env().public.siteUrl))
+/**
+ * A password link's mark: what its form and the cookie of the links Save is done with name it by. It
+ * gives neither the token nor its email away.
+ */
+export const linkMark = (token: string) => createHash("sha256").update(token).digest("base64url")
+
+/** The token of an opened password link by its form's mark, or null once this browser holds it no more. */
+export async function findResetToken(mark: string): Promise<string | null> {
+  return (await readOpenedLinks()).find((link) => linkMark(link) === mark) || null
 }
 
-/** How many of them are kept, the newest: more than a shopper opens in a link's 15 minutes. */
+/** How many links Save is done with are kept, the newest: more than a shopper opens in 15 minutes. */
 const DONE_LINKS = 10
-
-/** A link Save is done with as its cookie holds it, which gives neither the token nor its email away. */
-const doneMark = (token: string) => createHash("sha256").update(token).digest("base64url")
 
 async function readDoneLinks(): Promise<string[]> {
   const jar = await cookies()
@@ -230,12 +253,12 @@ async function readDoneLinks(): Promise<string[]> {
  */
 export async function markLinkDone(token: string): Promise<void> {
   const { name, options } = doneLinksCookie(env().public.siteUrl)
-  const done = new Set([...(await readDoneLinks()), doneMark(token)])
+  const done = new Set([...(await readDoneLinks()), linkMark(token)])
   const jar = await cookies()
   jar.set(name, [...done].slice(-DONE_LINKS).join("."), options)
 }
 
 /** Whether Save is done with a password link in this browser. */
 export async function isLinkDone(token: string): Promise<boolean> {
-  return (await readDoneLinks()).includes(doneMark(token))
+  return (await readDoneLinks()).includes(linkMark(token))
 }

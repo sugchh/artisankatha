@@ -5,6 +5,7 @@ import { connection } from "next/server"
 import { cache } from "react"
 
 import { PasswordField } from "@/components/auth/password-field"
+import { SubmitButton } from "@/components/commerce/submit-button"
 import { rowButton } from "@/components/ui/button-variants"
 import { FieldError } from "@/components/ui/field-error"
 import { idList } from "@/components/ui/form-fields"
@@ -12,7 +13,7 @@ import { labelStyles } from "@/components/ui/input-styles"
 import { Notice } from "@/components/ui/notice"
 import { saveResetPassword } from "@/lib/actions/password"
 import { isSignedIn } from "@/lib/data/account"
-import { isLinkDone, readResetToken } from "@/lib/medusa/cookies"
+import { isLinkDone, linkMark, readResetToken } from "@/lib/medusa/cookies"
 import { OPENING_DEADLINE_MS } from "@/lib/medusa/request"
 import { askAboutLink, resetClaimsOf, type LinkState } from "@/lib/password"
 import { FORGOT_PATH, RESET_REFUSALS } from "@/lib/password-form"
@@ -29,9 +30,14 @@ import { reportFailure } from "@/lib/report"
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>
 
-/** The password link a browser opened last: the email it is for while it works, or why it doesn't. */
+/**
+ * The password link Reset is about: while it works, the email it is for and the mark that its form
+ * names it by, or why it doesn't. It is the one this browser opened last, or whose Save was refused
+ * since.
+ */
 type OpenedLink =
-  Readonly<{ state: "live"; email: string }> | Readonly<{ state: Exclude<LinkState, "live"> }>
+  | Readonly<{ state: "live"; email: string; mark: string }>
+  | Readonly<{ state: Exclude<LinkState, "live"> }>
 
 /**
  * What the backend says of a link, or `live` when it doesn't answer, for Save to decide. A link that
@@ -48,7 +54,7 @@ async function stateOf(token: string): Promise<LinkState> {
   return done && state === "live" ? "expired" : state
 }
 
-/** The password link this browser opened last, asked about once in a render: its title and its page share it. */
+/** The password link Reset is about, asked about once in a render: its title and its page share it. */
 export const readOpenedLink = cache(async (): Promise<OpenedLink> => {
   // The request first: Next.js refuses to read the clock while it prerenders.
   await connection()
@@ -56,7 +62,7 @@ export const readOpenedLink = cache(async (): Promise<OpenedLink> => {
   const claims = token ? resetClaimsOf(token, Date.now() / 1000) : null
   if (!token || !claims) return { state: "expired" }
   const state = await stateOf(token)
-  return state === "live" ? { state, email: claims.email } : { state }
+  return state === "live" ? { state, email: claims.email, mark: linkMark(token) } : { state }
 })
 
 /** Reset's heading for each state of its link, which is the page's title too. */
@@ -174,6 +180,8 @@ export async function ResetPasswordForm({ searchParams }: { searchParams: Search
         aria-labelledby="reset-heading"
         className="flex flex-col gap-5"
       >
+        {/* The link this form saves through: another tab may open another person's (ADR 0196). */}
+        <input type="hidden" name="link" value={link.mark} />
         {/* The account's email for a password manager, which saves the new password under it. */}
         <input type="email" autoComplete="username" value={link.email} readOnly hidden />
         <div>
@@ -204,9 +212,9 @@ export async function ResetPasswordForm({ searchParams }: { searchParams: Search
           <LockIcon aria-hidden="true" focusable="false" />
           <p>Saving it signs you out on every other phone and computer.</p>
         </Notice>
-        <button type="submit" className={rowButton()}>
+        <SubmitButton waiting="Saving" className={rowButton()}>
           Save password
-        </button>
+        </SubmitButton>
       </form>
     </>
   )

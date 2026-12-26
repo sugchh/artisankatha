@@ -76,6 +76,7 @@ vi.mock("@/lib/medusa/cookies", () => ({
   readTypedEmail: vi.fn(),
   readResetToken: vi.fn(),
   isLinkDone: vi.fn(),
+  linkMark: () => "its-mark",
 }))
 const backend = vi.hoisted(() => ({ answer: vi.fn() }))
 vi.mock("@/lib/medusa/sdk", () => ({ medusa: () => ({ client: { fetch: backend.answer } }) }))
@@ -333,7 +334,7 @@ describe("ResetPasswordForm", () => {
     expect(markup).toContain('autoComplete="new-password"')
     expect(markup).toContain("8 to 128 characters. Avoid common passwords and your email.")
     expect(markup).toContain("Saving it signs you out on every other phone and computer.")
-    expect(markup).toContain(">Save password</button>")
+    expect(markup).toContain(">Save password<")
   })
 
   it("puts the rule's refusal under the field", async () => {
@@ -359,7 +360,7 @@ describe("ResetPasswordForm", () => {
     for (const markup of [await render(ResetPasswordForm), await render(ResetPasswordForm)]) {
       expect(markup).toContain("This link has expired")
       expect(markup).toContain('href="/forgot-password"')
-      expect(markup).not.toContain(">Save password</button>")
+      expect(markup).not.toContain(">Save password<")
     }
   })
 })
@@ -502,7 +503,7 @@ describe("ResetPasswordForm, for a link that can't be used", () => {
     vi.mocked(readResetToken).mockResolvedValue(resetToken("asha@example.com"))
     backend.answer.mockRejectedValue(late)
 
-    expect(await render(ResetPasswordForm)).toContain(">Save password</button>")
+    expect(await render(ResetPasswordForm)).toContain(">Save password<")
     expect((await generateMetadata()).title).toBe("Choose a new password")
     expect(reportFailure).toHaveBeenCalledWith("password_link_check_failed", late)
   })

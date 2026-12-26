@@ -4,10 +4,10 @@ import { redirect } from "next/navigation"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import {
-  clearResetToken,
   clearTypedEmail,
+  findResetToken,
   markLinkDone,
-  readResetToken,
+  writeResetToken,
   writeSessionToken,
   writeTypedEmail,
 } from "@/lib/medusa/cookies"
@@ -51,8 +51,8 @@ vi.mock("@/lib/medusa/cookies", () => ({
   writeSessionToken: vi.fn(),
   writeTypedEmail: vi.fn(),
   clearTypedEmail: vi.fn(),
-  readResetToken: vi.fn(),
-  clearResetToken: vi.fn(),
+  findResetToken: vi.fn(),
+  writeResetToken: vi.fn(),
   markLinkDone: vi.fn(),
 }))
 vi.mock("@/lib/password", () => ({
@@ -82,7 +82,9 @@ const refusal = (status: number, message: string) => new FetchError(message, "",
 beforeEach(() => {
   vi.clearAllMocks()
   vi.mocked(signInWithPassword).mockResolvedValue("customer-token")
-  vi.mocked(readResetToken).mockResolvedValue("reset-token")
+  vi.mocked(findResetToken).mockImplementation(async (mark) =>
+    mark === "its-mark" ? "reset-token" : null
+  )
   vi.mocked(resetClaimsOf).mockReturnValue({ email: "asha.sen@example.com" })
 })
 
@@ -241,7 +243,7 @@ describe("changePassword", () => {
 })
 
 describe("saveResetPassword", () => {
-  const filled = (password = "brass kettle monsoon") => form({ password })
+  const filled = (password = "brass kettle monsoon") => form({ link: "its-mark", password })
 
   it("saves the new password under the link's token, signs the shopper in on this device and goes to the account", async () => {
     const path = await redirectOf(saveResetPassword(filled()))
@@ -249,7 +251,7 @@ describe("saveResetPassword", () => {
     expect(saveNewPassword).toHaveBeenCalledWith("reset-token", "brass kettle monsoon")
     // The link stays, so that opening it again says it was used (ADR 0196).
     expect(markLinkDone).toHaveBeenCalledWith("reset-token")
-    expect(clearResetToken).not.toHaveBeenCalled()
+    expect(writeResetToken).not.toHaveBeenCalledWith(null)
     expect(signInWithPassword).toHaveBeenCalledWith("asha.sen@example.com", "brass kettle monsoon")
     expect(writeSessionToken).toHaveBeenCalledWith("customer-token")
     expect(moveBagToCustomer).toHaveBeenCalledWith("customer-token")
@@ -276,7 +278,7 @@ describe("saveResetPassword", () => {
     expect(await redirectOf(saveResetPassword(filled()))).toBe("/reset-password")
     // Kept, with its mark, so that the page gives the real reason and never the form (ADR 0196).
     expect(markLinkDone).toHaveBeenCalledWith("reset-token")
-    expect(clearResetToken).not.toHaveBeenCalled()
+    expect(writeResetToken).not.toHaveBeenCalledWith(null)
     expect(reportFailure).not.toHaveBeenCalled()
   })
 
@@ -286,7 +288,7 @@ describe("saveResetPassword", () => {
 
     expect(await redirectOf(saveResetPassword(filled()))).toBe("/reset-password?error=failed")
     expect(reportFailure).toHaveBeenCalledWith("password_save_failed", failure)
-    expect(clearResetToken).not.toHaveBeenCalled()
+    expect(writeResetToken).not.toHaveBeenCalledWith(null)
   })
 
   it("sends the shopper to Sign in when the password saved but the sign-in after it failed", async () => {
@@ -302,9 +304,11 @@ describe("saveResetPassword, the store's own", () => {
   // ADR 0196: a link marked as done with never shows the form again, so nothing marks one that can
   // still save.
   it("marks no link as done with while it can still save", async () => {
-    await redirectOf(saveResetPassword(form({ password: "password1" })))
+    await redirectOf(saveResetPassword(form({ link: "its-mark", password: "password1" })))
     vi.mocked(saveNewPassword).mockRejectedValueOnce(new Error("backend down"))
-    await redirectOf(saveResetPassword(form({ password: "brass kettle monsoon" })))
+    await redirectOf(
+      saveResetPassword(form({ link: "its-mark", password: "brass kettle monsoon" }))
+    )
 
     expect(markLinkDone).not.toHaveBeenCalled()
   })

@@ -222,15 +222,15 @@ async function browserOf(browser: Browser): Promise<{ context: BrowserContext; p
 }
 
 /** Asks Forgot for another link, and reads it once its email has come after the one before. */
-async function linkAfter(page: Page, before: string): Promise<string> {
+async function linkAfter(page: Page, before: string, to = ownEmail): Promise<string> {
   const main = page.getByRole("main")
   await page.goto("/forgot-password")
-  await main.getByLabel("Email").fill(ownEmail)
+  await main.getByLabel("Email").fill(to)
   await expect(main.locator('input[name="turnstile_token"]')).toHaveValue("XXXX.DUMMY.TOKEN.XXXX")
   await main.getByRole("button", { name: "Send the link" }).click()
   await expect(page).toHaveURL("/forgot-password?sent=1")
-  await expect.poll(() => resetLinkFor(ownEmail)).not.toBe(before)
-  return resetLinkFor(ownEmail)
+  await expect.poll(() => resetLinkFor(to)).not.toBe(before)
+  return resetLinkFor(to)
 }
 
 test("a shopper registers through the emailed code, and Sign in shows the password and answers a wrong one in the one neutral line", async ({
@@ -378,5 +378,46 @@ test("a forgotten password: the emailed link, a new password signed in here, and
 
   await phone.context.close()
   await other.context.close()
+  await context.close()
+})
+
+// ADR 0196: Save went by the link opened last, whichever form it was pressed in, and pressed twice it
+// ended on the used link's page.
+test("two people's links in one browser: each form saves for its own person, and a double click saves once", async ({
+  browser,
+}) => {
+  const { context, page } = await browserOf(browser)
+  const first = await linkAfter(page, await resetLinkFor(email), email)
+  const second = await linkAfter(page, await resetLinkFor(ownEmail))
+  const other = await context.newPage()
+  const dead = await context.newPage()
+  await page.goto(first)
+  await other.goto(second)
+  await dead.goto("/reset-password/not-a-link")
+  await expectPageHeading(dead, "This link has expired")
+
+  for (const [tab, person] of [
+    [page, email],
+    [other, ownEmail],
+  ] as const) {
+    const main = tab.getByRole("main")
+    const presses: string[] = []
+    tab.on("request", (request) => {
+      if (request.method() === "POST" && request.url().endsWith("/reset-password")) {
+        presses.push(request.url())
+      }
+    })
+    await expect(main.getByText(person)).toBeVisible()
+    await main.getByLabel("New password", { exact: true }).fill("copper-lamp-winter")
+    await main.getByRole("button", { name: "Save password" }).dblclick()
+    await expect(tab).toHaveURL("/account")
+    await expectPageHeading(tab, "Your orders")
+    await tab.waitForLoadState("networkidle")
+    await expect(tab).toHaveURL("/account")
+    expect(presses).toHaveLength(1)
+    // Signed in as the person whose form it was.
+    await tab.goto("/account/details")
+    await expect(main.getByRole("region", { name: "Email" }).getByText(person)).toBeVisible()
+  }
   await context.close()
 })

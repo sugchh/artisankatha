@@ -16,8 +16,9 @@ import { readAccount, readForAccount } from "@/lib/data/account"
 import { DETAILS_PATH, passwordStepPath } from "@/lib/details-form"
 import {
   clearTypedEmail,
+  findResetToken,
   markLinkDone,
-  readResetToken,
+  writeResetToken,
   writeSessionToken,
   writeTypedEmail,
 } from "@/lib/medusa/cookies"
@@ -34,6 +35,7 @@ import {
   forgotPath,
   resetRefusedPath,
   type ForgotRefusal,
+  type ResetRefusal,
   type SignInRefusal,
 } from "@/lib/password-form"
 import { refusalOf } from "@/lib/register-form"
@@ -48,9 +50,10 @@ import { moveBagToCustomer } from "@/lib/sign-in"
 // Forgot gives one answer whatever the email. Your details' Change password makes the same request
 // for the account's own email, and comes back to Your details (ADR 0136). Reset checks the shared
 // rule for the link's email before the backend spends the link, saves the password, which signs
-// the account out everywhere, and signs the shopper in on this device with it. A link it saved
-// through, or that the backend refused, is marked as done with and stays in its cookie, so the page
-// says what became of it (ADR 0196).
+// the account out everywhere, and signs the shopper in on this device with it. It saves through the
+// link its own form was drawn for, whichever was opened last. A link it saved through, or that the
+// backend refused, is marked as done with and stays in its cookie, so the page says what became of it
+// (ADR 0196).
 
 /** Sign in's form as read: the email as every call to Medusa has it, the password as typed. */
 type SignInForm = Readonly<{ email: string; password: string; next: string }>
@@ -165,20 +168,26 @@ export async function changePassword(formData: FormData): Promise<void> {
   redirect(passwordStepPath(await requestLink(email, field(formData, "turnstile_token"))))
 }
 
+/** Back to Reset, about the link its form was for: another tab may have opened another one since. */
+async function backToReset(token: string | null, refusal?: ResetRefusal): Promise<string> {
+  await writeResetToken(token)
+  return refusal ? resetRefusedPath(refusal) : RESET_PATH
+}
+
 /** Where a new password goes: the account signed in on this device, or back to Reset. */
 async function pathAfterReset(token: string, email: string, password: string): Promise<string> {
   const problem = passwordProblem(password, email)
-  if (problem) return resetRefusedPath(`password_${problem}`)
+  if (problem) return backToReset(token, `password_${problem}`)
   try {
     await saveNewPassword(token, password)
   } catch (error) {
     if (!isUnauthorized(error)) {
       reportFailure("password_save_failed", error)
-      return resetRefusedPath("failed")
+      return backToReset(token, "failed")
     }
     // Refused for good: the page keeps the link, and says what became of it (ADR 0196).
     await markLinkDone(token)
-    return RESET_PATH
+    return backToReset(token)
   }
   await markLinkDone(token)
   let session: string | null
@@ -195,9 +204,9 @@ async function pathAfterReset(token: string, email: string, password: string): P
 
 /** Save password: the form on /reset-password. */
 export async function saveResetPassword(formData: FormData): Promise<void> {
-  const token = await readResetToken()
+  const token = await findResetToken(field(formData, "link"))
   const link = token ? resetClaimsOf(token, Date.now() / 1000) : null
-  if (!token || !link) redirect(RESET_PATH)
+  if (!token || !link) redirect(await backToReset(token))
   // Read as typed: a password keeps its spaces.
   const typed = formData.get("password")
   redirect(await pathAfterReset(token, link.email, typeof typed === "string" ? typed : ""))

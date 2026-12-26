@@ -106,8 +106,8 @@ export function resetRefusedPath(refusal: ResetRefusal): string {
 }
 
 /**
- * The password link's cookie: its name, and the flags a browser keeps it under for the link's 15
- * minutes. httpOnly, so no script reads the token.
+ * The cookie of the password links this browser opened: its name, and the flags a browser keeps it
+ * under for a link's 15 minutes. httpOnly, so no script reads a token.
  */
 export function resetTokenCookie(siteUrl: string) {
   const https = new URL(siteUrl).protocol === "https:"
@@ -116,6 +116,13 @@ export function resetTokenCookie(siteUrl: string) {
     options: { httpOnly: true, sameSite: "lax", secure: https, path: "/", maxAge: 15 * 60 },
   } as const
 }
+
+/**
+ * How many opened links that cookie holds, and the most characters of one: a browser drops a cookie
+ * whole past 4,096 bytes. The longest email makes a token of 633.
+ */
+export const OPENED_LINKS = 4
+export const RESET_TOKEN_MAX = 1_000
 
 /**
  * The cookie of the password links that Save is done with (ADR 0196), under the same flags and for as
