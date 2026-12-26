@@ -50,26 +50,24 @@ export const readTold = (
     { select: ["order_id", "told_at"] }
   )
 
-/** Whether the operator is told of a refund on the list. */
-const isOpen = ({ ended_at, dismissed_at }: WaitingRefundRow) => !ended_at && !dismissed_at
-
-/**
- * Has the operator told no more of a refund on the list. Answers whether that is so now, or null when the
- * order never had it on the list.
- */
-export async function dismissWaiting(
+/** What the list has, or had, of one refund of an order. */
+export const readListed = (
   container: MedusaContainer,
   orderId: string,
-  refundId: string,
+  refundId: string
+): Promise<WaitingRefundRow[]> =>
+  refunds(container).listWaitingRefunds({ order_id: orderId, refund_id: refundId })
+
+/** Whether the operator is told of a refund on the list. */
+export const isTold = ({ ended_at, dismissed_at }: WaitingRefundRow) => !ended_at && !dismissed_at
+
+/** Has the operator told no more of a refund on the list. */
+export async function dismissWaiting(
+  container: MedusaContainer,
+  { id }: WaitingRefundRow,
   dismissed_by: string
-): Promise<boolean | null> {
-  const listed = await refunds(container).listWaitingRefunds({
-    ...{ order_id: orderId, refund_id: refundId },
-  })
-  const open = listed.find(isOpen)
-  if (!open) return listed.length === 0 ? null : listed.some(({ ended_at }) => !ended_at)
-  await listOf(container).updateWaitingRefunds({ id: open.id, dismissed_at: now(), dismissed_by })
-  return true
+): Promise<void> {
+  await listOf(container).updateWaitingRefunds({ id, dismissed_at: now(), dismissed_by })
 }
 
 /** What puts a refund on the list. */
@@ -167,10 +165,10 @@ export async function tellOfWaiting(
 }
 
 const isDue = (one: WaitingRefundRow) =>
-  isOpen(one) &&
+  isTold(one) &&
   (!one.told_at || now().getTime() - new Date(one.told_at).getTime() >= TOLD_EVERY_MS)
 
-const neverReached = ({ failed_id }: WaitingRefundRow) => failed_id === null
+export const neverReached = ({ failed_id }: WaitingRefundRow) => failed_id === null
 
 /**
  * The refunds of a payment that never reached Razorpay and still wait for the operator, of those on its

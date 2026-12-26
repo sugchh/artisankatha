@@ -402,6 +402,16 @@ medusaIntegrationTestRunner({
           expect(await job()).toEqual([])
           expect(await told(id)).toEqual([])
           expect(await offered(id)).toHaveLength(1)
+
+          // Sent again, and failed again: that one can be too.
+          await sentAgain(id)
+          razorpay.refundsOf(desk.razorpayOrderOf(id))[1]!.status = "failed"
+          expect((await offered(id))[0].dismissed_at).toBeUndefined()
+          expect(await dismiss(id, refundId)).toBe(200)
+          expect((await offered(id))[0].dismissed_at).toEqual(expect.any(String))
+          later(DAY)
+          expect(await job()).toEqual([])
+          expect(await told(id)).toEqual([])
         })
       })
     })

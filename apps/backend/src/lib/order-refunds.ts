@@ -93,8 +93,11 @@ import { reportFailure } from "./report"
 import { readOwedForReturned } from "./returned-not-refunded"
 import {
   dismissWaiting,
+  isTold,
+  neverReached,
   neverWent,
   putOnList,
+  readListed,
   tell,
   tellOfWaiting,
   type FoundFailed,
@@ -425,18 +428,22 @@ export async function pressDismiss(
   dismissed_by: string
 ): Promise<void> {
   await underRefundLock(container, orderId, { wait: PRESS_WAIT_S }, async () => {
-    const isDismissed = await dismissWaiting(container, orderId, refundId, dismissed_by)
-    if (isDismissed) return
+    const listed = await readListed(container, orderId, refundId)
+    const unsent = listed.find((one) => neverReached(one) && isTold(one))
+    if (unsent) return dismissWaiting(container, unsent, dismissed_by)
     const order = await readOrder(container, orderId)
     const payment = order && refundedPayment(order, refundId)
     if (!payment) {
-      if (isDismissed !== null) return
+      if (listed.length > 0) return
       throw noSuchRefund(orderId, refundId)
     }
     // Order operations goes by what Razorpay says now, so it can show one before any look has listed it.
     const { failed } = await lookForPress(container, order, payment)
     const refund = failed.find(({ row }) => row.id === refundId)
     if (!refund) return
+    const known = listed.find((one) => !one.ended_at && one.failed_id === refund.failedId)
+    if (known && isTold(known)) await dismissWaiting(container, known, dismissed_by)
+    if (known) return
     const waiting = { ...refund, orderId, paymentId: payment.id }
     await putOnList(container, waiting, { dismissed_at: now(), dismissed_by })
   }).catch((error: unknown) => {

@@ -31,7 +31,7 @@ Two kinds of an order's refund don't go, and nothing sends them by itself: one p
 - **A refund that never reached Razorpay goes from Order operations with it.** Refund sends one at any time.
 - **One that the bank failed keeps its line and its Send it again,** since Admin's own Refund can be off, and then that button is the only way to send it. The line says when its report was dismissed.
 - A refund that is sent again and fails again is another failure. It is told of anew, though the first was dismissed.
-- `POST /admin/orders/:id/refunds/:refund_id/dismiss` runs under the lock of the order's refunds (`pressDismiss`, `lib/order-refunds.ts`). Order operations goes by what Razorpay says at that moment, so it can show a refund that no look has listed yet. That one is looked up at Razorpay, and listed as dismissed.
+- `POST /admin/orders/:id/refunds/:refund_id/dismiss` runs under the lock of the order's refunds (`pressDismiss`, `lib/order-refunds.ts`). Order operations goes by what Razorpay says at that moment, so it can show a refund that no look has listed yet. So one that the bank failed is looked up at Razorpay first, and listed as dismissed.
 
 ### Tests
 
