@@ -274,26 +274,31 @@ export function standingOf(
 /**
  * The refunds that Razorpay took and then failed before the store had heard that it took them. Medusa hides
  * the one that Cancel order asked for, so of a cancelled order those count too: the last first, for as long
- * as the payment has room for them. On an order that stands a hidden one stays out of its books: the operator
- * read that nothing went.
+ * as the payment has room for them. One that was asked for just now and that Razorpay's list doesn't have
+ * can still show up there, so its room is left to it. On an order that stands a hidden one stays out of its
+ * books: the operator read that nothing went.
  */
 export function failedUnheard(
   order: Pick<RefundOrder, "status">,
   rows: readonly RefundRow[],
   held: readonly RazorpayRefund[],
-  captured: number
+  captured: number,
+  now: Date
 ): RefundRow[] {
   const answersOf = (row: RefundRow) => held.filter((one) => isTheRefundOf(receiptOf(row), one))
   const stands = (row: RefundRow) => answersOf(row).some(({ status }) => status !== "failed")
-  const failed = rows.filter((row) => !succeeded(row) && answersOf(row).length > 0 && !stands(row))
+  const others = rows.filter((row) => !succeeded(row) && !stands(row))
+  const failed = others.filter((row) => answersOf(row).length > 0)
+  const canStillShow = (row: RefundRow) =>
+    !failed.includes(row) && now.getTime() - time(row.updated_at) < ANSWER_WITHIN_MS
   const counted = rows.filter((row) => !row.deleted_at || stands(row))
   let room = counted.reduce((left, row) => left - amountOf(row), captured)
-  const hidden = isCancelled(order) ? failed.filter((row) => row.deleted_at) : []
+  const hidden = isCancelled(order) ? others.filter((row) => row.deleted_at) : []
   hidden.sort((a, b) => time(b.created_at) - time(a.created_at))
   const fitting = hidden.filter((row) => {
-    if (amountOf(row) > room) return false
+    if (amountOf(row) > room || !(failed.includes(row) || canStillShow(row))) return false
     room -= amountOf(row)
-    return true
+    return failed.includes(row)
   })
   return [...failed.filter(asked), ...fitting]
 }

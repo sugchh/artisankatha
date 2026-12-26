@@ -35,7 +35,7 @@ Razorpay's answer to a refund can be lost, and Razorpay can fail that refund bef
 - **It has the refund standing.** The look writes it down, and it is never sent twice (ADR 0191).
 - **It has none.** The refund never got there, so the job sends a cancelled order's, and tells of one that was pressed on an order that stands (ADR 0191).
 
-Medusa hides the refund that Cancel order asked for, also when Razorpay took it and failed it at once. So of a cancelled order a hidden one counts, the last first, for as long as the payment has room for it. On an order that stands a hidden one stays out of the books: the operator read that nothing went.
+Medusa hides the refund that Cancel order asked for, also when Razorpay took it and failed it at once. So of a cancelled order a hidden one counts, the last first, for as long as the payment has room for it. A later one that was asked for in the last ten minutes, and that Razorpay's list doesn't have, can still show up there, so its room is left to it. On an order that stands a hidden one stays out of the books: the operator read that nothing went.
 
 The provider sends nothing under the receipt of a refund that the payment's data has as failed. It is asked only so that Medusa writes that refund down, and the press goes past it.
 

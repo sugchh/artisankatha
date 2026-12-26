@@ -240,6 +240,8 @@ export function standInRazorpay() {
       const items = refunds
         .filter((made) => made.payment_id === id && !(hides && unlisted.has(made.id)))
         .map(settled)
+      // What the list has shown once, it goes on showing.
+      for (const shown of items) unlisted.delete(shown.id)
       return ok({ items: [...items].reverse().slice(0, Number(count ?? 100)) })
     }
     if (detail === "refund") return refund(payment, body)

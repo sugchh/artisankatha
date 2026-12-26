@@ -983,7 +983,7 @@ async function settle(
   const taken: string[] = []
   let rows = await rowsOf(container, payment.id)
   // First of all, so that the rest of the look finds them as it finds any other that Razorpay failed.
-  const unheard = failedUnheard(order, rows, held, captured)
+  const unheard = failedUnheard(order, rows, held, captured, now())
   for (const row of unheard) {
     await takeFailed(container, order, payment, row, held)
     taken.push(receiptOf(row))

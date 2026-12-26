@@ -223,7 +223,7 @@ describe("failedUnheard", () => {
   const [STANDS, CANCELLED] = [{ status: "pending" }, { status: "canceled" }]
   // The payment took ₹1,598.
   const unheard = (...[order, rows, list]: [{ status: string }, RefundRow[], RazorpayRefund[]]) =>
-    failedUnheard(order, rows, list, 159_800)
+    failedUnheard(order, rows, list, 159_800, at("24T09:00"))
   const failed = (id: string, rupees: number, receipt: string) =>
     held(id, rupees, receipt, { status: "failed" })
   const hidden = { status: "failed", deleted_at: DAY }
@@ -268,6 +268,19 @@ describe("failedUnheard", () => {
     // The whole went after all, which this look finds too.
     const landed = held("rfnd_4", 1598, "ref_B")
     expect(unheard(CANCELLED, [early, whole], [landed, list[2]!])).toEqual([])
+  })
+
+  it("keeps the room of a later one that was asked for just now, since Razorpay's list may still be about to show it", () => {
+    const early = row("ref_A", 500, hidden)
+    const list = [failed("rfnd_1", 500, "ref_A")]
+    const whole = (updated_at: Date) =>
+      row("ref_B", 1598, { ...hidden, created_at: at("23T09:00"), updated_at })
+    expect(unheard(CANCELLED, [early, whole(at("24T08:51"))], list)).toEqual([])
+    expect(unheard(CANCELLED, [early, whole(at("24T08:49"))], list)).toEqual([early])
+    // It keeps none from one that was asked for after it.
+    const last = row("ref_C", 1598, { ...hidden, created_at: at("24T08:59") })
+    const both = [failed("rfnd_2", 1598, "ref_C"), ...list]
+    expect(unheard(CANCELLED, [early, whole(at("24T08:51")), last], both)).toEqual([last])
   })
 })
 

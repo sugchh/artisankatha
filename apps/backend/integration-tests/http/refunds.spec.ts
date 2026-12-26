@@ -1755,6 +1755,30 @@ medusaIntegrationTestRunner({
           }
         })
 
+        it("that nobody had heard of leaves its room to a cancelled order's whole refund, which Razorpay's list may still be about to show", async () => {
+          const order = await paidOrder()
+          razorpay.refundMode(order.razorpay_order, "unlisted")
+          await refund(order, 500)
+          later(11 * MINUTE)
+          await job()
+          offset = 0
+          razorpay.refundMode(order.razorpay_order, "processed")
+          razorpay.refundsOf(order.razorpay_order)[0]!.status = "failed"
+          // Razorpay lists the failed one from here on.
+          expect(await refund(order, 100)).toEqual({ status: 200, said: "" })
+
+          razorpay.refundMode(order.razorpay_order, "unlisted")
+          expect(await cancel(order)).toEqual({ status: 200, said: "" })
+          expect((await refund(order, 1498)).said).toMatch(/Nothing was sent\.$/)
+          razorpay.refundMode(order.razorpay_order, "processed")
+          later(2 * HOUR)
+          expect(await job()).toEqual([{ key: `refunds:${order.id}`, outcome: "done" }])
+          expect(givenBack(order)).toEqual([100, 1498])
+          expect(await books(order)).toMatchObject({ outstanding: 0, transactions: [-100, -1498] })
+          expect(await page(order)).toEqual({ started: [100, 1498], owed: 0 })
+          expect(await offered(order)).toEqual([])
+        })
+
         it("holds back nothing else of a cancelled order: the rest goes by itself, and it waits", async () => {
           const order = await bounced()
           razorpay.refundMode(order.razorpay_order, "refused")
