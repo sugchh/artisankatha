@@ -14,6 +14,7 @@ import {
   readGatewayRefund,
   readReturn,
   refundGatewayPayment,
+  refundUnlessFailed,
 } from "../gateway"
 
 // The checkout module's reads of the gateway (03 §5.3 settle steps 3 and 8,
@@ -405,6 +406,36 @@ describe("what became of an attempt's money", () => {
       kind: "unavailable",
     })
     expect(calls.filter(({ name }) => name === "refund")).toHaveLength(1)
+  })
+
+  // ADR 0200.
+  it("makes no refund by itself once Razorpay took one and failed it, and answers how the money stands", async () => {
+    const answerOf = async (refund_id: string | null, ...held: RazorpayRefund[]) => {
+      const { razorpay, calls } = account({ paymentRefunds: async () => held })
+      const answer = await refundUnlessFailed({ ...attempt, refund_id }, razorpay).catch(
+        (error: RazorpayError) => error.kind
+      )
+      expect(calls.map(({ name }) => name)).toEqual(["paymentRefunds"])
+      return answer
+    }
+    const own = refund({ id: "rfnd_Own01", receipt: "late_pa_01GATEWAY", status: "failed" })
+    const medusas = refund({ id: "rfnd_Medusa01", status: "failed" })
+    const byHand = refund({ id: "rfnd_ByHand01", receipt: null })
+
+    const failed = { refund_id: "rfnd_Own01", status: "failed" }
+    expect(await answerOf("rfnd_Own01", own)).toMatchObject(failed)
+    // The answer to it was lost, so the attempt never knew it.
+    expect(await answerOf(null, own)).toMatchObject(failed)
+    expect(await answerOf("rfnd_Medusa01", medusas)).toMatchObject({ refund_id: "rfnd_Medusa01" })
+    // The whole amount went back from the dashboard, or only a part of it did.
+    const whole = { refund_id: "rfnd_ByHand01", status: "processed" }
+    expect(await answerOf("rfnd_Own01", byHand, own)).toMatchObject(whole)
+    expect(await answerOf("rfnd_Own01", { ...byHand, amount: 50000 }, own)).toMatchObject(failed)
+    // It reads as made after all.
+    const made = refund({ id: "rfnd_Medusa01" })
+    expect(await answerOf("rfnd_Medusa01", made)).toMatchObject({ status: "processed" })
+    // Razorpay's list hasn't got it, which says nothing.
+    expect(await answerOf("rfnd_Medusa01")).toBe("unavailable")
   })
 
   it("captures a payment that is only authorized before it gives it back, and passes on any other refusal", async () => {

@@ -7,12 +7,13 @@ import type { PaymentAttemptRow } from "../modules/checkout/attempt"
 import type CheckoutModuleService from "../modules/checkout/service"
 import { refundPaymentAttemptWorkflow } from "../workflows/checkout/refund-payment-attempt"
 
-// The operator's second try at a refund that failed (ADR 0138), once the cause its `refund_failed`
-// line names is fixed, such as a balance topped up or a key restored. The job never tries a
-// `refund_failed` attempt again, so this is the one way back: the same refund workflow under the
-// attempt's lock, from `refund_failed` alone, with the same receipt, so a refund Razorpay already
-// made is found rather than made twice. Once Razorpay takes it the attempt is `refund_pending`, the
-// shopper's refund email goes out, and the job's next read marks it refunded. Any other status is
+// The operator's own try at a refund that failed (ADR 0138), once the cause its `refund_failed` line
+// names is fixed, such as a balance topped up or a key restored. The job tries one that Razorpay refused
+// by itself, for 30 days, so this sends it sooner, or later than that. One that Razorpay took and then
+// failed goes again by this alone (ADR 0200). It is the same refund workflow under the attempt's lock,
+// from `refund_failed` alone, with the same receipt, so a refund Razorpay already made is found rather
+// than made twice. Once Razorpay takes it the attempt is `refund_pending`, the shopper's refund email
+// goes out, unless they had it before, and the job's next read marks it refunded. Any other status is
 // refused: a live attempt is settle's, a pending refund the job's. Run it from apps/backend:
 //
 //   npx medusa exec ./src/scripts/refund-attempt.ts pa_01K…
@@ -64,7 +65,7 @@ export async function runRefundAttempt(
   let queued = () => {}
   const eventInRedis = new Promise<void>((resolve) => (queued = resolve))
   const { result } = await refundPaymentAttemptWorkflow(container).run({
-    input: { attempt_id: attemptId, from: "refund_failed" },
+    input: { attempt_id: attemptId, from: "refund_failed", by_hand: true },
     events: { onFinish: queued },
   })
   // After the run, never beside it: a run that fails throws, and may never call onFinish.

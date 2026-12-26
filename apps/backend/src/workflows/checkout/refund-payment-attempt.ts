@@ -18,9 +18,8 @@ import { refundWithGatewayStep, type RefundWithGatewayInput } from "./steps/refu
 // the one refund call under the attempt's receipt, what Razorpay answered, and the event the
 // refund email follows once Razorpay holds the refund. A second run finds the refund by its
 // receipt and refunds nothing twice. Settle runs this as a step under the attempt's lock it holds,
-// where the lock steps below skip themselves; the job's second try at a refund Razorpay has no
-// answer for, and the operator's refund-attempt, run it on their own, and then it takes the
-// attempt's lock itself. Nothing is undone: an obligation once written is never forgotten.
+// where the lock steps below skip themselves; the job's later tries, and the operator's
+// refund-attempt, run it on their own, and then it takes the attempt's lock itself. Nothing is undone: an obligation once written is never forgotten.
 
 export type RefundPaymentAttemptInput = RefundWithGatewayInput
 

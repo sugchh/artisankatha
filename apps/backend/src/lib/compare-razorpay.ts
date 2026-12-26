@@ -10,6 +10,7 @@ import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, MedusaError, RefundStatus } from "@medusajs/framework/utils"
 
 import { CHECKOUT_MODULE } from "../modules/checkout"
+import { isRefundStillTried } from "../modules/checkout/reconcile"
 import type CheckoutModuleService from "../modules/checkout/service"
 import {
   PAGE_SIZE,
@@ -19,6 +20,7 @@ import {
   type RazorpayRefund,
 } from "../modules/razorpay/client"
 import { recordedRefunds, type RecordedRefund } from "../modules/razorpay/payments"
+import { now } from "./clock"
 import type { PaymentCollections } from "./order-view"
 import { standingOf, type RefundPayment, type RefundRow } from "./refund-work"
 
@@ -54,6 +56,8 @@ export type StoreRows = Readonly<{
     id: string
     status: PaymentAttemptStatus
     end_reason: AttemptEndReason | null
+    /** Whether the job still tries its refund, which Razorpay hasn't taken (ADR 0200). */
+    refund_tried?: boolean
   }>
   order: Readonly<{
     id: string
@@ -143,9 +147,9 @@ function lackingRefunds(
 }
 
 /** Whether the store's job still comes back to an attempt that made no order (reconcile.ts). */
-function isOpen({ status, end_reason }: StoreRows["attempt"]): boolean {
+function isOpen({ status, end_reason, refund_tried = false }: StoreRows["attempt"]): boolean {
   if (status === "expired") return end_reason !== "abandoned"
-  return status === "active" || status === "settling" || status === "refund_pending"
+  return ["active", "settling", "refund_pending"].includes(status) || refund_tried
 }
 
 /** The headings, in the order the operator reads them: what each is, and what to do. */
@@ -281,6 +285,16 @@ export async function readRazorpaySince(
 /** How many Razorpay orders one read of the store names. */
 const CHUNK = 200
 
+const ATTEMPT_FIELDS = [
+  "id",
+  "status",
+  "end_reason",
+  "order_id",
+  "razorpay_order_id",
+  "refund_id",
+  "refund_failing_since",
+] as const
+
 /** What the store knows of these Razorpay orders. One that no attempt has isn't answered. */
 export async function readStoreRows(
   container: MedusaContainer,
@@ -292,7 +306,7 @@ export async function readStoreRows(
   for (let from = 0; from < razorpayOrders.length; from += CHUNK) {
     const attempts = await checkout.listPaymentAttempts(
       { razorpay_order_id: razorpayOrders.slice(from, from + CHUNK) },
-      { select: ["id", "status", "end_reason", "order_id", "razorpay_order_id"], take: CHUNK }
+      { select: [...ATTEMPT_FIELDS], take: CHUNK }
     )
     const ids = attempts.flatMap(({ order_id }) => (order_id ? [order_id] : []))
     const { data } = await query.graph({
@@ -313,11 +327,12 @@ export async function readStoreRows(
       filters: { id: ids },
     })
     const orders = data as unknown as OrderRow[]
-    for (const { id, status, end_reason, order_id, razorpay_order_id } of attempts) {
+    for (const attempt of attempts) {
+      const { id, status, end_reason, order_id, razorpay_order_id } = attempt
       const order = orders.find((one) => one.id === order_id)
       rows.push({
         razorpay_order_id: String(razorpay_order_id),
-        attempt: { id, status, end_reason },
+        attempt: { id, status, end_reason, refund_tried: isRefundStillTried(attempt, now()) },
         order: order ? orderRowsOf(order) : null,
       })
     }
