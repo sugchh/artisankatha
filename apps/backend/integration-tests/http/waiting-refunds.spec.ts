@@ -24,7 +24,8 @@ jest.setTimeout(300_000)
 
 // An order's refund that didn't go and waits for the operator (ADR 0200), on the booted backend: one
 // pressed in Admin that never reached Razorpay, and one that Razorpay took and its bank failed. Sentry
-// hears of each every day, and Order operations lists it, until it is dealt with.
+// hears of each every day, and Order operations lists it, until it is dealt with. Beside them it says what a
+// cancelled order has still to refund, which the store tries again by itself.
 
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
@@ -444,7 +445,7 @@ medusaIntegrationTestRunner({
         })
       })
 
-      describe("beside what a cancelled order has still to refund", () => {
+      describe("and what a cancelled order has still to refund", () => {
         /** What Order operations says of that, in rupees, and whether the store goes on trying. */
         const still = async (id: string) => {
           const { still_to_refund } = await panel(id)
@@ -455,7 +456,7 @@ medusaIntegrationTestRunner({
         const bank = (id: string, mode: "refused" | "processed" | "failed" | "away") =>
           razorpay.refundMode(desk.razorpayOrderOf(id), mode)
 
-        it("shows what Razorpay refused at Cancel order, until the job has given it back", async () => {
+        it("is what Razorpay refused at Cancel order, until the job has given it back", async () => {
           const id = await desk.placedPrepaid()
           expect(await still(id)).toBeUndefined()
           bank(id, "refused")
@@ -473,7 +474,7 @@ medusaIntegrationTestRunner({
           expect(givenBack(id)).toEqual([1598])
         })
 
-        it("leaves out a part that was marked as paid, and cash, which the operator sends by UPI", async () => {
+        it("isn't a part that was marked as paid, nor cash, which the operator sends by UPI", async () => {
           const id = await desk.placedPrepaid()
           await operator.edited(id, { quantity: 2 })
           expect((await (await operator.markAsPaid(id))()).status).toBe(200)
@@ -498,7 +499,7 @@ medusaIntegrationTestRunner({
           expect(await still(cash)).toBeUndefined()
         })
 
-        it("leaves out a refund that the bank failed, whose own line has its button, and names the rest", async () => {
+        it("isn't a refund that the bank failed, whose own line has its button, but the rest", async () => {
           const whole = await desk.placedPrepaid()
           await cancelled(whole)
           razorpay.refundsOf(desk.razorpayOrderOf(whole))[0]!.status = "failed"
@@ -514,7 +515,7 @@ medusaIntegrationTestRunner({
           expect((await panel(part)).failed_refunds).toMatchObject([{ amount_paise: 50_000 }])
         })
 
-        it("says that the store has stopped once its 30 days are over, and Refund sends it", async () => {
+        it("waits for Refund once the store's 30 days are over, and says so", async () => {
           const id = await desk.placedPrepaid()
           bank(id, "refused")
           await cancelled(id)
@@ -538,7 +539,7 @@ medusaIntegrationTestRunner({
           expect(givenBack(id)).toEqual([1598])
         })
 
-        it("says that the store tries again when a press after the 30 days had no answer, and the job then finds out", async () => {
+        it("is the store's to try again when a press after the 30 days had no answer, and the job then finds out", async () => {
           const id = await desk.placedPrepaid()
           bank(id, "refused")
           await cancelled(id)
@@ -559,7 +560,7 @@ medusaIntegrationTestRunner({
           expect(givenBack(id)).toEqual([1598])
         })
 
-        it("says that the store tries again for as long as a refund that the bank failed has it look each day", async () => {
+        it("is the store's to try again for as long as a refund that the bank failed has it look each day", async () => {
           const id = await desk.placedPrepaid()
           await refunded(id, 500)
           razorpay.refundsOf(desk.razorpayOrderOf(id))[0]!.status = "failed"

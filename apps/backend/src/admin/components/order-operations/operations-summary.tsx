@@ -29,11 +29,11 @@ import {
 // fulfilment's AWB, label, tracking link and dates, and the courier's last status (ADR 0143). Only
 // what the order has is listed. A cancelled order says so first, in place of the promise, the phone
 // confirmation and an e-way bill still needed: there is nothing to ship. Above that is what it has still to
-// refund (ADR 0200), since Medusa's own message of a cancellation is green either way. A parcel that came back says
-// first that its pieces are to be received (ADR 0192). Above the list too is each refund that waits for the
-// operator, with a Dismiss that ends its daily report (ADR 0200): one that Razorpay failed, with its Send it
-// again (ADR 0199), since Admin's own Refund is off once a payment was refunded in full, and one that never
-// reached Razorpay.
+// refund (ADR 0200), since Medusa's own message of a cancellation is green either way. A parcel that came
+// back says first that its pieces are to be received (ADR 0192). Above the list too is each refund that waits
+// for the operator, with a Dismiss that ends its daily report (ADR 0200): one that Razorpay failed, with its
+// Send it again (ADR 0199), since Admin's own Refund is off once a payment was refunded in full, and one that
+// never reached Razorpay.
 
 type Row = Readonly<{ label: string; value: ReactNode }>
 

@@ -16,10 +16,10 @@ import type { HttpTypes } from "@medusajs/framework/types"
 
 // The Order operations widget's words and its Create shipment form (ADR 0141): what each shipment
 // stage reads as, a cancelled order's line and what it has still to refund, the lines of a refund that waits
-// for the operator (ADRs 0199 and 0200), a credit note's line and each document's download (ADR 0144), what the widget reads the order
-// again on, the parcel fields the dialog opens with, and the body it posts. The rules stay with the shared
-// `ShipmentBody` and the route: the form reads the schema before a press only to name, in the dialog's
-// words, what the route would refuse.
+// for the operator (ADRs 0199 and 0200), a credit note's line and each document's download (ADR 0144), what
+// the widget reads the order again on, the parcel fields the dialog opens with, and the body it posts. The
+// rules stay with the shared `ShipmentBody` and the route: the form reads the schema before a press only to
+// name, in the dialog's words, what the route would refuse.
 
 /** Where a shipment stands, as the operator reads it. */
 export const STAGE_LABELS: Record<ShipmentStage, string> = {
