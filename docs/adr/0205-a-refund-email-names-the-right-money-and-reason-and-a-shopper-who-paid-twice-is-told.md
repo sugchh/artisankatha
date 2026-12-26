@@ -29,7 +29,7 @@ An order can be cancelled after a part of it went back, such as ₹250 for a fla
 - `refunds.spec.ts` has it on the booted backend: the email's subject, preview line and both parts, and what the page gets, when the rest goes at once, when Razorpay refuses it and the job sends it later, when the dashboard had made the refund, of a part and of everything, when the cancellation stopped halfway, and in cash.
 - `order.test.ts` in `packages/shared` has the words of each state, and the storefront's `order.test.ts` the page's.
 - An order that was cancelled before this, and an email whose data is from before it, keep the words of then: `refunds.spec.ts` and `order-emails.unit.spec.tsx`.
-- One old case changed its expected words: "leaves the rest of one refunded in part …" of `refunds.spec.ts`.
+- Two old cases changed the words that they expect of the cancelled email: "leaves the rest of one refunded in part …" of `refunds.spec.ts`, and "adds up on the page and in the email when the order was edited …" of `money-together.spec.ts`.
 - Tried on 26 December 2026 in Razorpay's Test Mode, on three orders paid in Razorpay's own window. Of two, ₹250 was refunded and then the order cancelled. The rest of the first went at once. The second's was asked for with more than was paid, so Razorpay itself refused it: the page said so at 360 × 740 and 1280 × 800, and changed once the job had sent it. The third had been refunded in full straight at Razorpay before the press. Amazon took the three emails.
 
 ### Considered options
