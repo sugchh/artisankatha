@@ -787,6 +787,20 @@ describe("the razorpay payment provider", () => {
       ])
     })
 
+    it("sends nothing again under the receipt of one that the payment's data has as failed: it is taken as it is", async () => {
+      const failed = {
+        ...{ refund_id: "rfnd_Lost01", receipt: "ref_01LOST", amount: 50000 },
+        ...{ status: "failed", utr_or_arn: null },
+      }
+      const refund = held({ status: "failed" })
+      const { ask, sent } = beside([], refund, async () => made, [failed])
+      expect((await ask("ref_01LOST")).data?.refunds).toEqual([failed])
+      expect(sent()).toBe(0)
+      // Another refund goes beside it.
+      expect((await ask("ref_01NEW")).data?.refunds).toHaveLength(2)
+      expect(sent()).toBe(1)
+    })
+
     it("tells by its code a refund that nobody answered for from one that Razorpay refused, or failed at once", async () => {
       const known = [{ id: "ref_01LOST", idempotency_key: null, status: "succeeded" }]
       const failing = (error: RazorpayError) => async (): Promise<RazorpayRefund> => {

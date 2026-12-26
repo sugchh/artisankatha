@@ -275,6 +275,11 @@ export default class RazorpayProvider extends AbstractPaymentProvider {
     }
     const { api } = this.account
     const recorded = session.refunds ?? []
+    // Razorpay took it, and has failed it since. Whoever asks writes that down: only the operator's press
+    // sends it again, and that one doesn't come through here (ADR 0199).
+    if (recorded.some((one) => one.receipt === receipt && one.status === "failed")) {
+      return { data: session }
+    }
     const speed = await this.speedOf(receipt)
     const asked = { amount: paiseOf(input.amount), receipt, speed, notes: {} }
     const refund = await (
