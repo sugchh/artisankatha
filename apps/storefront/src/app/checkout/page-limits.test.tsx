@@ -13,6 +13,7 @@ import CheckoutPage from "./page"
 // the shopper, and why the bag can't be ordered at all when cash can't pay for it either.
 
 vi.mock("server-only", () => ({}))
+vi.mock("next/headers", () => ({ headers: vi.fn(async () => new Headers()) }))
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }))
 vi.mock("next/link", () => ({ default: () => null }))
 vi.mock("@/lib/env", () => ({ env: () => ({ public: { turnstileSiteKey: undefined } }) }))

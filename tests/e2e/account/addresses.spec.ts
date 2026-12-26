@@ -16,6 +16,7 @@ import {
   expectPageHeading,
 } from "../browse/checks"
 import { installCheckoutFakes, openedCheckouts } from "../checkout/fakes"
+import { registerCiShopper } from "../ci-shopper"
 import { BACKEND, EDGE_IP_HEADER, KEY_FILE, freshAddress } from "../stack/addresses"
 import { googleCode, playGoogle } from "./google"
 
@@ -224,6 +225,71 @@ test("the Addresses page adds, edits, makes default and deletes addresses, the f
     .click()
   await expect(card(page, "Flat 5C")).toHaveCount(0)
   expect(await savedLines(request, session)).toEqual(["House 22, Station Road (default)"])
+})
+
+test("an address's form holds what was typed at Back, its default box too, and shows none of it to the shopper who signs in next", async ({
+  page,
+  context,
+}) => {
+  const session = await signIn(page, context)
+  await store(context.request, "/store/customers/me/addresses", session, {
+    ...{ first_name: "Priya", last_name: "Sen", phone: "+919830012345" },
+    ...{ address_1: "Flat 4B, Rosewood Apartments", address_2: "12 Lake Road, Ballygunge" },
+    ...{ city: "Kolkata", province: "in-wb", postal_code: "700029", country_code: "in" },
+    metadata: { v: 1, landmark: null },
+  })
+  const main = page.getByRole("main")
+  const nav = page.getByRole("navigation", { name: "Your account" }).filter({ visible: true })
+  const add = async () => {
+    await nav.getByRole("link", { name: "Addresses" }).click()
+    await expectPageHeading(page, "Addresses")
+    await main
+      .getByRole("link", { name: "Add an address" })
+      .filter({ visible: true })
+      .first()
+      .click()
+    await expectPageHeading(page, "Add an address")
+  }
+  const labels = ["Mobile number", "First name", "Last name", "PIN code", "City or district"]
+  labels.push("State", "House, flat or building", "Street, area or locality", "Landmark")
+  const held = () => Promise.all(labels.map((label) => visibleField(main, label).inputValue()))
+  const box = visibleField(main, "Make this my default address")
+
+  await page.setViewportSize({ width: 360, height: 740 })
+  await page.goto("/account")
+  await add()
+  await fillAddress(main, "House 22, Station Road")
+  await visibleField(main, "Mobile number").fill("12345")
+  await box.check()
+  const typed = await held()
+  await main.getByRole("button", { name: "Save address" }).filter({ visible: true }).click()
+  const refused = main.getByText(/^Fix 1 thing to continue$/)
+  await expect(refused).toBeVisible()
+
+  await nav.getByRole("link", { name: "Orders" }).click()
+  await expectPageHeading(page, "Your orders")
+  await page.goBack()
+  await expectPageHeading(page, "Add an address")
+  expect(await held()).toEqual(typed)
+  await expect(box).toBeChecked()
+  await expect(refused.filter({ visible: true })).toHaveCount(0)
+  await expectAccessible(page)
+  await expectNoOverflow(page)
+
+  // The shopper types on and signs out in the page, and another one signs in there.
+  await visibleField(main, "Landmark").fill("Opposite the lake")
+  await nav.getByRole("link", { name: "Your details" }).click()
+  await main.getByRole("button", { name: "Sign out" }).filter({ visible: true }).click()
+  await expect(page).toHaveURL("/")
+  const next = await registerCiShopper(context.request)
+  await page.getByRole("banner").getByRole("link", { name: "Sign in", exact: true }).click()
+  await expectPageHeading(page, "Sign in")
+  await visibleField(main, "Email").fill(next.email)
+  await main.getByLabel("Password", { exact: true }).fill(next.password)
+  await main.getByRole("button", { name: "Sign in" }).click()
+  await expectPageHeading(page, "Your orders")
+  await add()
+  expect(await held()).toEqual(labels.map(() => ""))
 })
 
 test("signed in, checkout shows the account's contact and saved addresses, copies the chosen one, and keeps a new one only while its box is ticked", async ({
