@@ -353,6 +353,17 @@ medusaIntegrationTestRunner({
         expect(data.customer.groups).toEqual([])
       })
 
+      it("is for Admin alone: no shopper closes an account, their own or another's, and nobody signed out", async () => {
+        const { as, id } = await open(newShopper())
+        const { as: another } = await open(newShopper())
+        for (const headers of [{}, storefront, as.headers, another.headers]) {
+          const asked = { headers, validateStatus: () => true }
+          expect((await api.delete(`/admin/customers/${id}`, asked)).status).toBe(401)
+        }
+        expect((await api.get("/store/customers/me", as)).data.customer.addresses).toHaveLength(1)
+        expect((await dbConnection.raw("select id from closed_account")).rows).toEqual([])
+      })
+
       it("answers two presses at once alike, and a third one after them", async () => {
         const who = newShopper()
         const { as, id } = await open(who)
