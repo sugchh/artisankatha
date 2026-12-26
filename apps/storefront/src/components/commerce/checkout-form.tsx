@@ -13,6 +13,7 @@ import {
   useTransition,
   type FormEvent,
   type ReactNode,
+  type SyntheticEvent,
 } from "react"
 
 import { AddressFields, PIN_PATTERN } from "@/components/commerce/address-fields"
@@ -363,8 +364,17 @@ export function CheckoutForm({
   // The payment-confirming page of the attempt whose payment the window handed back.
   const confirmingPage = confirming && started ? confirmingPagePath(started.attempt.id) : null
   useFocusOnAnswer(summary, listed)
-  // A press that left no way to pay took its button away, so the focus goes to why.
-  useFocusOnAnswer(closedWords, noWayToPay || labels === null ? refused : null)
+  // A press that left no way to pay took its button away, so the focus goes to why, as the press's answer:
+  // with the refusal, or with the lookup after it, unless the shopper has gone on in the form by then. From
+  // there on the reasons can come and go, as with another PIN code, and the focus is the shopper's.
+  const isClosed = noWayToPay || labels === null
+  const wentOn = useRef(false)
+  const lastAnswered = useRef<Refused | null>(null)
+  useEffect(() => {
+    const isAnswer = refused !== lastAnswered.current
+    lastAnswered.current = refused
+    if (refused && isClosed && (isAnswer || !wentOn.current)) closedWords.current?.focus()
+  }, [isClosed, refused])
 
   // The page is drawn again after a refused press, but what it knows of cash is as old as the PIN code's
   // lookup. While cash is the only way left, the lookup runs again, so a page that the press left with no way
@@ -508,6 +518,14 @@ export function CheckoutForm({
   }, [started])
 
   /**
+   * The shopper changed a field, or the focus moved in the form. The words of a press's answer take it by
+   * themselves, so those under the button don't count.
+   */
+  function goOn(event: SyntheticEvent<HTMLFormElement>) {
+    if (!outcome.current?.contains(event.target as Node)) wentOn.current = true
+  }
+
+  /**
    * The press of the button, or Enter in a field. Paying online fetches Razorpay's script while the
    * server works. Pay turned off asks nothing.
    */
@@ -516,6 +534,7 @@ export function CheckoutForm({
       event.preventDefault()
       return
     }
+    wentOn.current = false
     // What the press finds open stays open, unless its answer accepts it.
     hold(...SECTION_NAMES.filter((section) => cards[section] === null))
     const online = way === "razorpay"
@@ -535,6 +554,8 @@ export function CheckoutForm({
       ref={form}
       action={payAction}
       onSubmit={submit}
+      onFocus={goOn}
+      onChange={goOn}
       // The server says what is wrong with each field, in the store's words.
       noValidate
       aria-labelledby="checkout-heading"
