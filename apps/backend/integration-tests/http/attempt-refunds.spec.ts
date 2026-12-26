@@ -252,10 +252,10 @@ medusaIntegrationTestRunner({
         })
         await paid.runAfter(3 * MINUTE)
         expect((await paid.read()).status).toBe("refund_failed")
-        for (let day = 1; day <= 2; day += 1) {
-          expect(daysTold(id)).toHaveLength(day)
-          expect(await paid.runAfter(DAY)).toBe(true)
-        }
+        expect(daysTold(id)).toHaveLength(1)
+        expect(await paid.runAfter(DAY)).toBe(true)
+        expect(daysTold(id)).toHaveLength(2)
+        expect(new Set(await sentry.issuesOf(id, "attempt_id")).size).toBe(2)
 
         await checkout.updatePaymentAttempts({ id, razorpay_payment_id: payment.id })
         expect(await paid.runAfter(HOUR)).toBe(true)
@@ -302,10 +302,10 @@ medusaIntegrationTestRunner({
 
           razorpay.refundMode(paid.order_id, "failed")
           await paid.runAfter(3 * MINUTE)
-          await paid.runAfter(2 * HOUR)
+          expect(daysTold(paid.attempt_id)).toHaveLength(1)
+          expect(await paid.runAfter(HOUR)).toBe(true)
           expect((await paid.read()).status).toBe("refund_failed")
           expect(razorpay.refundsOf(paid.order_id)).toHaveLength(1)
-          expect(daysTold(paid.attempt_id)).toHaveLength(1)
         })
 
         it("is told no more once the whole payment went back from Razorpay's dashboard", async () => {
