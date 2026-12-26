@@ -1,6 +1,7 @@
 import {
   PAYMENT_PROVIDER_IDS,
   needsEwayBill,
+  paise,
   readOrderMeta,
   toPaise,
   type OrderOperationsDTO,
@@ -41,17 +42,20 @@ import {
   type PaidOrder,
 } from "./order-view"
 import { PIECES_FIELDS, isHalfSent, type PieceLine, type PieceParcel } from "./parcel-pieces"
-import { failedRefunds, type RefundRow } from "./refund-work"
+import { failedRefunds, failureOf, type RefundPayment, type RefundRow } from "./refund-work"
+import { readWaiting, unsentOf } from "./waiting-refunds"
 
 // What the Order operations widget shows of an order (ADR 0141), shaped once into the shared DTO
 // that GET and POST /admin/orders/:id/shipments answer: when it was cancelled, how it was paid and
 // refunded, each refund as Razorpay holds it now, those that it failed and that wait for the operator's
-// press (ADR 0199), the delivery promise, the phone confirmation, the invoice and its credit notes, oldest first (ADR 0144), the current shipment's stage while its
+// press (ADR 0199), those that never reached it (ADR 0200), the delivery promise, the phone confirmation,
+// the invoice and its credit notes, oldest first (ADR 0144), the current shipment's stage while its
 // steps are unfinished and then its fulfilment's label, AWB and dates, the courier's last status
 // (ADR 0143), what Create shipment would do, the parcel summed from the variants, and whether the
 // consignment waits for an e-way bill. It belongs to no module, as the order view doesn't: one
-// Query read of the order and one of its shipments, its invoice and its credit notes through the
-// invoicing module (ADR 0140), and one read of Razorpay for each refunded Razorpay payment.
+// Query read of the order and one of its shipments, its refunds that wait through the refunds module,
+// its invoice and its credit notes through the invoicing module (ADR 0140), and one read of Razorpay
+// for each refunded Razorpay payment.
 
 const ORDER_FIELDS = [
   "id",
@@ -65,6 +69,8 @@ const ORDER_FIELDS = [
   "items.variant.width",
   "items.variant.height",
   ...PAYMENT_METHOD_FIELDS,
+  "payment_collections.payments.id",
+  "payment_collections.payments.captures.amount",
   "payment_collections.payments.refunds.id",
   "payment_collections.payments.refunds.amount",
   "payment_collections.payments.refunds.idempotency_key",
@@ -74,7 +80,9 @@ const ORDER_FIELDS = [
 
 /** The order as ORDER_FIELDS reads it: Query answers it untyped, so the read names what it reads. */
 type OrderRow = PaidOrder<
-  Omit<MethodPayment, "refunds"> & Readonly<{ refunds: readonly (RefundRow | null)[] }>
+  Omit<MethodPayment, "refunds"> &
+    Pick<RefundPayment, "id" | "captures"> &
+    Readonly<{ refunds: readonly (RefundRow | null)[] }>
 > &
   Readonly<{
     display_id: unknown
@@ -96,16 +104,18 @@ export async function readOrderOperations(
 ): Promise<OrderOperationsDTO | null> {
   const query = scope.resolve(ContainerRegistrationKeys.QUERY)
   const invoicing = scope.resolve<InvoicingModuleService>(INVOICING_MODULE)
-  const [{ data: orders }, { data: shipmentRows }, [invoice], creditNoteRows] = await Promise.all([
-    query.graph({ entity: "order", fields: [...ORDER_FIELDS], filters: { id: orderId } }),
-    query.graph({
-      entity: "shipment",
-      fields: [...PARCEL_SHIPMENT_FIELDS],
-      filters: { order_id: orderId },
-    }),
-    readOrderInvoices(invoicing, [orderId]),
-    readOrderCreditNotes(invoicing, [orderId]),
-  ])
+  const [{ data: orders }, { data: shipmentRows }, [invoice], creditNoteRows, listed] =
+    await Promise.all([
+      query.graph({ entity: "order", fields: [...ORDER_FIELDS], filters: { id: orderId } }),
+      query.graph({
+        entity: "shipment",
+        fields: [...PARCEL_SHIPMENT_FIELDS],
+        filters: { order_id: orderId },
+      }),
+      readOrderInvoices(invoicing, [orderId]),
+      readOrderCreditNotes(invoicing, [orderId]),
+      readWaiting(scope, orderId),
+    ])
   const order = orders[0] as OrderRow | undefined
   if (!order) return null
   const shipments = shipmentRows as ParcelShipmentRow[]
@@ -137,8 +147,14 @@ export async function readOrderOperations(
       ...entry,
       status: shown[index]!.status,
     }))
-    return failedRefunds(order, rows, now)
+    return failedRefunds(order, rows, now).map((refund) => {
+      const failedId = failureOf(refund.row, now)
+      return { ...refund, listed: listed.find(({ failed_id }) => failed_id === failedId) }
+    })
   })
+  const unsent = payments
+    .flatMap((payment) => unsentOf(order, payment, listed))
+    .filter(({ one }) => !one.dismissed_at)
   const fulfilments = (order.fulfillments ?? []).flatMap((fulfilment) =>
     fulfilment ? [fulfilment] : []
   )
@@ -159,10 +175,19 @@ export async function readOrderOperations(
       refunds: recorded.flatMap((payment) => payment.refunds),
     },
     ...(failed.length > 0 && {
-      failed_refunds: failed.map(({ row, left, beside }) => ({
+      failed_refunds: failed.map(({ row, left, beside, listed }) => ({
         id: row.id,
         amount_paise: left,
         ...(beside !== undefined && { beside_paise: beside }),
+        ...(listed?.dismissed_at && { dismissed_at: iso(listed.dismissed_at) }),
+      })),
+    }),
+    ...(unsent.length > 0 && {
+      unsent_refunds: unsent.map(({ one, byHand }) => ({
+        id: one.refund_id,
+        amount_paise: paise(one.amount_paise),
+        asked_at: iso(one.asked_at),
+        ...(byHand.length > 0 && { beside_paise: [...byHand] }),
       })),
     }),
     promise: meta?.promise ?? null,

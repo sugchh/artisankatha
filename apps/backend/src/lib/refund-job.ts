@@ -14,11 +14,18 @@ import {
 } from "./order-refunds"
 import { redisClient } from "./redis"
 import { reportFailure } from "./report"
-import { REFUND_LOOK_BACK_MS, refundsToFinish, type RefundOrder } from "./refund-work"
+import {
+  REFUND_LOOK_BACK_MS,
+  ordersToTellOf,
+  refundsToFinish,
+  type RefundOrder,
+} from "./refund-work"
+import { readTold } from "./waiting-refunds"
 
 // The follow-up job's part for refunds (ADR 0191): it finds the orders of the last 30 days whose
 // refunds aren't at their end, asks the rule which of them this run looks at (refund-work.ts), and has
-// each put right under its own lock (order-refunds.ts). It also finishes a Cancel order that died.
+// each put right under its own lock (order-refunds.ts). It also finishes a Cancel order that died, and
+// looks once a day at each order with a refund that waits for the operator, for as long as it does (ADR 0200).
 //
 // When an order was last looked at is kept in Redis, under the order's id: a Redis that was emptied
 // costs one look too early, and sends no refund that wasn't due.
@@ -49,9 +56,14 @@ export async function finishEveryRefund(
   }
 
   const orders = await readOrders(container, at)
-  const looked = await readLooked(orders.map(({ id }) => id))
+  const waiting = await readTold(container)
+  const looked = await readLooked([
+    ...orders.map(({ id }) => id),
+    ...waiting.map(({ order_id }) => order_id),
+  ])
   const givenUp = await readGivenUp()
-  for (const order_id of new Set([...givenUp, ...refundsToFinish(orders, looked, at)])) {
+  const due = [...refundsToFinish(orders, looked, at), ...ordersToTellOf(waiting, looked, at)]
+  for (const order_id of new Set([...givenUp, ...due])) {
     if (!onTime()) break
     // Before the look: the run that was given up can note the order again while this goes on.
     if (givenUp.includes(order_id)) await forgetGivenUp(order_id)

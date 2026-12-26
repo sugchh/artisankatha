@@ -34,6 +34,7 @@ type RecordTag = "attempt_id" | "awb" | "order_id" | "order" | "razorpay_order_i
 
 export function recordSentry() {
   const events: Sentry.ErrorEvent[] = []
+  let isAway = false
   /** The errors raised with this id under the tag, once every pending one has gone. */
   const about = async (id: string, tag: RecordTag) => {
     await Sentry.flush(5_000)
@@ -47,6 +48,7 @@ export function recordSentry() {
     }),
     transport: (options) =>
       Sentry.createTransport(options, async ({ body }) => {
+        if (isAway) throw new Error("Sentry can't be reached")
         events.push(...eventsOf(body))
         return {}
       }),
@@ -66,6 +68,14 @@ export function recordSentry() {
      */
     async issuesOf(id: string, tag: RecordTag): Promise<(string | null)[]> {
       return (await about(id, tag)).map(({ fingerprint }) => fingerprint?.join(" ") ?? null)
+    },
+    /** Sentry can't be reached while this runs: what is reported in it is lost. */
+    async away<Answer>(meanwhile: () => Promise<Answer>): Promise<Answer> {
+      isAway = true
+      const answer = await meanwhile()
+      await Sentry.flush(5_000)
+      isAway = false
+      return answer
     },
     close: () => Sentry.close(),
   }
