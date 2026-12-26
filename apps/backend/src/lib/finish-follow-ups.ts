@@ -25,6 +25,7 @@ import {
   type Owed,
   type OwedEmail,
 } from "./follow-ups"
+import { forgetMailboxes } from "./forget-mailboxes"
 import { readHalfMadeReports, reportHalfMade } from "./half-made-reports"
 import { isUnderWay, runJob } from "./locks"
 import {
@@ -53,7 +54,8 @@ import { readUnreserved } from "./unreserved"
 // hour. What another run has in hand is no failure, and the next run looks again. A half-made order is
 // reported once an hour, and nothing is done to it. The courier's scans that the store couldn't take
 // go beside them (lib/courier-scans.ts, ADR 0192), and so does the operator's word of a parcel that is
-// back while its shopper waits for the money (lib/returned-not-refunded.ts, ADR 0206). One run at a
+// back while its shopper waits for the money (lib/returned-not-refunded.ts, ADR 0206), and the end of what
+// a closed account keeps for the payment limits (lib/forget-mailboxes.ts, ADR 0215). One run at a
 // time, under a lock that a second run, finding it held, leaves rather than waits for.
 
 /** The lock one run of the job holds. */
@@ -103,6 +105,10 @@ export async function finishFollowUps(container: MedusaContainer): Promise<Follo
       const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
       reportFailure(logger, "follow_ups_failed", { part: "returned" }, cause)
       return []
+    }),
+    forgetMailboxes(container, at).catch((cause: unknown) => {
+      const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
+      reportFailure(logger, "follow_ups_failed", { part: "closed_accounts" }, cause)
     }),
   ])
   return [...refunds, ...scans, ...others, ...returned]

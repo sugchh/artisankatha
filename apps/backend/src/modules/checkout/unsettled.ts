@@ -1,7 +1,7 @@
 import { attemptMaySettle } from "@artisankatha/shared"
 
 import { settleWindowEnd } from "./attempt"
-import { HOLDING_STATUSES } from "./holds"
+import { HOLDING_STATUSES, isLiveHold } from "./holds"
 import { refundsFailingAfter, type ReconcileSource } from "./reconcile"
 
 // Whether an account has a payment that isn't over (ADR 0215). Such a payment can still become an order, or
@@ -20,7 +20,9 @@ type Source = ReconcileSource & Readonly<{ id: string }>
 
 function unsettledOf(attempt: Source, now: Date): Unsettled | null {
   const { id: attempt_id, status, refund_failing_since: since } = attempt
-  if (HOLDING_STATUSES.includes(status)) return { kind: "open", attempt_id }
+  // One whose hold ran out stays `active` until the job's next run, and nobody pays in its window any more.
+  const ranOut = status === "active" && attempt.provider === "razorpay" && !isLiveHold(attempt, now)
+  if (HOLDING_STATUSES.includes(status) && !ranOut) return { kind: "open", attempt_id }
   if (attemptMaySettle(attempt)) {
     const until = new Date(settleWindowEnd(attempt).getTime() + JOB_COMES_WITHIN_MS)
     return { kind: "may_arrive", attempt_id, until }

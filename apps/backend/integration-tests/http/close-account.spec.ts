@@ -1,12 +1,16 @@
 import { randomUUID } from "node:crypto"
 
-import { CLIENT_IP_HEADER, TURNSTILE_TOKEN_HEADER, toPaise } from "@artisankatha/shared"
+import { BUSINESS, CLIENT_IP_HEADER, TURNSTILE_TOKEN_HEADER, toPaise } from "@artisankatha/shared"
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, FulfillmentWorkflowEvents } from "@medusajs/framework/utils"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { overrideClock } from "../../src/lib/clock"
 import { runFollowUpJob } from "../../src/lib/finish-follow-ups"
+import { reconcilePaymentAttempts } from "../../src/lib/reconcile-attempts"
+import { CHECKOUT_MODULE } from "../../src/modules/checkout"
+import { REFUND_ATTEMPT_STATUSES } from "../../src/modules/checkout/attempt"
+import type CheckoutModuleService from "../../src/modules/checkout/service"
 import { LOGISTICS_MODULE } from "../../src/modules/logistics"
 import type LogisticsModuleService from "../../src/modules/logistics/service"
 import { setupStore } from "../../src/scripts/setup-store"
@@ -28,6 +32,7 @@ jest.setTimeout(300_000)
 
 const KOLKATA = "700029"
 const MINUTE = 60_000
+const HOUR = 60 * MINUTE
 
 const razorpay = standInRazorpay()
 standInShiprocket()
@@ -67,6 +72,11 @@ medusaIntegrationTestRunner({
         })
       })
 
+      // Each case has the database as beforeAll leaves it, and the stand-in numbers its orders anew.
+      beforeEach(() => {
+        offset = 0
+        razorpay.reset()
+      })
       afterEach(() => eventsHaveRun())
       afterAll(() => {
         restoreClock()
@@ -182,6 +192,17 @@ medusaIntegrationTestRunner({
         await eventsHaveRun()
       }
 
+      /** Has the operator let an account through the payment limits. */
+      const letThrough = async (id: string) => {
+        const group = { name: "No payment limits" }
+        const { data } = await api.post("/admin/customer-groups", group, { headers: admin })
+        await api.post(
+          `/admin/customer-groups/${data.customer_group.id}/customers`,
+          { add: [id] },
+          { headers: admin }
+        )
+      }
+
       const close = (id: string) =>
         api.delete(`/admin/customers/${id}`, { headers: admin, validateStatus: () => true })
 
@@ -264,7 +285,7 @@ medusaIntegrationTestRunner({
         const { as, id } = await open(who)
         const orderId = await ordered(await bagOf(as, who))
         expect((await shipOrder(api, admin, orderId, { cod_confirmed: true })).status).toBe(200)
-        await eventsHaveRun()
+        await scanned(orderId, "PICKED UP")
         const before = await inAdmin(orderId)
 
         expect((await close(id)).status).toBe(200)
@@ -288,6 +309,168 @@ medusaIntegrationTestRunner({
         expect(rows.map((row: { resource_type: string }) => row.resource_type).sort()).toEqual([
           ...["fulfillment", "order"],
         ])
+      })
+
+      it("lets the same email register again, with nothing of the old account", async () => {
+        const who = newShopper()
+        const { as, id } = await open(who)
+        await joinGoogle(who)
+        const orderId = await ordered(await bagOf(as, who))
+        const { cartId } = await bagOf(as, who)
+        await letThrough(id)
+        expect((await close(id)).status).toBe(200)
+
+        const again = {
+          headers: { ...storefront, ...(await accountHolder(api, storefront, who.email)) },
+          validateStatus: () => true,
+        }
+
+        const { customer } = (await api.get("/store/customers/me", again)).data
+        expect(customer).toMatchObject({ email: who.email, phone: null, addresses: [] })
+        expect(customer.id).not.toBe(id)
+        expect((await api.get("/store/customers/me/orders", again)).data.orders).toEqual([])
+        expect((await api.get(`/store/customers/me/orders/${orderId}`, again)).status).toBe(404)
+        expect((await api.get(`/store/carts/${cartId}`, again)).status).toBe(404)
+        const { data: ways } = await api.get("/store/customers/me/sign-in-methods", again)
+        expect(ways.sign_in_methods).toEqual({ google: false, password: true })
+        const { data } = await api.get(`/admin/customers/${customer.id}?fields=groups.name`, {
+          headers: admin,
+        })
+        expect(data.customer.groups).toEqual([])
+      })
+
+      describe("leaves the payment limits of the mailbox as they are", () => {
+        /** The same shopper with an account that they made since, under the same mailbox. */
+        const back = async (who: Shopper) => {
+          const email = who.email.replace("@", "+again@")
+          return { headers: { ...storefront, ...(await accountHolder(api, storefront, email)) } }
+        }
+        const marks = async () => {
+          const { rows } = await dbConnection.raw("select mailbox_mark from closed_account")
+          return rows.map(({ mailbox_mark }: { mailbox_mark: string | null }) => mailbox_mark)
+        }
+
+        it("counts its cash orders on their way, until they have arrived", async () => {
+          jest.replaceProperty(BUSINESS.pay_limits, "open_cash_orders", 3)
+          const who = newShopper()
+          const { as, id } = await open(who)
+          const orders = [await ordered(await bagOf(as, who)), await ordered(await bagOf(as, who))]
+          expect((await close(id)).status).toBe(200)
+
+          // To another mobile number each, which has a limit of its own.
+          const again = await back(who)
+          await ordered(await bagOf(again, newShopper()))
+          const fourth = await press(await bagOf(again, newShopper()), "cod")
+          expect(fourth.data.code).toBe("cash_orders_open")
+
+          // What stays for it is a keyed hash, which nothing in the database can be matched to.
+          expect(await marks()).toEqual([expect.stringMatching(/^[0-9a-f]{64}$/)])
+          offset += 25 * HOUR
+          await runFollowUpJob(container)
+          expect(await marks()).toEqual([expect.any(String)])
+
+          for (const orderId of orders) {
+            expect((await shipOrder(api, admin, orderId, { cod_confirmed: true })).status).toBe(200)
+            await scanned(orderId, "DELIVERED")
+          }
+          expect((await press(await bagOf(again, newShopper()), "cod")).status).toBe(200)
+          await runFollowUpJob(container)
+          expect(await marks()).toEqual([null])
+        })
+
+        it("counts its payments of the day that went back for a changed bag", async () => {
+          const who = newShopper()
+          const { as, id } = await open(who)
+          for (let at = 0; at < BUSINESS.pay_limits.payments_back_a_day; at += 1) {
+            const { cartId, pay } = await placer.pressedPay([{ piece }], KOLKATA, as.headers)
+            const line = { variant_id: piece.variant_id, quantity: 1 }
+            await api.post(`/store/carts/${cartId}/line-items`, line, as)
+            expect((await pay()).confirmed.refund_reason).toBe("bag_changed")
+          }
+          offset += 5 * MINUTE
+          await reconcilePaymentAttempts(container)
+          expect((await close(id)).status).toBe(200)
+
+          const again = await back(who)
+          expect((await press(await bagOf(again, who), "razorpay")).data.code).toBe(
+            "payments_back_limit"
+          )
+          offset += 24 * HOUR
+          expect((await press(await bagOf(again, who), "razorpay")).status).toBe(200)
+          await runFollowUpJob(container)
+          expect(await marks()).toEqual([null])
+        })
+      })
+
+      describe("refuses in words, and deletes nothing", () => {
+        const refusal = async (id: string): Promise<string> => {
+          const { status, data } = await close(id)
+          expect({ status, type: data.type }).toEqual({ status: 400, type: "not_allowed" })
+          return data.message
+        }
+        const visit = () => reconcilePaymentAttempts(container)
+
+        it("while a payment is open, until it is an order", async () => {
+          const who = newShopper()
+          const { as, id } = await open(who)
+          const { started, pay } = await placer.pressedPay([{ piece }], KOLKATA, as.headers)
+
+          expect(await refusal(id)).toBe(
+            `Nothing was deleted. A payment of this shopper's is open or being checked, and can still become an order (attempt ${started.attempt_id}). Press Delete again once it is over, most often within 10 minutes.`
+          )
+          expect((await api.get("/store/customers/me", as)).data.customer.email).toBe(who.email)
+
+          const { confirmed } = await pay()
+          expect(confirmed.order).not.toBeNull()
+          expect((await close(id)).status).toBe(200)
+        })
+
+        it("while an unpaid one could still arrive, and one that comes after all goes back", async () => {
+          const { as, id } = await open(newShopper())
+          const { started } = await placer.pressedPay([{ piece }], KOLKATA, as.headers)
+          offset += 11 * MINUTE
+
+          expect(await refusal(id)).toMatch(
+            /^Nothing was deleted\. This shopper started a payment that hasn't come and still could \(attempt pa_\w+\)\. The store looks out for it for a day, or until .+ on .+ when a try to pay failed\. Press Delete again after that\.$/
+          )
+          await visit()
+          expect((await close(id)).status).toBe(400)
+          offset += 25 * HOUR
+          await visit()
+          expect((await close(id)).status).toBe(200)
+
+          razorpay.pay({ id: "pay_AfterClosing01", order_id: started.razorpay.order_id })
+          offset += 50 * HOUR
+          await visit()
+          const [attempt] = await container
+            .resolve<CheckoutModuleService>(CHECKOUT_MODULE)
+            .listPaymentAttempts({ id: started.attempt_id })
+          expect(attempt).toMatchObject({
+            order_id: null,
+            razorpay_payment_id: "pay_AfterClosing01",
+          })
+          expect(REFUND_ATTEMPT_STATUSES).toContain(attempt!.status)
+          expect(razorpay.refundsOf(started.razorpay.order_id)).toMatchObject([
+            { payment_id: "pay_AfterClosing01", amount: started.amount_paise },
+          ])
+        })
+
+        it("while one that made no order is going back", async () => {
+          const { as, id } = await open(newShopper())
+          const { cartId, started, pay } = await placer.pressedPay([{ piece }], KOLKATA, as.headers)
+          const line = { variant_id: piece.variant_id, quantity: 1 }
+          await api.post(`/store/carts/${cartId}/line-items`, line, as)
+          razorpay.refundMode(started.razorpay.order_id, "working")
+          expect((await pay()).confirmed.refund_reason).toBe("bag_changed")
+
+          expect(await refusal(id)).toBe(
+            `Nothing was deleted. A payment of this shopper's that made no order is on its way back to them (attempt ${started.attempt_id}). Press Delete again once it has arrived: Razorpay takes 5 to 7 working days.`
+          )
+          razorpay.refundMode(started.razorpay.order_id, "processed")
+          offset += 5 * MINUTE
+          await visit()
+          expect((await close(id)).status).toBe(200)
+        })
       })
 
       describe("sends the emails of an order that is on its way", () => {
@@ -365,7 +548,9 @@ medusaIntegrationTestRunner({
           }
           await eventsHaveRun()
 
-          const told = [who, stranger, corrected].map((one) => sentWith(one.email, "order-cancelled"))
+          const told = [who, stranger, corrected].map((one) =>
+            sentWith(one.email, "order-cancelled")
+          )
           expect((await Promise.all(told)).map(({ length }) => length)).toEqual([1, 0, 1])
         })
       })
