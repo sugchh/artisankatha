@@ -465,6 +465,30 @@ describe("startPayment and the payment hold", () => {
       expectNothingStarted()
     })
 
+    it("asks no start for the bag that the cookie names, though that one is an order by now", async () => {
+      await noBag()
+      vi.mocked(readOrderedBagId).mockResolvedValue(CART_ID)
+      client.fetch.mockResolvedValueOnce({ order: null })
+      await expect(startPayment(null, press(OLD_FORM))).rejects.toThrow("NEXT_REDIRECT;/bag")
+
+      const away = new FetchError("Service Unavailable", "Service Unavailable", 503)
+      client.fetch.mockRejectedValueOnce(away)
+      await expect(startPayment(null, press(OLD_FORM))).rejects.toBe(away)
+      vi.mocked(readOrderedBagId).mockResolvedValue(null)
+      expect(calls()).toEqual([ORDER, ORDER])
+      expectNothingStarted()
+    })
+
+    it("asks again while something has the page's bag, and opens the order that came of it", async () => {
+      const busy = new FetchError("The request conflicted with another request.", "Conflict", 409)
+      client.fetch.mockRejectedValueOnce(busy).mockResolvedValueOnce({ order: { id: "order_7" } })
+      await expect(startPayment(null, press(OLD_FORM))).rejects.toThrow(
+        "NEXT_REDIRECT;/order/confirmed/order_7"
+      )
+      expect(calls()).toEqual([ORDER, ORDER])
+      expectNothingStarted()
+    })
+
     it("asks nothing about a page of the bag that the cookie still names", async () => {
       expect(await startPayment(null, press({ ...PAY, bag: CART_ID }))).toMatchObject({ ok: true })
       expect(calls()).toEqual([`/store/carts/${CART_ID}/payment-attempts`])

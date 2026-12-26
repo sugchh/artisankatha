@@ -405,6 +405,14 @@ async function whileOnlineClosed(
 }
 
 /**
+ * The bag that a press's page was drawn from, as its form names it (ADR 0203), or null for a page that was
+ * drawn before the form named one, which is taken for a page of the browser's own bag.
+ */
+function bagOfPage(formData: FormData): string | null {
+  return formData.has("bag") ? field(formData, "bag") : null
+}
+
+/**
  * How long a press goes on asking for a bag that another press has: the 15 seconds that the start itself
  * waits, and so often at the most, since each write waits two of them.
  */
@@ -414,14 +422,15 @@ const BUSY_BAG = { ms: 15_000, tries: 8 } as const
  * Opens the order that another press made of the bag while this one was on its way, as when Place order goes
  * out twice at once. Medusa changes no bag that is an order, so this press never reached its start, which
  * answers such a bag with its order and makes no other (ADR 0137). So the start is asked now, with the press
- * as it was sent. Comes back when the bag is no order, or when nobody answers for it.
+ * as it was sent. Comes back when the bag is no order, or when nobody answers for it, and when the page was
+ * drawn from another bag than the cookie names: the start is asked for the page's own bag alone (ADR 0203).
  */
 async function openOrderMade(formData: FormData): Promise<void> {
   const [token, bagId] = await Promise.all([
     readSessionToken(),
     readOrderedBagId().catch(() => null),
   ])
-  if (!token || !bagId) return
+  if (!token || !bagId || (bagOfPage(formData) ?? bagId) !== bagId) return
   const provider = paymentModeOf(formData.get("payment_mode")) === "cod" ? "cod" : "razorpay"
   const body: PaymentAttemptBody = { provider, total_paise: shownTotal(formData) ?? 0 }
   const check = field(formData, "turnstile_token")
@@ -489,8 +498,7 @@ async function pressed(formData: FormData): Promise<PaymentState> {
   const { bag, customer } = checkout
   // The cart is the shopper's once they claimed it, so every call about it carries their token (ADR 0098).
   const as = bearer({ token })
-  // A page that was drawn before the form named its bag names none, and is taken for the browser's own.
-  const drawnFrom = formData.has("bag") ? field(formData, "bag") : null
+  const drawnFrom = bagOfPage(formData)
   const isOfAnotherBag = drawnFrom !== null && drawnFrom !== bag?.id
   if (isOfAnotherBag) await openWhatBecameOf(drawnFrom, as)
   if (checkout.paidAttempt) await openPaidFirst(checkout.paidAttempt)
