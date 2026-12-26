@@ -1,8 +1,7 @@
 // The in-app browsers of Instagram and Facebook, which much of the store's traffic arrives in, read from
 // the user agent on the server, with no script. Google answers `disallowed_useragent` in embedded web
 // views (ADR 0134), so Sign in and Register put one line in Continue with Google's place, naming the app.
-// A payment that ends in another app, as UPI does, may not open there, so the checkout says so above the
-// ways to pay (ADR 0212).
+// Razorpay's window doesn't always appear there, so the checkout says so above the ways to pay (ADR 0212).
 
 export type InAppBrowser = "Instagram" | "Facebook"
 
@@ -25,6 +24,12 @@ const FACEBOOK_ITSELF = /\bFB(?:AN|_IAB)\/(?:FBIOS|FB4A|EMA)\b|\bMetaIAB Faceboo
 export function payingInside(userAgent: string | null | undefined): InAppBrowser | null {
   const app = inAppBrowserOf(userAgent)
   return app === "Facebook" && !FACEBOOK_ITSELF.test(userAgent ?? "") ? null : app
+}
+
+/** The checkout's line above the ways to pay inside an app's browser. It names cash where the bag can have it. */
+export function payingInsideLine(app: InAppBrowser, cashOffered: boolean): string {
+  const otherWay = cashOffered ? ", or choose cash on delivery" : ""
+  return `Paying online may not open inside ${app}. Open this page in your browser${otherWay}.`
 }
 
 /** The line in Continue with Google's place inside an app's browser. */
