@@ -2,7 +2,7 @@
 
 import { REFUND_WORKING_DAYS, type PaymentProvider } from "@artisankatha/shared"
 import { TriangleAlertIcon } from "lucide-react"
-import { useRouter } from "next/navigation"
+import { unstable_rethrow, useRouter } from "next/navigation"
 import {
   useEffect,
   useEffectEvent,
@@ -49,7 +49,12 @@ import {
   type AddressFieldName,
   type AddressValues,
 } from "@/lib/addresses"
-import { finishPayment, startPayment, type PaymentState } from "@/lib/actions/checkout"
+import {
+  finishPayment,
+  lookForPayment,
+  startPayment,
+  type PaymentState,
+} from "@/lib/actions/checkout"
 import type {
   CheckoutAccount,
   DeliveryLookupAnswer,
@@ -123,24 +128,31 @@ const heldFor = (held: Held, answer: PaymentState): ReadonlySet<Section> =>
 // payment-confirming page opens, at once or once the browser is online again.
 const CONFIRMING_WORDS = "Confirming your payment. Keep this page open."
 
-// Razorpay's window didn't open, before the other way to pay is named where the bag can have it.
-const BLOCKED = "The payment window didn't open, so nothing is ordered. Try again"
-
 // What the page says under the button, by where an online payment stands.
 const WORDS = {
   ready: null,
   opening: "Opening the payment window.",
   paying: "Pay in the window over this page. If it's gone, press Pay to open it again.",
-  closed: "You closed the payment window, so nothing is ordered. Press Pay to open it again.",
-  blocked: `${BLOCKED}, or choose cash on delivery.`,
+  // The window is gone, and the store is asked whether they paid all the same. The button says so.
+  checking: null,
+  closed:
+    "You closed the payment window. If you haven't paid in another tab, press Pay to open it again.",
   confirming: CONFIRMING_WORDS,
   unconfirmed: CONFIRMING_WORDS,
   changed: `Your bag changed while you paid, so we're refunding that payment. It reaches your account within ${REFUND_WORKING_DAYS}. Check your bag, then pay again.`,
 } as const
-type Step = keyof typeof WORDS
+/** Razorpay's window didn't open: the store knows that nothing is ordered, or couldn't be asked. */
+type Blocked = "blocked" | "unopened"
+type Step = keyof typeof WORDS | Blocked
 
-// Each of these brings the shopper back from the window, so the focus goes to the button (ADR 0194).
-const BACK: readonly Step[] = ["closed", "blocked", "changed"]
+/** The words of a step. A window that didn't open names cash on delivery where the bag can have it. */
+function wordsOf(step: Step, cashOffered: boolean): string | null {
+  if (step !== "blocked" && step !== "unopened") return WORDS[step]
+  const known = step === "blocked" ? ", so nothing is ordered" : ""
+  const otherWay = cashOffered ? ", or choose cash on delivery" : ""
+  return `The payment window didn't open${known}. Try again${otherWay}.`
+}
+
 // What these say holds only while the hold runs: once it has run out, the dialog says what happened.
 const WHILE_HELD: readonly Step[] = ["opening", "paying", "closed"]
 
@@ -149,13 +161,13 @@ const OUTCOME_ID = "payment-outcome"
 
 /** Pay's progressive form while the store confirms a payment the window handed back. */
 const CONFIRMING = "Confirming payment"
-/** And while a shopper who came back to the checkout waits for the store to say whether they paid. */
+/** And while a shopper who left the window, or came back to the page, waits to hear whether they paid. */
 const CHECKING = "Checking payment"
 
 /**
  * How long the confirm after Razorpay's window may take before the payment-confirming page takes
- * over (ADR 0138): ten seconds, about as long as a person keeps their attention on a wait, and the
- * store's deadline for a read.
+ * over (ADR 0138), and the look for a payment before the page gives Pay back (ADR 0203): ten seconds,
+ * about as long as a person keeps their attention on a wait, and the store's deadline for a read.
  */
 const CONFIRM_WAIT_MS = 10_000
 
@@ -241,20 +253,20 @@ export type CheckoutFormProps = Readonly<{
  * delivery, which waits for it. The answer under the PIN field is for the PIN code typed now,
  * never for one the shopper has moved on from.
  *
- * Pay's answer holds the pieces (ADR 0137): it opens Razorpay's window for the hold's seconds, and
- * the hold bar counts them down at the top of the page while Pay names the deadline as its
- * description (hold-countdown.tsx). A closed window leaves the hold, and the next press of Pay
- * answers the same attempt with the same deadline. Once the window hands back a payment, Pay says
- * "Confirming payment" while the store confirms it, and the hold bar stays, its count stopped. A
- * placed order opens its page. A payment the store hasn't confirmed yet is never a failure: the
- * attempt's payment-confirming page takes the checkout's place and follows it until it is an
- * order (ADR 0138), when the confirm says it may still become one, gets no answer, meets a page
- * left open across a deploy, or is still out after ten seconds; without a connection, once the
- * browser is online again. A payment the attempt can't take gives Pay back, with what happens to
- * the money. A shopper who comes back to the page by Back may have paid meanwhile, so Pay waits, as
- * "Checking payment", until the store has drawn the page again (ADR 0196). The hold's life, its end and
- * its dialog are use-payment-hold.tsx's. While neither way to pay is open, the page says why for each, in
- * place of both (ADR 0204).
+ * Pay's answer holds the pieces (ADR 0137): it opens Razorpay's window for the hold's seconds, and the hold
+ * bar counts them down at the top of the page while Pay names the deadline as its description
+ * (hold-countdown.tsx). A closed window leaves the hold, and the next press of Pay answers the same attempt
+ * with the same deadline. Before the page says anything of a window that is gone, it asks the store whether
+ * anybody paid all the same, as in another tab, and what became of it opens (ADR 0203). Once the
+ * window hands back a payment, Pay says "Confirming payment" while the store confirms it, and the hold bar
+ * stays, its count stopped. A placed order opens its page. A payment the store hasn't confirmed yet is never
+ * a failure: the attempt's payment-confirming page takes the checkout's place and follows it until it is an
+ * order (ADR 0138), when the confirm says it may still become one, gets no answer, meets a page left open
+ * across a deploy, or is still out after ten seconds; without a connection, once the browser is online again.
+ * A payment the attempt can't take gives Pay back, with what happens to the money. A shopper who comes back
+ * to the page by Back may have paid meanwhile, so Pay waits, as "Checking payment", until the store has drawn
+ * the page again (ADR 0196). The hold's life, its end and its dialog are use-payment-hold.tsx's. While
+ * neither way to pay is open, the page says why for each, in place of both (ADR 0204).
  */
 export function CheckoutForm({
   defaults,
@@ -280,7 +292,7 @@ export function CheckoutForm({
   // opened here may have paid since. So a return has the store draw it again (ADR 0196).
   const [readAgain, setReadAgain] = useState<object | null>(null)
   const isReadAgain = useAnswerOfThisVisit(readAgain) !== null
-  const checking = Boolean(payment?.ok) && answer === null && !isReadAgain
+  const isBack = Boolean(payment?.ok) && answer === null && !isReadAgain
   const [step, setStep] = useState<Step>("ready")
   // A transition sends an error of the server's to the checkout's error page.
   const [, startTransition] = useTransition()
@@ -358,6 +370,10 @@ export function CheckoutForm({
     form,
     pay: button,
   })
+  // Pay is turned off while the store is asked whether they paid. Once the hold has run out the dialog
+  // offers to pay again, and that press looks for a payment by itself (ADR 0196).
+  const isAsking = step === "checking" && started !== null && !paymentHold.lapsed
+  const checking = isBack || isAsking
   // Pay's description: the hold's deadline while it runs.
   const holdSaid = paymentHold.holding && !paymentHold.lapsed ? HOLD_SENTENCE_ID : undefined
   const payDescribedBy = step === "changed" && !paying ? OUTCOME_ID : holdSaid
@@ -414,11 +430,17 @@ export function CheckoutForm({
     address: opens("address") || finished.address === null ? null : [finished.address],
   }
 
+  // A shopper who comes back from the window has the focus on the button (ADR 0194): as the store is asked
+  // about a window that is gone, and once the confirm of its payment gives Pay back. What the store says of a
+  // window that is gone leaves the focus where the shopper has it by then (ADR 0203).
+  const stepBefore = useRef<Step>("ready")
   useEffect(() => {
-    if (BACK.includes(step)) button.current?.focus()
+    const isConfirmed = step === "changed" && stepBefore.current === "confirming"
+    stepBefore.current = step
+    if (step === "checking" || isConfirmed) button.current?.focus()
   }, [step])
 
-  const said = step === "blocked" && !cashOffered ? `${BLOCKED}.` : WORDS[step]
+  const said = wordsOf(step, cashOffered)
   const words =
     (paying || started) && !(paymentHold.lapsed && WHILE_HELD.includes(step)) ? said : null
   // What stands under the button comes into view as it appears, since on a phone the button can be at the
@@ -492,16 +514,51 @@ export function CheckoutForm({
     })
   }
 
+  /**
+   * Razorpay's window is gone, and handed no payment back. The shopper may have paid all the same, so the
+   * store is asked before the page says so (ADR 0203). What became of a payment opens its own page, also when
+   * the answer comes after the wait.
+   */
+  function askStore(paying: Started, gone: "closed" | "blocked") {
+    const unknown = gone === "closed" ? "closed" : "unopened"
+    // An answer that comes once the shopper has pressed Pay again says nothing.
+    const say = (became: Step) =>
+      setStep((now) => (now === "checking" || now === unknown ? became : now))
+    setStep("checking")
+    const wait = window.setTimeout(() => say(unknown), CONFIRM_WAIT_MS)
+    startTransition(async () => {
+      try {
+        const became = await lookForPayment(paying.attempt.id)
+        if (became === "changed") paymentHold.paid(paying)
+        say(became === "changed" ? became : became === "unpaid" ? gone : unknown)
+      } catch (error) {
+        // The page of what became of the payment opens. Everything else is no answer: no connection, a page
+        // left open across a deploy, or the edge's word for a storefront that is starting again.
+        unstable_rethrow(error)
+        say(unknown)
+      } finally {
+        window.clearTimeout(wait)
+      }
+    })
+  }
+
   /** Opens Razorpay's window over the page. One that closes after a payment keeps its words. */
   const openWindow = useEffectEvent((paying: Started) => {
     setStep("paying")
+    let isPaid = false
     openRazorpay(
       paying.handoff,
       paying.attempt.seconds_left,
-      (claim) => finish(paying, claim),
-      () => setStep((now) => (now === "paying" ? "closed" : now))
+      (claim) => {
+        isPaid = true
+        finish(paying, claim)
+      },
+      () => {
+        if (!isPaid) askStore(paying, "closed")
+      }
     )
   })
+  const windowBlocked = useEffectEvent((paying: Started) => askStore(paying, "blocked"))
 
   // Paying online: the answer says what the window needs, once Razorpay's script is here. An answer
   // whose hold has no whole second left opens nothing, and runs out at once into the dialog.
@@ -511,7 +568,7 @@ export function CheckoutForm({
     void loadRazorpay().then((loaded) => {
       if (!current) return
       if (loaded) openWindow(started)
-      else setStep("blocked")
+      else windowBlocked(started)
     })
     return () => {
       current = false
@@ -562,7 +619,7 @@ export function CheckoutForm({
       aria-labelledby="checkout-heading"
       className="group/checkout flex flex-col gap-10"
     >
-      {checking ? <ReadAgain onRead={() => setReadAgain({})} /> : null}
+      {isBack ? <ReadAgain onRead={() => setReadAgain({})} /> : null}
       {listed ? (
         <ErrorSummary id={FORM} heading={listed.message} problems={problems} summaryRef={summary} />
       ) : null}

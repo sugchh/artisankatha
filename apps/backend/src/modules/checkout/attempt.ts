@@ -104,8 +104,8 @@ export function settleWindowEnd({
 /**
  * The deadline of an attempt after a try that made no order of it, from the attempt as the try found it
  * (ADR 0210). A try holds the pieces for as long as it may take. After it they are held until two minutes
- * past the deadline that the attempt was made with at the most, or until where the deadline stood, when a
- * visit of the job's had put it further.
+ * past the deadline that the attempt was made with at the most, or until where the deadline stood, when a try
+ * that broke off had left it further. A visit of the job's is a try like any other.
  */
 export function deadlineAfterTry(
   { created_at, expires_at }: Readonly<{ created_at: Date | string; expires_at: Date | string }>,
@@ -453,11 +453,12 @@ export const REFUND_ATTEMPT_STATUSES: readonly PaymentAttemptStatus[] = [
  * once it does (ADR 0190), and whether Razorpay has yet to take that refund (ADR 0200). An attempt that is
  * settling is becoming an order, and one that ended has nothing to pay, so neither opens Razorpay's window.
  * Nor does one that whoever asked found `paid` (ADR 0196), whatever its status: the answer says so until
- * there is the order.
+ * there is the order. One that was asked about while Razorpay was `unread` says that too, since it may be
+ * paid (ADR 0203).
  */
 export function attemptAnswer(
   attempt: AttemptSource,
-  { paid = false }: Readonly<{ paid?: boolean }> = {}
+  { paid = false, unread = false }: Readonly<{ paid?: boolean; unread?: boolean }> = {}
 ): PaymentAttemptDTO {
   const amount = paise(attempt.amount_paise)
   const orderId =
@@ -478,6 +479,7 @@ export function attemptAnswer(
       orderId && keyId ? { key_id: keyId, order_id: orderId, amount, currency: "INR" } : null,
     order: attempt.order_id ? { id: attempt.order_id } : null,
     ...(paid && !attempt.order_id && { paid }),
+    ...(unread && { unread }),
     ...(REFUND_ATTEMPT_STATUSES.includes(attempt.status) && {
       refund_reason: refundReasonOf(attempt.last_error),
     }),

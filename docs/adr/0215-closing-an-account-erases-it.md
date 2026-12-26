@@ -41,7 +41,8 @@ Found on 26 December 2026 by reading Medusa's code, and by looking for one shopp
 | The server's log and Sentry's reports                                               | the IP address in the log; ids in both                                      | go by themselves (ADRs 0147 and 0150)                                                |
 | The backups                                                                         | everything, as it was that night                                            | go by themselves: 30 days, and eight years for each month's first (ADR 0149)         |
 | Razorpay, Shiprocket and its couriers, Amazon                                       | what each was given for a payment, a parcel or an email                     | stays with them. The store makes no customer at Razorpay, so there is none to delete |
-| The mailbox, WhatsApp, and a file that Admin exported                               | what was written, and what the file has                                     | the operator deletes it by hand (`deploy/README.md`)                                 |
+| A list that Admin exported                                                          | what the list has                                                           | goes by itself within an hour (ADR 0214)                                             |
+| The mailbox, WhatsApp, and an export that the operator saved                        | what was written, and what the file has                                     | the operator deletes it by hand (`deploy/README.md`)                                 |
 
 - **Medusa leaves an address behind each time a bag gets another one** (2.23.1). No bag names the old row and nobody can read it, and nothing on it says whose it was. So every close deletes all of them.
 

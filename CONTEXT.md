@@ -106,6 +106,10 @@ _Avoid_: Receipt, invoice (an invoice is a GST record), order notification
 The email that tells the operator about a new order, sent once to the address the backend's `ORDER_ALERT_EMAIL` names: how it was paid and its total, the pieces, where they go, and the order in Admin. A cash order's alert says to confirm it by phone first.
 _Avoid_: Owner email, admin notification, new-order notification
 
+**Export**:
+The file that Admin makes of a list, of orders, pieces, customers or stock, and links in its notice. The backend keeps it for an hour, for a signed-in operator alone (ADR 0214).
+_Avoid_: Report, download, GST register (that one comes from the tax documents)
+
 **Follow-up**:
 Something the store owes once an order is placed, shipped, delivered, cancelled, refunded or returned: an email to its buyer, the order alert, a credit note, its cash recorded as paid, or its payment online recorded when a crash left it off the order (ADR 0168). Each is owed once, however often it is tried (ADR 0164).
 _Avoid_: Notification (that is the emails alone), side effect, event (what Medusa announces; a follow-up is what comes of it)

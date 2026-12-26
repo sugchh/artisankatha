@@ -302,6 +302,14 @@ describe("startPayment and the payment hold", () => {
     expect(client.fetch).not.toHaveBeenCalled()
   })
 
+  // Nobody asks the store after it, so it doesn't say that nothing is ordered (ADR 0203).
+  it("says of that Pay only that its window didn't open", async () => {
+    vi.mocked(headers).mockResolvedValueOnce(new Headers() as never)
+    expect(await startPayment(null, press(PAY))).toMatchObject({
+      message: "The payment window didn't open. Try again, or choose cash on delivery.",
+    })
+  })
+
   it("opens the order that Razorpay's webhook made before this press", async () => {
     client.fetch.mockResolvedValue({ ...attempt, status: "converted", order: { id: "order_9" } })
 

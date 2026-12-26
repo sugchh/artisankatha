@@ -21,7 +21,8 @@ import { settlePaymentAttemptWorkflow } from "../../../../../workflows/checkout/
 // refused as bad data. Nothing else the browser sent is trusted: settle reads the payment from
 // Razorpay itself, so a confirm may be asked again. The answer is the attempt: with its order once
 // converted, or as it stands while the payment hasn't reached Razorpay, so the checkout can say it
-// is checking.
+// is checking. It says when Razorpay couldn't be asked, since the checkout asks with no fields once its
+// payment window is gone, to hear whether anybody paid (ADR 0203).
 export async function POST(
   req: MedusaStoreRequest<PaymentAttemptConfirmBody>,
   res: MedusaResponse<PaymentAttemptDTO>
@@ -36,7 +37,7 @@ export async function POST(
   const { result } = await settlePaymentAttemptWorkflow(req.scope).run({
     input: { attempt_id: attempt.id, place_cod_order: true },
   })
-  res.json(attemptAnswer(result.attempt))
+  res.json(attemptAnswer(result.attempt, { unread: result.unread }))
 }
 
 /** Whether Razorpay's fields name the attempt's own order and carry the key secret's signature of it. */
