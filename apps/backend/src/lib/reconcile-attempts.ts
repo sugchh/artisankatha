@@ -25,11 +25,10 @@ import { reportFailure } from "./report"
 // browser, a lost webhook, a stopped process or a Razorpay outage left behind. It reads the
 // attempts that aren't finished, decides for each from its row and the clock whether this run is
 // one of its tiers and what the visit does (modules/checkout/reconcile.ts), and acts through the
-// workflows: settle; a pending refund read again; a refund Razorpay has no answer for, or refused, made
-// under its receipt (ADR 0200); the last look once an attempt's time is over, at those that had ended too
-// (ADR 0190);
-// then the end of the visit (lapsed, given up, or as it is). It also has settle make an order again that
-// its attempt names and that isn't there any more (ADR 0167). Each visit can run twice
+// workflows: settle; a pending refund read again; a refund that Razorpay has no answer for, or refused,
+// made under its receipt (ADR 0200); the last look once an attempt's time is over, at those that had ended
+// too (ADR 0190); then the end of the visit (lapsed, given up, or as it is). It also has settle make an
+// order again that its attempt names and that isn't there any more (ADR 0167). Each visit can run twice
 // and does nothing twice. A visit that fails is reported with the attempt's id and never stops
 // the run; it ends nothing, but its time is still written, so a failing attempt keeps to its tier.
 // One run at a time, under a lock that a second run, finding it held, leaves rather than waits

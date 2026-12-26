@@ -195,7 +195,9 @@ export async function refundUnlessFailed(
 ): Promise<GatewayRefund> {
   const { refund_id: known, refund_receipt: receipt, amount_paise } = attempt
   const stopOnceTaken = async (held: readonly RazorpayRefund[]) => {
-    const taken = held.find((one) => one.id === known || isTheRefundOf(receipt ?? "", one))
+    const isIts = (one: RazorpayRefund) =>
+      one.id === known || (receipt !== null && isTheRefundOf(receipt, one))
+    const taken = held.find(isIts)
     if (!taken && !known) return
     if (!taken) throw new RefundUnanswered()
     const made = standing(held)
