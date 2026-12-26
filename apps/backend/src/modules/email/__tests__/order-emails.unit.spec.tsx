@@ -403,6 +403,52 @@ describe("order-cancelled", () => {
     expect(went).not.toMatch(/everything you paid|by UPI/)
   })
 
+  // The store's own (ADR 0205): ₹250 of an order of ₹1,598 had gone back before it was cancelled.
+  it("names what went back earlier and what goes back now in its words and its preview line, and never that all of it is on its way", async () => {
+    const paid = { ...data.totals, total_paise: 159_800 }
+    const written = async (given: object) => {
+      const content = orderCancelled.compose(
+        orderCancelled.data.parse({ ...data, totals: paid, ...given })
+      )
+      const { subject, text, html } = await renderEmail(content, FRAME)
+      expect(`${subject} ${content.preheader} ${text} ${html}`).not.toMatch(/₹1,598|nothing to pay/)
+      return [content.preheader, text.replace(/\s+/g, " ")] as const
+    }
+    const both =
+      "Nothing will be sent. We sent back ₹250 earlier, and the other ₹1,348 goes back to the account you paid from."
+    const [started, went] = await written({ refund_paise: 159_800, earlier_paise: 25_000 })
+    expect(started).toBe(both)
+    expect(went).toContain(
+      "We've cancelled order AK-1042, so nothing will be sent. We sent back ₹250 earlier. We've started a refund of the other ₹1,348, back to the account you paid from. It should reach you within 5 to 7 working days."
+    )
+
+    const refused = { refund_paise: 25_000, earlier_paise: 25_000, owed_paise: 134_800 }
+    const [waiting, waits] = await written(refused)
+    expect(waiting).toBe(both)
+    expect(waits).toContain(
+      "We sent back ₹250 earlier. The refund of the other ₹1,348 hasn't started yet. It goes to the account you paid from. We'll email you as soon as it has started."
+    )
+
+    const [alone, only] = await written({ refund_paise: 25_000, earlier_paise: 25_000 })
+    expect(alone).toBe("Nothing will be sent. We sent back ₹250 earlier.")
+    expect(only).toContain("so nothing will be sent. We sent back ₹250 earlier.")
+  })
+
+  // An email's data stays on its row, and it can be sent again after a release (ADR 0139).
+  it("draws one whose data is from before it said what went earlier or what is owed, in the words of then", async () => {
+    for (const later of ["earlier_paise", "owed_paise", "by_upi_paise"]) {
+      expect(data).not.toHaveProperty(later)
+    }
+    const content = orderCancelled.compose(orderCancelled.data.parse(data))
+    expect(content.preheader).toBe(
+      "Nothing will be sent. Your ₹4,912.63 goes back to the account you paid from."
+    )
+    const { text } = await renderEmail(content, FRAME)
+    expect(text.replace(/\s+/g, " ")).toContain(
+      "We've started a refund of everything you paid, ₹4,912.63, back to the account you paid from. It should reach you within 5 to 7 working days."
+    )
+  })
+
   it("speaks of UPI to a shopper who paid in cash", async () => {
     const written = async (given: object) => {
       const cash = { ...data, payment_method: "cod", ...given }

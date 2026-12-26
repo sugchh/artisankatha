@@ -306,6 +306,10 @@ _Avoid_: Email address (one mailbox can have several), inbox, duplicate account,
 What the payments by Razorpay of a cancelled order have left to give back, since Razorpay refused the refund or couldn't be reached. The follow-up job tries it again for 30 days, and after that it waits for the operator's Refund. Order operations says how much it is, and which of the two is so (ADR 0200).
 _Avoid_: Waiting refund (the job sends none of those), outstanding (Medusa's own, of the whole order)
 
+**Earlier refund**:
+What had gone back of an order before it was cancelled. Cancel order writes it on the order just before, since nothing tells it from the cancellation's own refund afterwards. The cancelled email and the order's page name the two apart (ADR 0205).
+_Avoid_: Part refund (it can be all of the order), first refund (there can be several)
+
 **Waiting refund**:
 An order's refund that didn't go and that only the operator's press sends: one pressed in Admin that never reached Razorpay, or one that Razorpay took and the shopper's bank then failed. Order operations lists it, and Sentry tells of it each day until it has gone or the operator dismisses it. The first kind is over with its order's cancellation too. In code it is a `waiting_refund` row (ADR 0200).
 _Avoid_: Pending refund (Medusa's own, of which nobody knows yet whether it went), refused refund (Razorpay said no, and nothing waits), refund owed
