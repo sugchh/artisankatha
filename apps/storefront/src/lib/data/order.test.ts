@@ -1,11 +1,18 @@
 import { FetchError } from "@medusajs/js-sdk"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-import { readOrderToken } from "@/lib/medusa/cookies"
+import { sessionHeaders } from "@/lib/data/session"
+import { readCartId, readOrderToken, readSessionToken } from "@/lib/medusa/cookies"
 import { readStore } from "@/lib/medusa/request"
 import { medusa } from "@/lib/medusa/sdk"
+import { reportFailure } from "@/lib/report"
 
-import { readOrderInvoice, readOrderViewByToken, readOrderViewFromCookie } from "./order"
+import {
+  readLastOrder,
+  readOrderInvoice,
+  readOrderViewByToken,
+  readOrderViewFromCookie,
+} from "./order"
 
 // The order view's readers (04 E.2, E.4.8, E.4.9): the order a token names,
 // through the order-links route, for the order cookie's token on the pages
@@ -22,12 +29,18 @@ import { readOrderInvoice, readOrderViewByToken, readOrderViewFromCookie } from 
 
 // The server-only guard is empty here, as in the wrapper's own test.
 vi.mock("server-only", () => ({}))
-vi.mock("@/lib/medusa/cookies", () => ({ readOrderToken: vi.fn(), readSessionToken: vi.fn() }))
+vi.mock("@/lib/medusa/cookies", () => ({
+  readCartId: vi.fn(),
+  readOrderToken: vi.fn(),
+  readSessionToken: vi.fn(),
+}))
+vi.mock("@/lib/data/session", () => ({ sessionHeaders: vi.fn(async () => undefined) }))
 vi.mock("@/lib/medusa/request", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/medusa/request")>()),
   readStore: vi.fn(),
 }))
 vi.mock("@/lib/medusa/sdk", () => ({ medusa: vi.fn() }))
+vi.mock("@/lib/report", () => ({ reportFailure: vi.fn() }))
 
 const token = vi.mocked(readOrderToken)
 const store = vi.mocked(readStore)
@@ -142,5 +155,109 @@ describe("readOrderInvoice", () => {
     file.mockClear()
     expect(await readOrderInvoice("body.sig/x")).toBeNull()
     expect(file).not.toHaveBeenCalled()
+  })
+})
+
+// The store's own (ADR 0203): the order that the bag of this browser's cookie became, for the empty bag.
+describe("readLastOrder", () => {
+  const BAG = "cart_01KB2Z6X4Q8MJ3T5V7W9Y0A1C2"
+  const ORDER = "order_01KB2Z6X4Q8MJ3T5V7W9Y0A1C3"
+  const as = { authorization: "Bearer jwt" }
+  const notFound = new FetchError("not found", "Not Found", 404)
+
+  /** The backend's answers: what the bag became, and the order as its customer reads it. */
+  function answers(bag: unknown, order: unknown = view) {
+    store.mockImplementation(async (_schema, path) => {
+      const answer = path === `/store/carts/${BAG}/order` ? bag : order
+      if (answer instanceof Error) throw answer
+      return answer as never
+    })
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers({ now: new Date("2026-10-04T09:01:59.000Z"), toFake: ["Date"] })
+    vi.mocked(readCartId).mockResolvedValue(BAG)
+    vi.mocked(readSessionToken).mockResolvedValue("jwt")
+    vi.mocked(sessionHeaders).mockResolvedValue(as)
+    answers({ order: { id: ORDER } })
+    return () => vi.useRealTimers()
+  })
+
+  it("names the order that the bag became, with its page, and asks as the shopper", async () => {
+    expect(await readLastOrder()).toEqual({
+      sentence: "Your last order, AK-1042, is placed.",
+      href: `/order/confirmed/${ORDER}`,
+    })
+    expect(store.mock.calls.map(([, path, , headers]) => [path, headers])).toEqual([
+      [`/store/carts/${BAG}/order`, as],
+      [`/store/customers/me/orders/${ORDER}`, as],
+    ])
+  })
+
+  it("names it for 24 hours from when it was placed, and no longer", async () => {
+    for (const [now, isNamed] of [
+      ["2026-10-03T09:02:00.500Z", true],
+      ["2026-10-04T09:01:59.999Z", true],
+      ["2026-10-04T09:02:00.000Z", false],
+      ["2026-10-05T09:02:00.000Z", false],
+    ] as const) {
+      vi.setSystemTime(new Date(now))
+      expect((await readLastOrder()) !== null, now).toBe(isNamed)
+    }
+  })
+
+  it("doesn't call an order placed that won't reach its shopper: a cancelled one, or one whose parcel comes back", async () => {
+    for (const stage of ["cancelled", "returning", "returned"]) {
+      answers({ order: { id: ORDER } }, { ...view, stage })
+      expect(await readLastOrder(), stage).toBeNull()
+    }
+  })
+
+  it("asks nothing for a shopper who isn't signed in, or whose browser holds no bag", async () => {
+    vi.mocked(sessionHeaders).mockResolvedValueOnce(undefined)
+    expect(await readLastOrder()).toBeNull()
+    vi.mocked(readCartId).mockResolvedValueOnce(null)
+    expect(await readLastOrder()).toBeNull()
+    expect(store).not.toHaveBeenCalled()
+  })
+
+  it("names none for another shopper's bag, for a bag that is no order, and for an order that is another customer's", async () => {
+    for (const [bag, order] of [
+      [notFound],
+      [{ order: null }],
+      [{ order: { id: ORDER } }, notFound],
+    ]) {
+      answers(bag, order)
+      expect(await readLastOrder()).toBeNull()
+    }
+    expect(reportFailure).not.toHaveBeenCalled()
+  })
+
+  it("names none while the store can't say, and reports it, so the bag's page opens all the same", async () => {
+    const down = new FetchError("An unknown error occurred.", "", 500)
+    const busy = new FetchError("The request conflicted with another request.", "Conflict", 409)
+    for (const [bag, order] of [[down], [busy], [{ order: { id: ORDER } }, down]]) {
+      answers(bag, order)
+      expect(await readLastOrder()).toBeNull()
+    }
+    expect(vi.mocked(reportFailure).mock.calls).toEqual([
+      ["last_order_unread", down],
+      ["last_order_unread", busy],
+      ["last_order_unread", down],
+    ])
+  })
+
+  it("keeps the bag's page waiting for no longer than its bag may, whichever of the two reads is slow", async () => {
+    vi.useFakeTimers({ now: new Date("2026-10-03T10:00:00.000Z") })
+    const never = new Promise<never>(() => {})
+    for (const [bag, order] of [[never], [{ order: { id: ORDER } }, never]]) {
+      answers(bag, order)
+      const opened = vi.fn()
+      void readLastOrder().then(opened)
+      await vi.advanceTimersByTimeAsync(1_499)
+      expect(opened).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1)
+      expect(opened).toHaveBeenCalledExactlyOnceWith(null)
+    }
   })
 })

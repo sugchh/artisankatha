@@ -29,3 +29,28 @@ Considered:
 - The page left as it was once it says that the bag has changed. Rejected: it would go on showing the pieces and the total of a bag that this browser holds no more.
 
 The bag's id is in the page now, where only the cookie had it, and that cookie is closed to scripts. The id opens nothing by itself: a bag with a customer answers that customer's session alone (ADR 0098), and no script reads a session.
+
+## A shopper who comes back
+
+A browser that was closed before it showed the order still has the order's bag in its cookie, as when a shopper leaves at the bank. The bag's page then read "Your bag is empty", and nothing said that the order was placed.
+
+- **The empty bag names the last order for a day:** "Your last order, AK-1042, is placed.", with "See your order", which opens the order's page. The checkout sends a shopper with nothing to pay for to the bag, so opening either one says it.
+- **The store counts the day, from when the order was placed.** The cookie lives for 30 days. After the day the order is in Your orders, as ever.
+- **Only the bag that the browser names is asked about.** A browser with an open bag, whatever is in it, reads nothing of an earlier order. Neither does one that the checkout took to its order, since it forgot the bag then. The link forgets nothing, so the words stay for the day once it was followed.
+- **Only the shopper whose order it is reads of it.** The read of the bag's order and the read of the order each answer their own customer alone (ADRs 0098 and 0101). Another shopper in the same browser, and one whose order is another account's by now, read the empty bag as it always was. For a visitor who isn't signed in the store asks nothing. After Sign out the bag is forgotten, and Back asks the store for the page again.
+- **An order that won't reach its shopper isn't called placed:** one that was cancelled, or whose parcel comes back. Its own page and its emails say what became of it.
+- **Sign in keeps a bag that is an order of the shopper who signs in.** Until now it forgot the bag. A shopper whose session had ended, and who signed in from the checkout, then found the bag empty and no word of the order.
+- **The page never waits long for it.** While the store can't say, or takes more than a second and a half, as while something else has the bag, the empty bag opens without the words, and the next visit has them. A read that fails is reported as `last_order_unread`.
+
+How it is built: `readLastOrder` in `lib/data/order.ts` asks `GET /store/carts/:id/order` which order the cookie's bag became, and then reads that order as its page does. The bag's page asks it only when the browser has no open bag, so a bag with pieces costs what it did. `lastOrderSentence` in `lib/order.ts` holds the day and the words.
+
+`last-order.spec.ts` has it in a browser: one closed on a paid bag, which comes back to the bag and to the checkout, follows the link, and comes back once more two days after the order; a new bag; a session that ended, and the sign-in after it; and another shopper, a visitor, and Back after Sign out. Each failed first. The end of the day went red on a copy that names the order for three days, and the part about another shopper on a copy where neither read checks its customer. `order.test.ts` beside `lib/data/order.ts` has the edges of the day, the stages, the reads that answer nobody, and the wait.
+
+On a store with the real Razorpay in test mode, 26 December 2026, the checkout's page was closed at the demo bank before the payment, and the browser after it. The store heard nothing, and its own job made AK-1001 about three minutes later. Then the shopper came back: the bag and the checkout each said that AK-1001 is placed, and the link opened it. In the same browser another shopper, a visitor, and Back after Sign out read the empty bag alone, and so did the shopper once the order was two days old. The two reads took the backend 19 ms and 55 ms.
+
+Considered:
+
+- The order's id or its number in a cookie of its own. Rejected: it would tell whoever has the browser next of the order, and it would need a rule of its own for whose it is.
+- The bag's page opens the order by itself. Rejected: the shopper asked for the bag, and couldn't reach it for a day.
+- The number and the time in the answer of the bag's order, for one read fewer. Rejected: what an order's customer may read of it would then stand in two places, and few visits need it.
+- The words for as long as the cookie lives. Rejected: weeks later they answer nothing that a shopper asks.
