@@ -105,6 +105,7 @@ export {
   type SignInBodyOutput,
 } from "./contracts/password"
 export {
+  BagOrderResponse,
   COD_TURNSTILE_ACTION,
   PaymentAttemptBody,
   PaymentAttemptConfirmBody,
@@ -113,6 +114,7 @@ export {
   SIGNATURE_REFUSED,
   TURNSTILE_TOKEN_HEADER,
   attemptNotFound,
+  type BagOrderDTO,
   type PaymentAttemptDTO,
   type RazorpayCheckoutOptions,
 } from "./contracts/payment-attempt"
