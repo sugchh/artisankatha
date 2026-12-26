@@ -1,17 +1,18 @@
 import { RAZORPAY, paise } from "@artisankatha/shared"
 
-import { inWords, noteDoubts, refuseUnmeant, type Doubt } from "../refund-meant"
+import { now, overrideClock } from "../clock"
+import { RefundUnmeant, inWords, noteDoubts, refuseUnmeant, type Doubt } from "../refund-meant"
 
-/** Redis's sets, as the module writes and reads them. */
-const mockSets = new Map<string, Set<string>>()
+/** Redis's hashes, as the module writes and reads them. */
+const mockHashes = new Map<string, Record<string, string>>()
 jest.mock("../redis", () => ({
   redisClient: () => ({
-    smembers: async (key: string) => [...(mockSets.get(key) ?? [])],
+    hgetall: async (key: string) => ({ ...mockHashes.get(key) }),
     multi: () => {
       const writes: (() => void)[] = []
       const chain = {
-        sadd: (key: string, ...members: string[]) => {
-          writes.push(() => mockSets.set(key, new Set([...(mockSets.get(key) ?? []), ...members])))
+        hsetnx: (key: string, field: string, value: string) => {
+          writes.push(() => mockHashes.set(key, { [field]: value, ...mockHashes.get(key) }))
           return chain
         },
         pexpire: () => chain,
@@ -28,14 +29,27 @@ const payment = { id: "pay_1", provider_id: RAZORPAY, captures: [{ amount: 1598 
 const REASON = "refr_1"
 
 describe("refuseUnmeant", () => {
-  beforeEach(() => mockSets.clear())
+  let restoreClock: () => void = () => {}
+  beforeAll(() => {
+    // Each look at the clock is a second after the one before it.
+    let at = Date.parse("2026-12-25T09:00:00Z")
+    restoreClock = overrideClock(() => new Date((at += 1000)))
+  })
+  beforeEach(() => mockHashes.clear())
+  afterAll(() => restoreClock())
 
-  /** What a press reads, or that it goes. */
-  const press = (reason: string | undefined, ...doubts: Doubt[]) =>
-    refuseUnmeant(payment, paise(50_000), reason, doubts).then(
-      () => "goes",
-      (error: Error) => error.message
+  /** The refusal of a press that began at some time, or null when it goes. */
+  const refusalOf = (began: Date, reason: string | undefined, doubts: readonly Doubt[]) =>
+    refuseUnmeant(payment, paise(50_000), { reason, began }, doubts).then(
+      () => null,
+      (error: RefundUnmeant) => error
     )
+  /** What a press reads, or that it goes. */
+  const press = async (reason: string | undefined, ...doubts: Doubt[]) => {
+    const refusal = await refusalOf(now(), reason, doubts)
+    await refusal?.noted()
+    return refusal?.message ?? "goes"
+  }
   const both =
     "Nothing was sent. It is late. It is large. If you mean it all the same, choose a refund reason and press Refund again."
 
@@ -53,6 +67,26 @@ describe("refuseUnmeant", () => {
     await press(undefined, late)
     expect(await press(REASON, late, large)).toBe(both)
     expect(await press(REASON, large)).toBe("goes")
+  })
+
+  it("asks a press that was under way when another was asked, and a later one goes", async () => {
+    const [first, second] = [now(), now()]
+    const asked = await refusalOf(first, REASON, [late])
+    await asked!.noted()
+    expect((await refusalOf(second, REASON, [late]))!.message).toBe(asked!.message)
+    expect(await press(REASON, late)).toBe("goes")
+  })
+
+  it("counts from the first time that the operator read of a doubt", async () => {
+    await press(undefined, late)
+    const again = now()
+    await press(undefined, late)
+    expect(await refusalOf(again, REASON, [late])).toBeNull()
+  })
+
+  it("asks again when nobody read the answer", async () => {
+    await refusalOf(now(), REASON, [late])
+    expect(await refusalOf(now(), REASON, [late])).toBeInstanceOf(RefundUnmeant)
   })
 
   it("takes what another refusal told the operator of for read", async () => {

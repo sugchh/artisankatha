@@ -16,8 +16,15 @@ export const RecordedRefund = z.object({
   amount: z.number().int(),
   status: z.string(),
   utr_or_arn: z.string().nullable(),
+  /** When Razorpay made it, in seconds, by its own clock. */
+  created_at: z.number().optional(),
   /** When a press of Admin's Refund was answered about it, if one was (lib/order-refunds.ts). */
   told_at: z.string().optional(),
+  /**
+   * The amounts, in paise, that a press is asked about since that answer was in words. They stay until the
+   * operator sends another on purpose (`heldFor`, lib/refund-work.ts).
+   */
+  held_for: z.array(z.number().int()).optional(),
 })
 
 export type RecordedRefund = z.infer<typeof RecordedRefund>
