@@ -467,6 +467,21 @@ medusaIntegrationTestRunner({
         expect(await tablesWith(everythingOf(who))).toEqual([])
       })
 
+      it("erases one that Google wrote with capitals, and leaves one whose email only looks the same", async () => {
+        const who = newShopper()
+        const email = who.email.replace(".", "_")
+        const { id } = await open({ ...who, email })
+        const [capitals, another] = [email.replace("r", "R"), email.replace("_", "x")]
+        for (const one of [email, capitals, another]) await callbackOf({ ...who, email: one })
+
+        expect((await close(id)).status).toBe(200)
+
+        const { rows } = await dbConnection.raw(
+          "select user_metadata ->> 'email' as email from provider_identity where provider = 'google'"
+        )
+        expect(rows).toEqual([{ email: another }])
+      })
+
       it("leaves a sign-in that an Admin user has as well to that user, and ends the shopper's", async () => {
         const { as, id } = await open(newShopper())
         const auth = container.resolve(Modules.AUTH)

@@ -1,3 +1,4 @@
+import { normalizeEmail } from "@artisankatha/shared"
 import type { AuthIdentityDTO, MedusaContainer } from "@medusajs/framework/types"
 import { Modules } from "@medusajs/framework/utils"
 import { StepResponse, createStep } from "@medusajs/framework/workflows-sdk"
@@ -39,11 +40,17 @@ async function readSignIns(
     customerIds.map((customer_id) => auth.listAuthIdentities({ app_metadata: { customer_id } }))
   )
   if (!email) return named.flat()
-  const logins = await Promise.all([
+  // Google's own spelling of an email can have capitals, which the pattern finds. An email's `_` and `%` are
+  // no signs of a pattern here, and the sign-ins that it finds are compared once more, whole.
+  const spelled = { $ilike: email.replace(/[\\%_]/g, "\\$&") }
+  const [passwords, googles] = await Promise.all([
     auth.listProviderIdentities({ provider: "emailpass", entity_id: email }),
-    auth.listProviderIdentities({ provider: "google", user_metadata: { email } }),
+    auth.listProviderIdentities({ provider: "google", user_metadata: { email: spelled } }),
   ])
-  const ids = logins.flat().flatMap(({ auth_identity_id }) => auth_identity_id ?? [])
+  const same = googles.filter(({ user_metadata }) => {
+    return normalizeEmail(String(user_metadata?.email)) === normalizeEmail(email)
+  })
+  const ids = [...passwords, ...same].flatMap(({ auth_identity_id }) => auth_identity_id ?? [])
   const holding = ids.length > 0 ? await auth.listAuthIdentities({ id: ids }) : []
   const nobodys = holding.filter(
     ({ app_metadata }) => !app_metadata?.customer_id && !app_metadata?.user_id
