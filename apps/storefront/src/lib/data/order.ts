@@ -71,8 +71,9 @@ export async function readLastOrder(): Promise<LastOrder | null> {
 /** Both reads answer the shopper whose bag and whose order it is, and nobody else (ADRs 0098 and 0101). */
 async function lastOrderOf(cartId: string, as: Bearer): Promise<LastOrder | null> {
   const { order } = await readBagOrder(cartId, as)
-  const view = order && (await readOrderView(order.id))
-  if (!order || !view || view === SIGNED_OUT) return null
+  if (!order) return null
+  const view = await readOrderView(order.id)
+  if (!view || view === SIGNED_OUT) return null
   const sentence = lastOrderSentence(view, new Date())
   return sentence === null ? null : { sentence, href: orderPagePath(order.id) }
 }
