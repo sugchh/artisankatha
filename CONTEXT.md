@@ -346,6 +346,10 @@ _Avoid_: Processing screen, payment failed
 A shopper's registered identity. The checkout needs one, and browsing and the bag don't. Every order belongs to the account that placed it.
 _Avoid_: User, login, profile
 
+**Closed account**:
+A customer account that the operator ended with Delete in Admin. Who the shopper is and every way they sign in are erased for good. The orders stay whole, with their invoices and emails, and one row says that the account was closed and names nobody. In code it is a `closed_account` row of the accounts module (ADR 0215).
+_Avoid_: Deleted account, disabled account, anonymised account
+
 **Paise**:
 The unit the store's code counts money in: ₹1 is 100 paise, always a whole number. Medusa counts in rupees, and `toPaise` crosses over.
 _Avoid_: A rupee amount with decimals in code

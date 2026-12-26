@@ -2,7 +2,9 @@ import { FetchError } from "@medusajs/js-sdk"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { readBag } from "@/lib/data/bag"
+import { clearSessionToken } from "@/lib/medusa/cookies"
 import { readStore } from "@/lib/medusa/request"
+import { reportFailure } from "@/lib/report"
 
 import { lookupDeliveryPin } from "./checkout"
 
@@ -14,11 +16,18 @@ import { lookupDeliveryPin } from "./checkout"
 
 vi.mock("server-only", () => ({}))
 vi.mock("next/cache", () => ({ refresh: vi.fn() }))
+vi.mock("next/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/navigation")>()),
+  redirect: vi.fn((path: string) => {
+    throw new Error(`NEXT_REDIRECT;${path}`)
+  }),
+}))
 vi.mock("@/lib/data/bag", () => ({ readBag: vi.fn() }))
 vi.mock("@/lib/data/session", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/data/session")>()),
   sessionHeaders: vi.fn(async () => ({ authorization: "Bearer a-token" })),
 }))
+vi.mock("@/lib/medusa/cookies", () => ({ clearSessionToken: vi.fn() }))
 vi.mock("@/lib/report", () => ({ reportFailure: vi.fn() }))
 vi.mock("@/lib/medusa/request", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/medusa/request")>()),
@@ -34,6 +43,7 @@ const form = (fields: Record<string, string>) => {
 
 beforeEach(() => {
   vi.mocked(readStore).mockReset()
+  vi.mocked(reportFailure).mockClear()
   vi.mocked(readBag).mockResolvedValue({
     id: "cart_1",
     lines: [],
@@ -109,6 +119,17 @@ describe("lookupDeliveryPin", () => {
       pincode: "700029",
     })
     expect(readStore).not.toHaveBeenCalled()
+  })
+
+  it("drops a session that is over, and sends its shopper to Sign in and back", async () => {
+    const ended = new FetchError("Unauthorized", "Unauthorized", 401)
+    const lookUp = () => lookupDeliveryPin(null, form({ postal_code: "700029", provider: "cod" }))
+    vi.mocked(readBag).mockRejectedValueOnce(ended)
+    await expect(lookUp()).rejects.toThrow("NEXT_REDIRECT;/login?session=ended&next=%2Fcheckout")
+    vi.mocked(readStore).mockRejectedValueOnce(ended)
+    await expect(lookUp()).rejects.toThrow("NEXT_REDIRECT;/login?session=ended&next=%2Fcheckout")
+    expect(clearSessionToken).toHaveBeenCalledTimes(2)
+    expect(reportFailure).not.toHaveBeenCalled()
   })
 
   it("answers a route that fails, as a wrong courier password makes it, with the plain retry and the PIN kept", async () => {

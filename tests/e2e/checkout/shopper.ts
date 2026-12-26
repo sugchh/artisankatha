@@ -153,6 +153,14 @@ export async function shopperOf(request: APIRequestContext, piece: string) {
       }
       return new Date(attempts[0]!.expires_at)
     },
+    /** Has the store give up the payment that is open for a bag, as its job does a day after nobody paid. */
+    async endPayment(cartId: string) {
+      const ended = "status = 'expired', end_reason = 'abandoned'"
+      await changeRowsOf(
+        [cartId],
+        (named) => `UPDATE payment_attempt SET ${ended} WHERE cart_id IN (${named})`
+      )
+    },
     /** A press of Pay that nobody pays, so many minutes ago by the backend's clock. */
     async unpaidHold(minutes = 90) {
       const { id, total } = await bag(1)

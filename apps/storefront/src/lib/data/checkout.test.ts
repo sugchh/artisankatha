@@ -1,3 +1,4 @@
+import { FetchError } from "@medusajs/js-sdk"
 import { headers } from "next/headers"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -52,5 +53,13 @@ describe("readCheckout", () => {
   it("is nobody's without a customer", async () => {
     vi.mocked(readCustomer).mockResolvedValueOnce(null)
     expect(await readCheckout("today")).toBeNull()
+  })
+
+  it("is nobody's once the session is over, whose bag Medusa refuses too", async () => {
+    vi.mocked(readCustomer).mockResolvedValue(null)
+    vi.mocked(openCart).mockRejectedValueOnce(new FetchError("Unauthorized", "Unauthorized", 401))
+    expect(await readCheckout("today")).toBeNull()
+    vi.mocked(openCart).mockRejectedValueOnce(new TypeError("fetch failed"))
+    await expect(readCheckout("today")).rejects.toThrow("fetch failed")
   })
 })

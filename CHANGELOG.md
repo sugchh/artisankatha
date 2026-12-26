@@ -32,6 +32,7 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 - Refund in Admin names a refund that went: after an answer in words that said so, the next press for the same amount sends nothing and gives that refund's amount and when Razorpay made it. To send another, choose a refund reason and press Refund again. Another amount goes as before.
 - A refund of an order goes at Razorpay's normal speed, and its emails say that it takes 5 to 7 working days. A payment that made no order still goes back at instant speed, where the shopper's bank can take it.
 - A list that you export in Admin, of orders, pieces, customers or stock, is for Admin alone. The browser saves it from Admin's notice while you are signed in, for an hour. After that, or once a release has restarted the store, export it again.
+- Delete on a customer in Admin closes the account for good: it erases the shopper's name, email, mobile number and addresses, their bags' too, and every way they sign in. A browser that was signed in is signed out at its next page. Orders and invoices stay as they are, and an order on its way still arrives, can be refunded and sends its emails. While a payment of theirs is open, could still arrive or is going back, Admin says so and deletes nothing. When Delete stops halfway, press it again. `deploy/README.md` says what else to delete by hand.
 
 ### Fixed
 
@@ -148,6 +149,7 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 - A shopper whose browser was closed before it showed the order, as at the bank, reads "Your last order, AK-1042, is placed." with a link to it when they come back to the bag or the checkout, for a day after the order. Until now they read "Your bag is empty", and nothing about the order. Nobody else reads it in that browser: not another shopper, and nobody who isn't signed in.
 - A shopper who looks at another page from the checkout, an address's form or Sign in finds what they typed there at Back, also after a Pay, a save or a sign-in that was refused, and reads the old refusal no more. No page that was left holds a password, on Sign in, on Create an account or where a new one is chosen. Each of these forms, Create an account, Forgot your password and Your details is one shopper's alone: when another signs in on the same browser, it has nothing of the one before.
 - Sign in and Register know Facebook's browser on an iPhone by both of the names that it gives itself, and say there that Google sign-in doesn't work and to use an email. Until now they offered Continue with Google under one of the two.
+- A browser whose session is over, as after a new password was set on another phone, opens every page. Until now a piece's page and the bag showed the error page there, and Add to bag failed at each press, until the shopper opened their account. The bag, the checkout and a press on either now ask for a sign-in and come back to it, and the other pages read as for any visitor.
 
 ### Removed
 

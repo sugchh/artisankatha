@@ -9,6 +9,7 @@ import { readCustomer, readSavedAddresses, type Customer } from "@/lib/data/acco
 import { openCart, type CartPath } from "@/lib/data/bag"
 import { handlesOf, readPiecesByHandle } from "@/lib/data/bag-lines"
 import { regionId } from "@/lib/data/pieces"
+import { noneOnceEnded } from "@/lib/ended-session"
 import { readStore, storePath } from "@/lib/medusa/request"
 import { toPayments, type Payment } from "@/lib/payment"
 import type { PieceFacts } from "@/lib/piece"
@@ -56,7 +57,10 @@ export type Checkout = Readonly<{
 export async function readCheckout(asOf: "today" | "press" = "today"): Promise<Checkout | null> {
   const payment = asOf === "press" || !(await headers()).has("next-action")
   // Three reads that don't wait for each other.
-  const cartRead = openCart(OWNER_AND_ADDRESS, { payment })
+  const cartRead = openCart(OWNER_AND_ADDRESS, { payment }).catch(
+    // The customer's read says the same of a session that is over: nobody is signed in.
+    (error: unknown) => noneOnceEnded(error) ?? { cart: null, paidAttempt: null }
+  )
   const reads = [readCustomer(), cartRead, readSavedAddresses()] as const
   const [customer, { cart, paidAttempt }, saved] = await Promise.all(reads)
   if (!customer) return null

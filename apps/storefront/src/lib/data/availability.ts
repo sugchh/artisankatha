@@ -3,7 +3,7 @@ import { connection } from "next/server"
 
 import { sessionHeaders } from "@/lib/data/session"
 import { readCartId } from "@/lib/medusa/cookies"
-import { isNotFound, readStore, storePath } from "@/lib/medusa/request"
+import { isNotFound, isUnauthorized, readStore, storePath } from "@/lib/medusa/request"
 import type { LiveStock } from "@/lib/piece"
 import { reportFailure } from "@/lib/report"
 
@@ -29,7 +29,7 @@ async function askRoute(variantIds: readonly string[], cartId: string | null): P
  * Each variant's state and count as the viewer sees them now, from the store's own GET
  * /store/availability (ADR 0137), read at each request and never cached. With the viewer's bag the
  * read carries their token, since a bag with a customer answers that customer alone (ADR 0098); a
- * bag the route refuses, as when the cookie outlived the session, reads as none. A variant past the
+ * bag the route refuses, as when the cookie or the session outlived what it names, reads as none. A variant past the
  * route's 48, one the answer leaves out, and every one when the read fails, which is reported, has
  * no read: it falls back to the catalogue's own answer, and the stall decides at the press.
  */
@@ -45,7 +45,7 @@ export async function readAvailability(
     try {
       return await askRoute(asked, cartId)
     } catch (error) {
-      if (cartId === null || !isNotFound(error)) throw error
+      if (cartId === null || !(isNotFound(error) || isUnauthorized(error))) throw error
       return await askRoute(asked, null)
     }
   } catch (error) {

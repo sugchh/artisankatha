@@ -26,6 +26,7 @@ import { readOnlineClosed } from "@/lib/data/online-payment"
 import { readSavedPinAnswer } from "@/lib/data/saved-pin"
 import { readPauseNotice } from "@/lib/data/storefront"
 import { formatFee, orderTotal } from "@/lib/delivery"
+import { noneOnceEnded } from "@/lib/ended-session"
 import { env } from "@/lib/env"
 import { payingInside } from "@/lib/in-app-browser"
 import { pageContainer, tallSmallLink } from "@/lib/layout"
@@ -46,7 +47,7 @@ export default async function CheckoutPage() {
   // Five reads. The delivery's alone waits for another: the bag comes to today's prices as it is read,
   // and the delivery's price follows from them (ADR 0194).
   const opened = readCheckout("today")
-  const deliveryAfter = opened.then(() => readDelivery())
+  const deliveryAfter = opened.then(() => readDelivery()).catch(noneOnceEnded)
   const reads = [opened, deliveryAfter, readPayments(), readPauseNotice()] as const
   const [checkout, delivery, payments, pauseNotice, closed] = await Promise.all([
     ...reads,

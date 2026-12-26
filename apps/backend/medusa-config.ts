@@ -226,6 +226,8 @@ module.exports = defineConfig({
     // The store's own refunds module: the refunds that wait for the operator (ADR 0200). No setting
     // either.
     { resolve: "./src/modules/refunds" },
+    // The store's own accounts module: the accounts that were closed (ADR 0215). No setting either.
+    { resolve: "./src/modules/accounts" },
     { resolve: "@medusajs/medusa/fulfillment", options: { providers: [shiprocket] } },
     { resolve: "@medusajs/medusa/payment", options: { providers: [cod, ...razorpay] } },
     { resolve: "@medusajs/medusa/tax", options: { providers: [gst] } },

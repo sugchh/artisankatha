@@ -795,3 +795,20 @@ describe("startPayment and the payment hold", () => {
     })
   })
 })
+
+// The store's own (ADR 0215): the account was closed, or its password saved, as the shopper pressed Pay.
+describe("a press whose session ends on its way", () => {
+  it("goes to Sign in and back to the checkout, wherever Medusa refuses it", async () => {
+    const ended = () => new FetchError("Unauthorized", "Unauthorized", 401)
+    const refused = [
+      () => vi.mocked(transferBag).mockRejectedValueOnce(ended()),
+      () => cart.update.mockRejectedValueOnce(ended()),
+      () => cart.addShippingMethod.mockRejectedValueOnce(ended()),
+      () => client.fetch.mockRejectedValueOnce(ended()),
+    ]
+    for (const refuse of refused) {
+      refuse()
+      await expect(startPayment(null, press(PAY))).rejects.toThrow("/login?next=%2Fcheckout")
+    }
+  })
+})

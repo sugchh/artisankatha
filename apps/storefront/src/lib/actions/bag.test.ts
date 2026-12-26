@@ -9,7 +9,7 @@ import { deliveryOf } from "@/lib/data/delivery"
 import { readPiece } from "@/lib/data/pieces"
 import { readSession, sessionHeaders } from "@/lib/data/session"
 import { readPauseNotice } from "@/lib/data/storefront"
-import { writeCartId } from "@/lib/medusa/cookies"
+import { clearSessionToken, writeCartId } from "@/lib/medusa/cookies"
 import type { PieceDetail } from "@/lib/piece"
 import { customerMessage, toPaise } from "@artisankatha/shared"
 
@@ -62,7 +62,7 @@ vi.mock("@/lib/data/session", () => ({
   readSession: vi.fn(async () => null),
   sessionHeaders: vi.fn(async () => undefined),
 }))
-vi.mock("@/lib/medusa/cookies", () => ({ writeCartId: vi.fn() }))
+vi.mock("@/lib/medusa/cookies", () => ({ writeCartId: vi.fn(), clearSessionToken: vi.fn() }))
 vi.mock("@/lib/medusa/sdk", () => ({ medusa: () => ({ store: { cart } }) }))
 
 const piece = vi.mocked(readPiece)
@@ -910,5 +910,38 @@ describe("updateBag", () => {
     expect(cart.deleteLineItem).toHaveBeenCalledTimes(1)
     await expect(updateBag(null, fixes(["line_9", "0"]))).rejects.toThrow("NEXT_REDIRECT;/bag")
     expect(redirect).toHaveBeenCalledTimes(2)
+  })
+})
+
+// The store's own (ADR 0215): the account was closed, or its password saved on another phone, while this
+// browser kept its session. Its bag needs the shopper, so a press goes to Sign in and back.
+describe("a press once the session is over", () => {
+  const ended = new FetchError("Unauthorized", "Unauthorized", 401)
+  const logged = vi.spyOn(console, "error").mockImplementation(() => {})
+  const held = toBag(StoreCart.parse(answer("cart_open", 2).cart))
+  const lines = (quantity: string) => form({ line: "line_1", quantity })
+
+  it("on Add to bag drops the session and goes to Sign in, and back to the piece", async () => {
+    const back = `NEXT_REDIRECT;/login?session=ended&next=%2Fproducts%2F${DIARY.handle}`
+    bag.mockRejectedValueOnce(ended)
+    await expect(addToBag(null, diary)).rejects.toThrow(back)
+    cart.create.mockRejectedValueOnce(ended)
+    await expect(addToBag(null, diary)).rejects.toThrow(back)
+    expect(clearSessionToken).toHaveBeenCalledTimes(2)
+    expect(writeCartId).not.toHaveBeenCalled()
+    expect(logged).not.toHaveBeenCalled()
+  })
+
+  it("on a line of the bag, or Update my bag, goes the same way and back to the bag", async () => {
+    const back = "NEXT_REDIRECT;/login?session=ended&next=%2Fbag"
+    for (const press of [changeBagLine, updateBag]) {
+      bag.mockRejectedValueOnce(ended)
+      await expect(press(null, lines("1"))).rejects.toThrow(back)
+      bag.mockResolvedValueOnce(held)
+      cart.updateLineItem.mockRejectedValueOnce(ended)
+      await expect(press(null, lines("1"))).rejects.toThrow(back)
+    }
+    expect(clearSessionToken).toHaveBeenCalledTimes(4)
+    expect(logged).not.toHaveBeenCalled()
   })
 })

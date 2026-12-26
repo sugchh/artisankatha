@@ -31,6 +31,7 @@ import type LogisticsModuleService from "../modules/logistics/service"
 import { currentShipment, type ParcelShipmentRow } from "../modules/logistics/shipping"
 import type { CashOrder, CashParcels, CashPayment } from "./cash-owed"
 import { now } from "./clock"
+import { closedOfMailbox } from "./closed-accounts"
 import { Refusal } from "./errors"
 import { accountsOfMailbox } from "./mailbox"
 import { PAYMENT_METHOD_FIELDS, payingPayments } from "./order-view"
@@ -63,6 +64,9 @@ export type PayPress = Readonly<{
   phone: string
 }>
 
+/** The lock of a mailbox, by its hash (`mailboxKey`), which its payment limits are counted under. */
+export const mailboxLock = (mailbox: string) => `hold-allowance:${mailbox}`
+
 /**
  * The locks a press is counted under: its mailbox's, and for a cash order that of the mobile number it
  * goes to, since two shoppers can order to one number at once. A lock's name is a key in Redis, so the
@@ -75,7 +79,7 @@ export function payLockKeys({
   input: Pick<PayPress, "provider">
   fresh: Pick<PayPress, "phone"> & Readonly<{ mailbox: string }>
 }>): string[] {
-  const mailbox = `hold-allowance:${fresh.mailbox}`
+  const mailbox = mailboxLock(fresh.mailbox)
   const number = input.provider === "cod" ? normalizeIndianMobile(fresh.phone) : null
   if (!number) return [mailbox]
   return [mailbox, `cash-orders:${createHash("sha256").update(number).digest("hex")}`]
@@ -87,8 +91,11 @@ export async function refusePastLimits(container: MedusaContainer, press: PayPre
   if (provider === "razorpay" && !fitsOneOnlineOrder(press.pieces)) {
     throw new Refusal("too_many_pieces")
   }
-  const { let_through, accounts } = await readShopper(container, customer_id)
-  if (let_through) return
+  const shopper = await readShopper(container, customer_id)
+  // Closed while the press was on its way (ADR 0215).
+  if (!shopper.stands) throw new Refusal("sign_in_required")
+  if (shopper.let_through) return
+  const { accounts } = shopper
   const at = now()
   const day = await readDay(container, at)
   const attempts = day.filter((one) => one.cart_id === cart_id || isOf(accounts, one))
@@ -100,7 +107,7 @@ export async function refusePastLimits(container: MedusaContainer, press: PayPre
   const reached: ToldKind[] = limitsReached({ provider, attempts, cash_orders }, at)
   if (reached.length === 0 && back >= PARCELS_BACK.told_from) reached.push("parcels_back")
   await Promise.all(
-    reached.map((kind) => tellOnce(container, kind, { customer_id, accounts }, back))
+    reached.map((kind) => tellOnce(container, kind, { ...shopper, customer_id }, back))
   )
 
   if (provider === "cod") {
@@ -158,10 +165,14 @@ export async function isCashFull(container: MedusaContainer, customerId: string)
 
 /** An account as the limits have it. */
 type Shopper = Readonly<{
+  /** Whether it is an account: one that is being closed, or was, isn't. */
+  stands: boolean
   /** Whether the operator let this account through. It excuses no other account of its mailbox. */
   let_through: boolean
-  /** The accounts that count together with it, itself among them (ADR 0210). */
+  /** The accounts that count together with it, itself among them (ADR 0210), the closed ones too (ADR 0215). */
   accounts: readonly string[]
+  /** Which of them were closed. */
+  closed: readonly string[]
 }>
 
 async function readShopper(container: MedusaContainer, customerId: string): Promise<Shopper> {
@@ -176,9 +187,16 @@ async function readShopper(container: MedusaContainer, customerId: string): Prom
   }>
   const wanted = NO_LIMITS_GROUP.toLowerCase()
   const let_through = (groups ?? []).some((group) => group?.name?.trim().toLowerCase() === wanted)
-  const found = email ? await accountsOfMailbox(container, email) : []
-  // The account itself counts, whatever its email.
-  return { let_through, accounts: [...new Set([...found, customerId])] }
+  const [found, closed] = email
+    ? await Promise.all([accountsOfMailbox(container, email), closedOfMailbox(container, email)])
+    : [[], []]
+  return {
+    stands: Boolean(email) && !closed.includes(customerId),
+    let_through,
+    // The account itself counts, whatever its email. The oldest is the first.
+    accounts: [...new Set([...found, ...closed, customerId])].sort(),
+    closed,
+  }
 }
 
 /** Whether an attempt or an order is of one of these accounts. */
@@ -379,6 +397,21 @@ const isDelivered = ({ fulfillments }: CashParcels) =>
 const cameBack = (shipments: readonly ParcelShipmentRow[]) =>
   currentShipment(shipments, []).outcome?.stage === "rto"
 
+/**
+ * Whether the limits still count something of a closed account (ADR 0215): an attempt of the last day, a cash
+ * order on its way, or a cash parcel that came back lately. Nothing new of it can come.
+ */
+export async function stillCounts(
+  container: MedusaContainer,
+  { customer_id, closed_at }: Readonly<{ customer_id: string; closed_at: Date | string }>,
+  at: Date
+): Promise<boolean> {
+  if (at.getTime() - new Date(closed_at).getTime() <= LIMITS_LOOK_BACK_MS) return true
+  const whose = { accounts: [customer_id], phone: null }
+  if ((await readOpenCashOrders(container, whose)).length > 0) return true
+  return (await countParcelsBack(container, whose, at)) > 0
+}
+
 /** What the operator is told of: a limit that is filled, or an account at none whose parcels come back. */
 type ToldKind = LimitKind | "parcels_back"
 
@@ -405,15 +438,18 @@ const SENTENCES: Readonly<Record<ToldKind, (back: number) => string>> = {
 async function tellOnce(
   container: MedusaContainer,
   kind: ToldKind,
-  { customer_id, accounts }: Pick<PayPress, "customer_id"> & Pick<Shopper, "accounts">,
+  {
+    customer_id,
+    accounts,
+    closed,
+  }: Pick<PayPress, "customer_id"> & Pick<Shopper, "accounts" | "closed">,
   back: number
 ): Promise<void> {
   if (!(await notToldYet(`limit:${kind}:${accounts[0]}`, kind === "parcels_back" ? 7 : 1))) return
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
+  const names = accounts.map((id) => (closed.includes(id) ? `${id} (closed)` : id))
   const together =
-    accounts.length > 1
-      ? `. These accounts of one mailbox count together: ${accounts.join(", ")}`
-      : ""
+    accounts.length > 1 ? `. These accounts of one mailbox count together: ${names.join(", ")}` : ""
   reportFailure(
     logger,
     "limit_reached",
