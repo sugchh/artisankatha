@@ -110,6 +110,17 @@ describe("finishPayment", () => {
     expect(await finishPayment(ATTEMPT_ID, CLAIM)).toBe("changed")
   })
 
+  // The store's own (ADR 0205): the bag became a cash order in another tab, and didn't change.
+  it("leaves a payment whose bag was ordered in cash to the payment-confirming page, as does the ask once its window is closed", async () => {
+    const refund_reason = "paid_in_cash_instead"
+    const refunded = { ...attempt, status: "refund_pending", refund_reason, order: null }
+    client.fetch.mockResolvedValue(refunded)
+    expect(await finishPayment(ATTEMPT_ID, CLAIM)).toBe("unconfirmed")
+    await expect(lookForPayment(ATTEMPT_ID)).rejects.toThrow(
+      `NEXT_REDIRECT;/order/confirmed/pending?attempt=${ATTEMPT_ID}`
+    )
+  })
+
   // The page that waits for a payment reads an attempt by the same shared rule (ADR 0138): one past
   // its deadline, or replaced, can still meet a late payment.
   it("says the payment isn't confirmed yet while it may still become an order", async () => {

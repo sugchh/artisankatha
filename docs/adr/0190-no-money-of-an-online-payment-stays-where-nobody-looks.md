@@ -12,7 +12,7 @@ The rule they broke: Razorpay holds money only for an order that stands, or is g
 
 - Medusa deletes a cart's payment sessions whenever its total changes, and never makes one again. The attempt lived on. Pay compared the contents alone, so it answered the old attempt, and the shopper paid its Razorpay order. Settle read "no session" as "no other session", and Medusa refused the order each time: money taken, no order, no refund.
 - Pay now answers an attempt only while the cart holds that attempt's own payment session and no other. Otherwise it starts a new one, and the old one ends as `superseded`. Settle and the check before an order go by the same function, `holdsSessionOf`.
-- A payment that comes to an attempt whose session is gone goes back at once: "Your bag changed while you paid". That is true, though the bag may read as before. An attempt that this had left `settling` goes back at the job's next visit.
+- A payment that comes to an attempt whose session is gone goes back at once: "Your bag changed while you paid". That is true, though the bag may read as before. When the bag was ordered in cash meanwhile, the reason is that instead (ADR 0205). An attempt that this had left `settling` goes back at the job's next visit.
 - Which changes take the session, tried on Medusa 2.23.1: a piece added or taken out, another number of a piece, a promotion, and a price the operator moved once the bag changes next. A new address or delivery keeps it while the total stays, and so does delivery chosen again, which each press of Pay does. Then the contents decide, as before.
 - Cash moves no money, so a cash attempt with no session is left to Medusa's own refusal, as before.
 
