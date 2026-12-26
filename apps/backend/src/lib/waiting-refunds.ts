@@ -170,13 +170,16 @@ const isDue = (one: WaitingRefundRow) =>
 
 export const neverReached = ({ failed_id }: WaitingRefundRow) => failed_id === null
 
+/** A payment as the rule of those reads it. */
+type PaymentOfUnsent = Pick<RefundPayment, "id" | "captures" | "refunds">
+
 /**
  * The refunds of a payment that never reached Razorpay and still wait for the operator, of those on its
  * order's list. Each with what went back from Razorpay's dashboard since it was asked for, in paise.
  */
 export const unsentOf = (
   order: Pick<RefundOrder, "status">,
-  payment: Pick<RefundPayment, "id" | "captures" | "refunds">,
+  payment: PaymentOfUnsent,
   listed: readonly WaitingRefundRow[]
 ): Readonly<{ one: WaitingRefundRow; byHand: readonly Paise[] }>[] =>
   listed
@@ -191,18 +194,17 @@ export const unsentOf = (
 async function readPayment(
   container: MedusaContainer,
   id: string
-): Promise<RefundPayment | undefined> {
+): Promise<PaymentOfUnsent | undefined> {
   const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
     entity: "payment",
     fields: [
-      ...["id", "provider_id", "amount", "captures.id", "captures.amount"],
-      ...["refunds.id", "refunds.amount", "refunds.status"],
+      ...["id", "captures.amount", "refunds.id", "refunds.amount", "refunds.status"],
       ...["refunds.idempotency_key", "refunds.created_at"],
     ],
     filters: { id },
   })
   // Typed by hand, so the code reads the same with or without Medusa's generated types.
-  return data[0] as unknown as RefundPayment | undefined
+  return data[0] as unknown as PaymentOfUnsent | undefined
 }
 
 /** Tells the operator of a refund of an order. */
