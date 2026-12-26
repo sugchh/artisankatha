@@ -49,6 +49,7 @@ import { confirmingPagePath, orderPagePath } from "@/lib/confirming"
 import { confirmAttempt, isBrowsersFault, readBagOrder, startAttempt } from "@/lib/data/attempt"
 import { readCheckout, readPayments } from "@/lib/data/checkout"
 import { readDelivery } from "@/lib/data/delivery"
+import { signInOnceEnded } from "@/lib/ended-session"
 import { readOnlineClosed, readPaymentOpenUntil, readPressClosed } from "@/lib/data/online-payment"
 import {
   invalidPin,
@@ -163,6 +164,7 @@ export async function lookupDeliveryPin(
     const answer = await readPincode(pincode, { kind: "bag", cartId: bag.id, mode })
     return lookupAnswer(pincode, answer)
   } catch (error) {
+    signInOnceEnded(error, "/checkout")
     return pinLookupFailure(error, pincode, "checkout_pin_lookup_failed")
   }
 }
@@ -349,7 +351,7 @@ async function start(
     }
     if (isRateLimited(error)) return { refusal: REFUSALS.presses }
     // The session ended between the page and the press. The bag waits for the sign-in.
-    if (code === "sign_in_required") redirect(signInPath("/checkout"))
+    if (code === "sign_in_required" || isUnauthorized(error)) redirect(signInPath("/checkout"))
     if (code === "total_changed") {
       return { refusal: await movedTotal(cartId, body.provider, as) }
     }
@@ -481,6 +483,8 @@ export async function startPayment(
       return await pressed(formData)
     } catch (error) {
       if (!(error instanceof FetchError)) throw error
+      // The session ended between two of the press's calls.
+      if (isUnauthorized(error)) redirect(signInPath("/checkout"))
       await openOrderMade(formData)
       // While another press has the bag, a write waits two seconds for it and answers 409. The press then
       // goes again, and writes what it wrote before.

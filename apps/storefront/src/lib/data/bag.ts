@@ -7,6 +7,7 @@ import { z } from "zod"
 import { StoreCart, toBag, type Bag } from "@/lib/bag"
 import { StoreCheckout } from "@/lib/checkout"
 import { sessionHeaders, type Bearer } from "@/lib/data/session"
+import { isUnauthorized, noneOnceEnded } from "@/lib/ended-session"
 import { readCartId } from "@/lib/medusa/cookies"
 import { isNotFound, openStore, readStore, storePath } from "@/lib/medusa/request"
 import { reportFailure } from "@/lib/report"
@@ -114,6 +115,8 @@ export async function openCart(
     }
   } catch (error) {
     if (isNotFound(error)) return { cart: null, paidAttempt: null }
+    // The session is over, and the bag as it stands is refused alike.
+    if (isUnauthorized(error)) throw error
     reportFailure("bag_open_failed", error)
     return asItStands()
   }
@@ -131,11 +134,11 @@ export const readBag = cache(async (asOf?: BagAsOf): Promise<Bag | null> => {
 
 /**
  * The bag for the header's count: a read that fails is reported and reads as no bag, so the count
- * goes and the page stays.
+ * goes and the page stays. One that a session of the past is refused is no failure (ADR 0215).
  */
 export async function readBagOrNone(): Promise<Bag | null> {
   try {
-    return await readBag()
+    return await readBag().catch(noneOnceEnded)
   } catch (error) {
     reportFailure("bag_read_failed", error)
     return null

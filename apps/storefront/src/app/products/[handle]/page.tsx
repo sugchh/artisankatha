@@ -26,6 +26,7 @@ import { readViewerAvailability } from "@/lib/data/availability"
 import { readBag } from "@/lib/data/bag"
 import { readCraftCount, readPiece, readProduct, storeToday } from "@/lib/data/pieces"
 import { readPauseNotice } from "@/lib/data/storefront"
+import { noneOnceEnded } from "@/lib/ended-session"
 import { env } from "@/lib/env"
 import { pageContainer } from "@/lib/layout"
 import type { LiveStock } from "@/lib/piece"
@@ -105,7 +106,7 @@ export default async function PiecePage({ params, searchParams }: Props) {
   const asked = readProduct(handle)
   const [piece, bag, stock, pauseNotice] = await Promise.all([
     asked,
-    readBag(),
+    readBag().catch(noneOnceEnded),
     // Asked as soon as the piece names its variants, beside the bag's read.
     asked.then((found) =>
       found ? readViewerAvailability(found.variants.map((variant) => variant.id)) : NO_READ

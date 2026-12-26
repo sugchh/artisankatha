@@ -50,6 +50,7 @@ import { readNewest } from "@/lib/data/pieces"
 import { readSession } from "@/lib/data/session"
 import { readPauseNotice } from "@/lib/data/storefront"
 import { orderSums, orderTotal, type Delivery } from "@/lib/delivery"
+import { signInOnceEnded } from "@/lib/ended-session"
 import {
   pageContainer,
   phoneInset8,
@@ -374,7 +375,10 @@ export default async function BagPage() {
   // so they stay in place as the last line goes, and a removal that empties the bag is said. The
   // toast takes the focus when the line pressed for it is no longer among the lines drawn.
   // At today's prices, so the delivery and the lines are read after it (ADR 0194).
-  const bag = await readBag("today")
+  const bag = await readBag("today").catch((error: unknown) => {
+    signInOnceEnded(error, "/bag")
+    throw error
+  })
   if (!bag || bag.count === 0) {
     // An open bag that is empty was begun after any order, so the store isn't asked about one.
     const [newest, lastOrder] = await Promise.all([

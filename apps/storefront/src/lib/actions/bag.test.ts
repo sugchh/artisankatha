@@ -912,3 +912,34 @@ describe("updateBag", () => {
     expect(redirect).toHaveBeenCalledTimes(2)
   })
 })
+
+// The store's own (ADR 0215): the account was closed, or its password saved on another phone, while this
+// browser kept its session. Its bag needs the shopper, so a press goes to Sign in and back.
+describe("a press once the session is over", () => {
+  const ended = new FetchError("Unauthorized", "Unauthorized", 401)
+  const logged = vi.spyOn(console, "error").mockImplementation(() => {})
+  const held = toBag(StoreCart.parse(answer("cart_open", 2).cart))
+  const lines = (quantity: string) => form({ line: "line_1", quantity })
+
+  it("on Add to bag goes to Sign in by way of its check, and back to the piece", async () => {
+    const back = `NEXT_REDIRECT;/login/ended?next=%2Fproducts%2F${DIARY.handle}`
+    bag.mockRejectedValueOnce(ended)
+    await expect(addToBag(null, diary)).rejects.toThrow(back)
+    cart.create.mockRejectedValueOnce(ended)
+    await expect(addToBag(null, diary)).rejects.toThrow(back)
+    expect(writeCartId).not.toHaveBeenCalled()
+    expect(logged).not.toHaveBeenCalled()
+  })
+
+  it("on a line of the bag, or Update my bag, goes the same way and back to the bag", async () => {
+    const back = "NEXT_REDIRECT;/login/ended?next=%2Fbag"
+    for (const press of [changeBagLine, updateBag]) {
+      bag.mockRejectedValueOnce(ended)
+      await expect(press(null, lines("1"))).rejects.toThrow(back)
+      bag.mockResolvedValueOnce(held)
+      cart.updateLineItem.mockRejectedValueOnce(ended)
+      await expect(press(null, lines("1"))).rejects.toThrow(back)
+    }
+    expect(logged).not.toHaveBeenCalled()
+  })
+})

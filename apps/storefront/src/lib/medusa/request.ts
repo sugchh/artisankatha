@@ -14,9 +14,12 @@ import { FetchError } from "@medusajs/js-sdk"
 import { headers } from "next/headers"
 import type { ZodType } from "zod"
 
+import { isUnauthorized } from "@/lib/ended-session"
 import { keepError } from "@/lib/hidden-errors"
 import { medusa } from "@/lib/medusa/sdk"
 import { isOrderLinkToken } from "@/lib/order"
+
+export { isUnauthorized }
 
 /**
  * How long a read waits for Medusa's answer (ADR 0032). A backend that accepts the connection and
@@ -166,11 +169,6 @@ export function isNotFound(error: unknown): boolean {
 /** Whether a call was refused by one of the backend's limits on tries (ADR 0091). */
 export function isRateLimited(error: unknown): boolean {
   return error instanceof FetchError && error.status === 429
-}
-
-/** Whether a read failed because Medusa no longer accepts the shopper's token. */
-export function isUnauthorized(error: unknown): boolean {
-  return error instanceof FetchError && error.status === 401
 }
 
 /** Whether Medusa answered a call with a refusal, any 4xx, rather than failing to answer it. */

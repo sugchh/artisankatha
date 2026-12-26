@@ -1,4 +1,5 @@
 import { customerMessage, paise, type Paise } from "@artisankatha/shared"
+import { FetchError } from "@medusajs/js-sdk"
 import { renderToStaticMarkup } from "react-dom/server"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -105,5 +106,13 @@ describe("the checkout as it opens", () => {
 
     expect(readCheckout).toHaveBeenCalledWith("today")
     expect(order).toEqual(["bag", "delivery"])
+  })
+})
+
+it("goes to the check of the session once that is over, though Medusa refuses the delivery's read too", async () => {
+  vi.mocked(readCheckout).mockResolvedValueOnce(null)
+  vi.mocked(readDelivery).mockRejectedValue(new FetchError("Unauthorized", "Unauthorized", 401))
+  await expect(CheckoutPage()).rejects.toMatchObject({
+    digest: expect.stringContaining(";/login/ended?next=%2Fcheckout;"),
   })
 })

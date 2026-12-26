@@ -111,6 +111,21 @@ describe("readAvailability", () => {
     expect(reportFailure).not.toHaveBeenCalled()
   })
 
+  it("asks again as any visitor once the session is over", async () => {
+    store
+      .mockRejectedValueOnce(new FetchError("Unauthorized", "Unauthorized", 401))
+      .mockResolvedValueOnce({
+        variants: [{ variant_id: "variant_01", state: "in_stock", available_quantity: 2 }],
+      })
+
+    const live = await readAvailability(["variant_01"], BAG)
+
+    expect(live.get("variant_01")).toEqual({ state: "in_stock", available_quantity: 2 })
+    const [, , query, headers] = store.mock.calls[1] ?? []
+    expect([query, headers]).toEqual([{ variant_id: ["variant_01"] }, undefined])
+    expect(reportFailure).not.toHaveBeenCalled()
+  })
+
   it("lets a prerender's stop through, unreported", async () => {
     const stopped = new Error("The prerender stopped")
     connection.mockRejectedValueOnce(stopped)

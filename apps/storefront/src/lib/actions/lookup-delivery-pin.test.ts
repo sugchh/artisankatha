@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { readBag } from "@/lib/data/bag"
 import { readStore } from "@/lib/medusa/request"
+import { reportFailure } from "@/lib/report"
 
 import { lookupDeliveryPin } from "./checkout"
 
@@ -14,6 +15,12 @@ import { lookupDeliveryPin } from "./checkout"
 
 vi.mock("server-only", () => ({}))
 vi.mock("next/cache", () => ({ refresh: vi.fn() }))
+vi.mock("next/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/navigation")>()),
+  redirect: vi.fn((path: string) => {
+    throw new Error(`NEXT_REDIRECT;${path}`)
+  }),
+}))
 vi.mock("@/lib/data/bag", () => ({ readBag: vi.fn() }))
 vi.mock("@/lib/data/session", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/data/session")>()),
@@ -34,6 +41,7 @@ const form = (fields: Record<string, string>) => {
 
 beforeEach(() => {
   vi.mocked(readStore).mockReset()
+  vi.mocked(reportFailure).mockClear()
   vi.mocked(readBag).mockResolvedValue({
     id: "cart_1",
     lines: [],
@@ -109,6 +117,16 @@ describe("lookupDeliveryPin", () => {
       pincode: "700029",
     })
     expect(readStore).not.toHaveBeenCalled()
+  })
+
+  it("sends a shopper whose session is over to Sign in and back, by way of its check", async () => {
+    const ended = new FetchError("Unauthorized", "Unauthorized", 401)
+    const lookUp = () => lookupDeliveryPin(null, form({ postal_code: "700029", provider: "cod" }))
+    vi.mocked(readBag).mockRejectedValueOnce(ended)
+    await expect(lookUp()).rejects.toThrow("NEXT_REDIRECT;/login/ended?next=%2Fcheckout")
+    vi.mocked(readStore).mockRejectedValueOnce(ended)
+    await expect(lookUp()).rejects.toThrow("NEXT_REDIRECT;/login/ended?next=%2Fcheckout")
+    expect(reportFailure).not.toHaveBeenCalled()
   })
 
   it("answers a route that fails, as a wrong courier password makes it, with the plain retry and the PIN kept", async () => {

@@ -1,4 +1,5 @@
 import { paise, type Paise } from "@artisankatha/shared"
+import { FetchError } from "@medusajs/js-sdk"
 import type { ComponentProps } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -739,6 +740,13 @@ describe("the bag page", () => {
       markup.match(/<a href="\/login\?next=%2Fcheckout" class="[^"]*">Checkout<svg/g)
     ).toHaveLength(2)
     expect(markup).not.toContain('href="/checkout"')
+  })
+
+  it("sends a shopper whose session is over to Sign in and back, by way of its check", async () => {
+    bag.mockRejectedValueOnce(new FetchError("Unauthorized", "Unauthorized", 401))
+    await expect(render()).rejects.toMatchObject({
+      digest: expect.stringContaining(";/login/ended?next=%2Fbag;"),
+    })
   })
 
   it("states the change once above the lines, with Update my bag posting every line's fix", async () => {

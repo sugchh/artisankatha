@@ -1,4 +1,5 @@
 import { paise } from "@artisankatha/shared"
+import { FetchError } from "@medusajs/js-sdk"
 import type { ComponentProps } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -216,6 +217,15 @@ describe("a piece's page", () => {
     )
     expect(markup).toContain('<script type="application/ld+json">')
     expect(markup).toContain('"sku":"KANTHA-STL-001"')
+  })
+
+  it("opens as for any visitor once the session is over, whose bag Medusa refuses", async () => {
+    read.mockResolvedValue(saree)
+    const page = await render()
+    bag.mockRejectedValueOnce(new FetchError("Unauthorized", "Unauthorized", 401))
+    expect(await render()).toBe(page)
+    bag.mockRejectedValueOnce(new TypeError("fetch failed"))
+    await expect(render()).rejects.toThrow("fetch failed")
   })
 
   it("says a piece is from its village or cluster when the operator named one", async () => {
