@@ -8,9 +8,9 @@ import type { FailedRefund } from "./refund-work"
 import { reportFailure } from "./report"
 
 // The operator's word of a refund that Razorpay took and then failed (ADR 0199). Nothing sends it by
-// itself, so it is told once a day for as long as the follow-up job looks at it. When it was last told is
-// kept in Redis under the refund's id: a Redis that was emptied costs a report too early, and never one
-// that doesn't come.
+// itself, so it is told once a day for as long as the follow-up job looks at it. A press of Send it again
+// tells nothing: whoever pressed it knows. When it was last told is kept in Redis under the refund's id: a
+// Redis that was emptied costs a report too early, and never one that doesn't come.
 
 /** Less than a day: the job looks at an older one once a day, and not at the same second. */
 const DAILY_MS = 23 * 60 * 60_000

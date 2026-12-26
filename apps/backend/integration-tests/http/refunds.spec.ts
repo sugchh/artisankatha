@@ -1679,6 +1679,8 @@ medusaIntegrationTestRunner({
           expect(presses).toEqual(expect.arrayContaining([{ amount_paise: 50_000 }, goneAlready]))
           expect(givenBack(order)).toEqual([500])
           expect(await books(order)).toEqual(books500)
+          // Nobody is told of what the operator has just done.
+          expect(await told(order)).toEqual([])
         })
 
         it("waits for the next press when Razorpay fails it again as soon as it is sent", async () => {
@@ -1698,6 +1700,10 @@ medusaIntegrationTestRunner({
           })
           jest.mocked(globalThis.fetch).mockRestore()
           expect(givenBack(order)).toEqual([])
+          expect(await told(order)).toEqual([])
+          later(11 * MINUTE)
+          expect(await job()).toEqual(reported(order))
+          expect(await told(order)).toEqual([waits("₹500")])
           expect(await sendAgain(order)).toEqual({ amount_paise: 50_000 })
           expect(givenBack(order)).toEqual([500])
           expect(await books(order)).toEqual(books500)

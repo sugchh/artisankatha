@@ -493,6 +493,7 @@ async function refundUnderLock(
 
   if (payment.provider_id === RAZORPAY && razorpayIdOf(payment)) {
     const look = await lookForPress(container, found, payment)
+    await tellOfEach(container, found, look)
     // A cancelled order's press sends only what is left of it, so it has nothing to be told first.
     const records = isCancelled(found) ? [] : await recordsOf(container, paymentId)
     const untold = records.filter(isUntold)
@@ -962,16 +963,13 @@ type Look = Readonly<{
   /** The receipts of the refunds that the store hadn't recorded. They are written down now. */
   taken: readonly string[]
   standing: Standing
-  /** The refunds that wait for the operator's press, since Razorpay failed them. */
-  failed: readonly FailedRefund[]
-  /** Whether the operator was told of one of those just now. */
-  told: boolean
+  /** The refunds that wait for the operator's press, since Razorpay failed them: just now, or before. */
+  failed: readonly (FailedRefund & Readonly<{ isNew: boolean }>)[]
 }>
 
 /**
  * Holds the store's rows of a payment's refunds against Razorpay's list, writes down every refund
- * that Razorpay has and the store didn't know of, and tells of each that Razorpay has failed, once a day.
- * It sends nothing.
+ * that Razorpay has and the store didn't know of, and names each that Razorpay has failed. It sends nothing.
  */
 async function settle(
   container: MedusaContainer,
@@ -997,13 +995,24 @@ async function settle(
   }
   const noted = await noteStatuses(container, payment.id, rows, held, standing.replaced)
   taken.push(...standing.replaced.map(({ row }) => receiptOf(row)))
-  const failed = failedRefunds(order, rows, noted.records)
+  const failed = failedRefunds(order, rows, noted.records).map((refund) => ({
+    ...refund,
+    isNew: noted.failed.some(({ receipt }) => receipt === receiptOf(refund.row)),
+  }))
+  return { taken, standing, failed }
+}
+
+/** Tells of each refund that a look found failed, once a day. Answers whether it told of any. */
+async function tellOfEach(
+  container: MedusaContainer,
+  order: Order,
+  { failed }: Look
+): Promise<boolean> {
   let told = false
   for (const refund of failed) {
-    const isNew = noted.failed.some(({ receipt }) => receipt === receiptOf(refund.row))
-    told = (await tellOfFailed(container, order.id, refund, isNew)) || told
+    told = (await tellOfFailed(container, order.id, refund, refund.isNew)) || told
   }
-  return { taken, standing, failed, told }
+  return told
 }
 
 /**
@@ -1370,11 +1379,16 @@ async function cancelUnderLock(
     // cancelled whatever comes of it: the job goes on with what isn't settled here, and tells.
     for (const payment of payingPayments(order)) {
       if (payment.provider_id !== RAZORPAY || !razorpayIdOf(payment)) continue
-      await settle(container, order, payment).catch((error: unknown) => {
-        container
-          .resolve(ContainerRegistrationKeys.LOGGER)
-          .warn(`refunds not settled before a cancellation order_id=${orderId}: ${causeOf(error)}`)
-      })
+      const settled = settle(container, order, payment)
+      await settled
+        .then((look) => tellOfEach(container, order, look))
+        .catch((error: unknown) => {
+          container
+            .resolve(ContainerRegistrationKeys.LOGGER)
+            .warn(
+              `refunds not settled before a cancellation order_id=${orderId}: ${causeOf(error)}`
+            )
+        })
     }
   }
   await noteCancelling({ order_id: orderId, by: canceled_by })
@@ -1543,7 +1557,7 @@ export async function finishRefunds(
       if (payment.provider_id === RAZORPAY && razorpayIdOf(payment)) {
         await trying(async () => {
           const look = await settle(container, order, payment)
-          told ||= look.told
+          told = (await tellOfEach(container, order, look)) || told
           inDoubt ||= look.failed.some(({ beside }) => beside !== undefined)
           return finishUnanswered(container, order, payment, look)
         })
