@@ -29,7 +29,7 @@ import {
   refuseUnsoldPieces,
 } from "../../lib/carts"
 import { refusePaymentsWhilePaused } from "../../lib/ordering"
-import { refuseTokensBeforeReset } from "../../lib/password"
+import { refuseEndedSessions } from "../../lib/password"
 import { refuseOthersOrders } from "../../lib/orders"
 import {
   rateLimitByCustomer,
@@ -69,15 +69,15 @@ const OpenedBagQuery = StoreGetCartsCart.extend({ payment: z.literal("true").opt
 // request spends the same count, and a bag it asks about must be the caller's own: each rule on a
 // cart reads its id where the route's handler does, the delivery check's in its query alone. A
 // payment doesn't start while ordering is paused (ADR 0126), nor for a bag whose PIN code no
-// courier serves. A shopper's token issued before the account's password was saved is refused on
-// every route (ADR 0131). Medusa's own cart routes allow every cart path the storefront reads but the delivery
+// courier serves. A shopper's token issued before the account's password was saved, or of an account that
+// was closed, is refused on every route (ADRs 0131 and 0215). Medusa's own cart routes allow every cart path the storefront reads but the delivery
 // address's metadata, which holds the landmark, so they allow the shared list (ADR 0136). The
 // account's page of orders checks its query against the shared schema, and Connect Google its body,
 // after the shopper's address counts the press. An invoice's download counts each customer's
 // downloads, since each renders the PDF again (ADR 0140), and the order link's counts the order its
 // token names (ADR 0145).
 export const storeMiddlewares: MiddlewareRoute[] = [
-  { matcher: "/store", middlewares: [refuseUnopenedWrites, refuseTokensBeforeReset] },
+  { matcher: "/store", middlewares: [refuseUnopenedWrites, refuseEndedSessions] },
   { matcher: "/store/carts", middlewares: [allowFields([...STORE_FIELDS.carts])] },
   { matcher: "/store/carts/:id", middlewares: [refuseOthersCarts((req) => req.params.id)] },
   { matcher: "/store/orders/:id", middlewares: [refuseOthersOrders] },

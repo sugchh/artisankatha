@@ -63,6 +63,9 @@ export type PayPress = Readonly<{
   phone: string
 }>
 
+/** The lock of a mailbox, by its hash (`mailboxKey`), which its payment limits are counted under. */
+export const mailboxLock = (mailbox: string) => `hold-allowance:${mailbox}`
+
 /**
  * The locks a press is counted under: its mailbox's, and for a cash order that of the mobile number it
  * goes to, since two shoppers can order to one number at once. A lock's name is a key in Redis, so the
@@ -75,7 +78,7 @@ export function payLockKeys({
   input: Pick<PayPress, "provider">
   fresh: Pick<PayPress, "phone"> & Readonly<{ mailbox: string }>
 }>): string[] {
-  const mailbox = `hold-allowance:${fresh.mailbox}`
+  const mailbox = mailboxLock(fresh.mailbox)
   const number = input.provider === "cod" ? normalizeIndianMobile(fresh.phone) : null
   if (!number) return [mailbox]
   return [mailbox, `cash-orders:${createHash("sha256").update(number).digest("hex")}`]
