@@ -9,6 +9,7 @@ import {
 } from "lucide-react"
 import type { Metadata } from "next"
 import Link from "next/link"
+import { redirect } from "next/navigation"
 
 import {
   BagForms,
@@ -31,7 +32,7 @@ import { StockMarkIcon } from "@/components/piece/stock-line"
 import { FLUSH, buttonVariants, flushLink, rowButton } from "@/components/ui/button-variants"
 import { FactTag } from "@/components/ui/fact-tag"
 import { Notice } from "@/components/ui/notice"
-import { checkoutPath } from "@/lib/auth-return-path"
+import { checkoutPath, recheckSessionPath } from "@/lib/auth-return-path"
 import {
   HOLD_NOTE,
   bagChange,
@@ -50,7 +51,7 @@ import { readNewest } from "@/lib/data/pieces"
 import { readSession } from "@/lib/data/session"
 import { readPauseNotice } from "@/lib/data/storefront"
 import { orderSums, orderTotal, type Delivery } from "@/lib/delivery"
-import { signInOnceEnded } from "@/lib/ended-session"
+import { isUnauthorized } from "@/lib/ended-session"
 import {
   pageContainer,
   phoneInset8,
@@ -376,7 +377,8 @@ export default async function BagPage() {
   // toast takes the focus when the line pressed for it is no longer among the lines drawn.
   // At today's prices, so the delivery and the lines are read after it (ADR 0194).
   const bag = await readBag("today").catch((error: unknown) => {
-    signInOnceEnded(error, "/bag")
+    // A bag that was the shopper's, and a session that is over (ADR 0094).
+    if (isUnauthorized(error)) redirect(recheckSessionPath("/bag"))
     throw error
   })
   if (!bag || bag.count === 0) {

@@ -49,7 +49,7 @@ import { confirmingPagePath, orderPagePath } from "@/lib/confirming"
 import { confirmAttempt, isBrowsersFault, readBagOrder, startAttempt } from "@/lib/data/attempt"
 import { readCheckout, readPayments } from "@/lib/data/checkout"
 import { readDelivery } from "@/lib/data/delivery"
-import { signInOnceEnded } from "@/lib/ended-session"
+import { endSession } from "@/lib/ended-session"
 import { readOnlineClosed, readPaymentOpenUntil, readPressClosed } from "@/lib/data/online-payment"
 import {
   invalidPin,
@@ -164,7 +164,7 @@ export async function lookupDeliveryPin(
     const answer = await readPincode(pincode, { kind: "bag", cartId: bag.id, mode })
     return lookupAnswer(pincode, answer)
   } catch (error) {
-    signInOnceEnded(error, "/checkout")
+    await endSession(error, "/checkout")
     return pinLookupFailure(error, pincode, "checkout_pin_lookup_failed")
   }
 }

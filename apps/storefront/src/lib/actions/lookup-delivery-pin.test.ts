@@ -2,6 +2,7 @@ import { FetchError } from "@medusajs/js-sdk"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { readBag } from "@/lib/data/bag"
+import { clearSessionToken } from "@/lib/medusa/cookies"
 import { readStore } from "@/lib/medusa/request"
 import { reportFailure } from "@/lib/report"
 
@@ -26,6 +27,7 @@ vi.mock("@/lib/data/session", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/data/session")>()),
   sessionHeaders: vi.fn(async () => ({ authorization: "Bearer a-token" })),
 }))
+vi.mock("@/lib/medusa/cookies", () => ({ clearSessionToken: vi.fn() }))
 vi.mock("@/lib/report", () => ({ reportFailure: vi.fn() }))
 vi.mock("@/lib/medusa/request", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/medusa/request")>()),
@@ -119,13 +121,14 @@ describe("lookupDeliveryPin", () => {
     expect(readStore).not.toHaveBeenCalled()
   })
 
-  it("sends a shopper whose session is over to Sign in and back, by way of its check", async () => {
+  it("drops a session that is over, and sends its shopper to Sign in and back", async () => {
     const ended = new FetchError("Unauthorized", "Unauthorized", 401)
     const lookUp = () => lookupDeliveryPin(null, form({ postal_code: "700029", provider: "cod" }))
     vi.mocked(readBag).mockRejectedValueOnce(ended)
-    await expect(lookUp()).rejects.toThrow("NEXT_REDIRECT;/login/ended?next=%2Fcheckout")
+    await expect(lookUp()).rejects.toThrow("NEXT_REDIRECT;/login?session=ended&next=%2Fcheckout")
     vi.mocked(readStore).mockRejectedValueOnce(ended)
-    await expect(lookUp()).rejects.toThrow("NEXT_REDIRECT;/login/ended?next=%2Fcheckout")
+    await expect(lookUp()).rejects.toThrow("NEXT_REDIRECT;/login?session=ended&next=%2Fcheckout")
+    expect(clearSessionToken).toHaveBeenCalledTimes(2)
     expect(reportFailure).not.toHaveBeenCalled()
   })
 

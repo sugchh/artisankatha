@@ -9,7 +9,7 @@ import { deliveryOf } from "@/lib/data/delivery"
 import { readPiece } from "@/lib/data/pieces"
 import { readSession, sessionHeaders } from "@/lib/data/session"
 import { readPauseNotice } from "@/lib/data/storefront"
-import { writeCartId } from "@/lib/medusa/cookies"
+import { clearSessionToken, writeCartId } from "@/lib/medusa/cookies"
 import type { PieceDetail } from "@/lib/piece"
 import { customerMessage, toPaise } from "@artisankatha/shared"
 
@@ -62,7 +62,7 @@ vi.mock("@/lib/data/session", () => ({
   readSession: vi.fn(async () => null),
   sessionHeaders: vi.fn(async () => undefined),
 }))
-vi.mock("@/lib/medusa/cookies", () => ({ writeCartId: vi.fn() }))
+vi.mock("@/lib/medusa/cookies", () => ({ writeCartId: vi.fn(), clearSessionToken: vi.fn() }))
 vi.mock("@/lib/medusa/sdk", () => ({ medusa: () => ({ store: { cart } }) }))
 
 const piece = vi.mocked(readPiece)
@@ -921,18 +921,19 @@ describe("a press once the session is over", () => {
   const held = toBag(StoreCart.parse(answer("cart_open", 2).cart))
   const lines = (quantity: string) => form({ line: "line_1", quantity })
 
-  it("on Add to bag goes to Sign in by way of its check, and back to the piece", async () => {
-    const back = `NEXT_REDIRECT;/login/ended?next=%2Fproducts%2F${DIARY.handle}`
+  it("on Add to bag drops the session and goes to Sign in, and back to the piece", async () => {
+    const back = `NEXT_REDIRECT;/login?session=ended&next=%2Fproducts%2F${DIARY.handle}`
     bag.mockRejectedValueOnce(ended)
     await expect(addToBag(null, diary)).rejects.toThrow(back)
     cart.create.mockRejectedValueOnce(ended)
     await expect(addToBag(null, diary)).rejects.toThrow(back)
+    expect(clearSessionToken).toHaveBeenCalledTimes(2)
     expect(writeCartId).not.toHaveBeenCalled()
     expect(logged).not.toHaveBeenCalled()
   })
 
   it("on a line of the bag, or Update my bag, goes the same way and back to the bag", async () => {
-    const back = "NEXT_REDIRECT;/login/ended?next=%2Fbag"
+    const back = "NEXT_REDIRECT;/login?session=ended&next=%2Fbag"
     for (const press of [changeBagLine, updateBag]) {
       bag.mockRejectedValueOnce(ended)
       await expect(press(null, lines("1"))).rejects.toThrow(back)
@@ -940,6 +941,7 @@ describe("a press once the session is over", () => {
       cart.updateLineItem.mockRejectedValueOnce(ended)
       await expect(press(null, lines("1"))).rejects.toThrow(back)
     }
+    expect(clearSessionToken).toHaveBeenCalledTimes(4)
     expect(logged).not.toHaveBeenCalled()
   })
 })

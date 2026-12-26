@@ -30,6 +30,7 @@ import { eventsHaveRun, loseEvents } from "../helpers/events"
 import { googleAccount, googleCode, reachGoogleFake, type GoogleFake } from "../helpers/google"
 import { orderPlacer, recordedCaptures, shipOrder, type OrderPlacer } from "../helpers/orders"
 import { standInRazorpay } from "../helpers/razorpay"
+import { recordSentry } from "../helpers/sentry"
 import { eventually, orderLinkTokenIn, sentWith } from "../helpers/ses"
 import { courierScan, standInShiprocket } from "../helpers/shiprocket"
 import { accountHolder, clientIp } from "../helpers/shopper"
@@ -123,8 +124,8 @@ medusaIntegrationTestRunner({
         return { as, id: data.customer.id as string }
       }
 
-      /** Signs in with Google under the account's email, which joins the account: that sign-in's token. */
-      const joinGoogle = async ({ email }: Shopper) => {
+      /** Comes back from Google signed in under this email: the token, which may name no customer yet. */
+      const callbackOf = async ({ email }: Shopper): Promise<string> => {
         const { data: started } = await api.post(
           "/auth/customer/google",
           {},
@@ -133,8 +134,12 @@ medusaIntegrationTestRunner({
         const state = new URL(started.location).searchParams.get("state")
         const code = googleCode(googleAccount({ email }))
         const callback = `/auth/customer/google/callback?code=${code}&state=${state}`
-        const { data } = await api.post(callback, {}, { headers: storefront })
-        const registration = { authorization: `Bearer ${data.token}` }
+        return (await api.post(callback, {}, { headers: storefront })).data.token
+      }
+
+      /** Signs in with Google under the account's email, which joins the account: that sign-in's token. */
+      const joinGoogle = async (who: Shopper) => {
+        const registration = { authorization: `Bearer ${await callbackOf(who)}` }
         await api.post("/store/customers", {}, { headers: { ...storefront, ...registration } })
         const { data: named } = await api.post("/auth/token/refresh", {}, { headers: registration })
         return { headers: { ...storefront, authorization: `Bearer ${named.token}` } }
@@ -403,7 +408,10 @@ medusaIntegrationTestRunner({
         await joinGoogle(who)
         await ordered(await bagOf(as, who))
         const { cartId } = await bagOf(as, who)
-        const service = container.resolve(module) as unknown as Record<string, (...args: unknown[]) => unknown>
+        const service = container.resolve(module) as unknown as Record<
+          string,
+          (...args: unknown[]) => unknown
+        >
         const real = service[method]!.bind(service)
         const stop = jest.spyOn(service, method).mockImplementation((...args) => {
           if (method === "execute" && ![args[0]].flat().includes(cartId)) return real(...args)
@@ -448,6 +456,32 @@ medusaIntegrationTestRunner({
         expect(await tablesWith(everythingOf(who))).toEqual([])
       })
 
+      it("erases a sign-in with Google of the same email that nobody finished", async () => {
+        const who = newShopper()
+        const { id } = await open(who)
+        await callbackOf(who)
+        expect(await tablesWith([who.email])).toContain("provider_identity")
+
+        expect((await close(id)).status).toBe(200)
+
+        expect(await tablesWith(everythingOf(who))).toEqual([])
+      })
+
+      it("leaves a sign-in that an Admin user has as well to that user, and ends the shopper's", async () => {
+        const { as, id } = await open(newShopper())
+        const auth = container.resolve(Modules.AUTH)
+        const [signIn] = await auth.listAuthIdentities({ app_metadata: { customer_id: id } })
+        const names = { customer_id: id, user_id: "user_01THEADMINUSERSOWN" }
+        await auth.updateAuthIdentities({ id: signIn!.id, app_metadata: names })
+
+        expect((await close(id)).status).toBe(200)
+
+        const { app_metadata } = await auth.retrieveAuthIdentity(signIn!.id)
+        expect(app_metadata).toEqual({ customer_id: null, user_id: names.user_id })
+        const asked = await api.get("/store/customers/me", { ...as, validateStatus: () => true })
+        expect(asked.status).toBe(401)
+      })
+
       it("erases an account that Medusa's own Delete had only marked as deleted", async () => {
         const who = newShopper()
         const { as, id } = await open(who)
@@ -462,7 +496,10 @@ medusaIntegrationTestRunner({
       })
 
       it("is the one route of Medusa's that deletes a customer", () => {
-        const routes = path.join(path.dirname(require.resolve("@medusajs/medusa/package.json")), "dist/api")
+        const routes = path.join(
+          path.dirname(require.resolve("@medusajs/medusa/package.json")),
+          "dist/api"
+        )
         const deleting = globSync("**/route.js", { cwd: routes }).filter((file) =>
           /\b(removeCustomerAccountWorkflow|deleteCustomersWorkflow|(softD|d)eleteCustomers)\b/.test(
             readFileSync(path.join(routes, file), "utf8")
@@ -491,7 +528,12 @@ medusaIntegrationTestRunner({
 
           // To another mobile number each, which has a limit of its own.
           const again = await back(who)
+          const sentry = recordSentry()
           await ordered(await bagOf(again, newShopper()))
+          const { customer } = (await api.get("/store/customers/me", again)).data
+          const [told] = await sentry.reported(customer.id, "customer_id")
+          await sentry.close()
+          expect(told?.value).toContain(`count together: ${id} (closed), ${customer.id}`)
           const fourth = await press(await bagOf(again, newShopper()), "cod")
           expect(fourth.data.code).toBe("cash_orders_open")
 
@@ -501,11 +543,15 @@ medusaIntegrationTestRunner({
           await runFollowUpJob(container)
           expect(await marks()).toEqual([expect.any(String)])
 
-          for (const orderId of orders) {
+          for (const [at, orderId] of orders.entries()) {
             expect((await shipOrder(api, admin, orderId, { cod_confirmed: true })).status).toBe(200)
-            await scanned(orderId, "DELIVERED")
+            await scanned(orderId, at === 0 ? "DELIVERED" : "RTO DELIVERED")
           }
           expect((await press(await bagOf(again, newShopper()), "cod")).status).toBe(200)
+          // The operator still hears of the parcel that came back, for 90 days.
+          await runFollowUpJob(container)
+          expect(await marks()).toEqual([expect.any(String)])
+          offset += 91 * 24 * HOUR
           await runFollowUpJob(container)
           expect(await marks()).toEqual([null])
         })
@@ -555,6 +601,16 @@ medusaIntegrationTestRunner({
           const { confirmed } = await pay()
           expect(confirmed.order).not.toBeNull()
           expect((await close(id)).status).toBe(200)
+        })
+
+        it("while the order that a payment made isn't there, which the store makes again", async () => {
+          const { as, id } = await open(newShopper())
+          const { order_id } = await placer.placedPrepaid([{ piece }], KOLKATA, as.headers)
+          await eventsHaveRun()
+          const gone = "update payment_attempt set order_id = 'order_gone' where order_id = ?"
+          await dbConnection.raw(gone, [order_id])
+
+          expect(await refusal(id)).toContain("is open or being checked")
         })
 
         it("while an unpaid one could still arrive, and one that comes after all goes back", async () => {
@@ -623,7 +679,7 @@ medusaIntegrationTestRunner({
           expect(await recordedCaptures(container, orderId)).toHaveLength(1)
         })
 
-        it("when it is cancelled, refunded or taken back", async () => {
+        it("when it is cancelled or refunded", async () => {
           const who = newShopper()
           const { as, id } = await open(who)
           const [cancelled, refunded] = [

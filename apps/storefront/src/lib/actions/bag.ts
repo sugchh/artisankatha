@@ -30,7 +30,7 @@ import { deliveryOf } from "@/lib/data/delivery"
 import { readPiece, regionId } from "@/lib/data/pieces"
 import { readSession, sessionHeaders } from "@/lib/data/session"
 import { readPauseNotice } from "@/lib/data/storefront"
-import { signInOnceEnded } from "@/lib/ended-session"
+import { endSession } from "@/lib/ended-session"
 import { writeCartId } from "@/lib/medusa/cookies"
 import { refusalCode } from "@/lib/medusa/request"
 import { medusa } from "@/lib/medusa/sdk"
@@ -119,7 +119,7 @@ export async function addToBag(
   } catch (error) {
     // Next's own signals, such as a redirect, pass through. Nothing above sends one today.
     unstable_rethrow(error)
-    signInOnceEnded(error, `/products/${handle}`)
+    await endSession(error, `/products/${handle}`)
     // The stall refused the piece, such as one more than it has: say why, in the shared words.
     const code = refusalCode(error)
     if (code) {
@@ -227,7 +227,7 @@ async function changeLine(formData: FormData): Promise<BagLineState> {
     bag = await readBag()
   } catch (error) {
     unstable_rethrow(error)
-    signInOnceEnded(error, "/bag")
+    await endSession(error, "/bag")
     // Nothing was written, so the page stays: drawing it again would read the bag again and land
     // on the error page.
     reportFailure("bag_change_failed", error)
@@ -252,7 +252,7 @@ async function changeLine(formData: FormData): Promise<BagLineState> {
       : { ok: true, removed: null, announcement: quantityAnnouncement(changed, quantity) }
   } catch (error) {
     unstable_rethrow(error)
-    signInOnceEnded(error, "/bag")
+    await endSession(error, "/bag")
     // The stall refused the quantity, such as more than it has: say why, in the shared words.
     const code = refusalCode(error)
     if (code) return failedAt(lineId, code, customerMessage(code))
@@ -345,7 +345,7 @@ async function applyFixes(formData: FormData): Promise<BagUpdateState> {
     bag = await readBag()
   } catch (error) {
     unstable_rethrow(error)
-    signInOnceEnded(error, "/bag")
+    await endSession(error, "/bag")
     // Nothing was written, so the page stays, as for a line's press.
     reportFailure("bag_update_failed", error)
     return updateRefused("update_failed", UPDATE_FAILED)
@@ -365,7 +365,7 @@ async function applyFixes(formData: FormData): Promise<BagUpdateState> {
     return { ok: true, announcement: updatedAnnouncement(updated) }
   } catch (error) {
     unstable_rethrow(error)
-    signInOnceEnded(error, "/bag")
+    await endSession(error, "/bag")
     const code = refusalCode(error)
     if (code === "insufficient_inventory") return updateRefused("bag_changed", BAG_CHANGED)
     if (code) return updateRefused(code, customerMessage(code))
