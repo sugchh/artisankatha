@@ -17,6 +17,7 @@ import {
   pieces,
   refundOwedSentence,
   refundPartsSentence,
+  refundSinceSentence,
   returnLastDay,
   summaryRows,
   whatsAppHref,
@@ -275,8 +276,8 @@ type TotalWords = Readonly<{ label: string; owed: string | null }>
  * cancelled, the total is named so, with nothing to pay for cash on delivery, and for an online
  * payment the refund of all of it, which Medusa's Cancel order starts through Razorpay. While part
  * of it hasn't started, as when Razorpay refused it, that is said instead (ADR 0191). So is what
- * was marked as paid, and goes back by UPI. A parcel that comes back ends the order the same way, but
- * its refund is the operator's to start (ADR 0206).
+ * was marked as paid, and goes back by UPI, and what had gone back before (ADR 0205). A parcel that
+ * comes back ends the order the same way, but its refund is the operator's to start (ADR 0206).
  */
 export function totalWords(order: OrderViewDTO): TotalWords {
   const cod = order.payment_method === "cod"
@@ -286,31 +287,34 @@ export function totalWords(order: OrderViewDTO): TotalWords {
       owed: cod ? "You have nothing to pay." : returnedRefundWords(order),
     }
   }
-  const by_upi = order.refund_by_upi_paise
-  if (order.stage === "cancelled" && (order.refund_owed_paise || by_upi !== undefined)) {
-    const started = paise(
-      order.refunds.reduce((sum, { amount_paise, by_upi }) => sum + (by_upi ? 0 : amount_paise), 0)
-    )
-    const owed = order.refund_owed_paise ?? paise(0)
-    return {
-      label: "Total, cancelled",
-      owed:
-        by_upi === undefined
-          ? refundOwedSentence(order.payment_method, { started, owed })
-          : refundPartsSentence(order.payment_method, { started, owed, by_upi }),
-    }
-  }
   if (order.stage === "cancelled") {
-    return {
-      label: "Total, cancelled",
-      owed: cod
-        ? "Nothing to pay."
-        : `We've started a refund of everything you paid, ${formatINR(order.totals.total_paise)}, back to the account you paid from. It should reach you within ${REFUND_WORKING_DAYS} of the cancellation.`,
-    }
+    return { label: "Total, cancelled", owed: cancelledRefundWords(order) }
   }
   if (!cod) return { label: "Total paid", owed: null }
   if (order.stage === "delivered") return { label: "Paid in cash", owed: null }
   return { label: "Pay on delivery", owed: null }
+}
+
+/**
+ * What becomes of a cancelled order's money. What had gone back before the cancellation is named apart
+ * from what goes back now (ADR 0205).
+ */
+function cancelledRefundWords(order: OrderViewDTO): string {
+  const { payment_method, refund_earlier_paise: earlier, refund_by_upi_paise: by_upi } = order
+  const paid = order.totals.total_paise
+  const started = paise(
+    order.refunds.reduce((sum, one) => sum + (one.by_upi ? 0 : one.amount_paise), 0)
+  )
+  const owed = order.refund_owed_paise ?? paise(0)
+  if (earlier) {
+    const since = { paid, earlier, started, owed, by_upi: by_upi ?? paise(0) }
+    return refundSinceSentence(payment_method, since)
+  }
+  if (by_upi !== undefined) return refundPartsSentence(payment_method, { started, owed, by_upi })
+  if (owed > 0) return refundOwedSentence(payment_method, { started, owed })
+  return payment_method === "cod"
+    ? "Nothing to pay."
+    : `We've started a refund of everything you paid, ${formatINR(paid)}, back to the account you paid from. It should reach you within ${REFUND_WORKING_DAYS} of the cancellation.`
 }
 
 /**

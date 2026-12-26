@@ -21,13 +21,18 @@ const sum = (rows: PaymentMoney["captures"]) =>
   (rows ?? []).reduce((total, row) => total + (row ? amountOf(row) : 0), 0)
 
 /**
- * What a payment took and hasn't given back. A refund counts once Razorpay, or the operator's UPI
- * transfer, has it: one that nobody answered for is still owed (ADR 0191). A parcel is another
- * matter, and counts such a refund as gone (`heldPaise`, lib/parcel-money.ts).
+ * What a payment has given back. A refund counts once Razorpay, or the operator's UPI transfer, has it:
+ * one that nobody answered for is still owed (ADR 0191).
  */
-export function leftOf({ captures, refunds }: PaymentMoney): Paise {
-  const given = (refunds ?? []).filter((refund) => refund?.status === RefundStatus.SUCCEEDED)
-  return paise(Math.max(sum(captures) - sum(given), 0))
+export const givenOf = ({ refunds }: PaymentMoney): Paise =>
+  paise(sum((refunds ?? []).filter((refund) => refund?.status === RefundStatus.SUCCEEDED)))
+
+/**
+ * What a payment took and hasn't given back. A parcel is another matter, and counts a refund that nobody
+ * answered for as gone (`heldPaise`, lib/parcel-money.ts).
+ */
+export function leftOf(payment: PaymentMoney): Paise {
+  return paise(Math.max(sum(payment.captures) - givenOf(payment), 0))
 }
 
 /**

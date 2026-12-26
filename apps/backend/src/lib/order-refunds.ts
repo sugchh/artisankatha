@@ -8,6 +8,7 @@ import {
   formatISTTime,
   istDate,
   paise,
+  readOrderMeta,
   toPaise,
   toRupees,
   type Paise,
@@ -81,6 +82,7 @@ import {
   neverSeen,
   standingOf,
   unsentByHand,
+  wentBack,
   type Offer,
   type RefundOrder,
   type RefundPayment,
@@ -1456,18 +1458,29 @@ async function cancelUnderLock(
     await withdrawCourier(container, orderId)
     // Medusa gives back what its rows say is left, so they say first what went. The order is
     // cancelled whatever comes of it: the job goes on with what isn't settled here, and tells.
+    let isAsRead = true
     for (const payment of payingPayments(order)) {
       if (payment.provider_id !== RAZORPAY || !razorpayIdOf(payment)) continue
       const settled = settle(container, order, payment)
       await settled
-        .then((look) => tellOfWaiting(container, order, payment.id, look))
+        .then((look) => {
+          // The look also writes down which of the refunds before it the bank has failed.
+          if (look.taken.length > 0 || payment.refunds?.length) isAsRead = false
+          return tellOfWaiting(container, order, payment.id, look)
+        })
         .catch((error: unknown) => {
+          isAsRead = false
           container
             .resolve(ContainerRegistrationKeys.LOGGER)
             .warn(
               `refunds not settled before a cancellation order_id=${orderId}: ${causeOf(error)}`
             )
         })
+    }
+    // A try before this one that stopped halfway may have sent the rest of the money, so its word stands.
+    if (!noted) {
+      const current = isAsRead ? order : await readOrder(container, orderId)
+      await noteGivenBack(container, current ?? order)
     }
   }
   await noteCancelling({ order_id: orderId, by: canceled_by })
@@ -1486,6 +1499,20 @@ async function cancelUnderLock(
   }
   await endCancellation(container, orderId)
   await forgetCancelling(orderId)
+}
+
+/**
+ * Writes on an order that is about to be cancelled what of it had gone back by then, when some had: once
+ * the cancellation has sent the rest, nothing tells the two apart, and the shopper reads of both (ADR 0205).
+ */
+async function noteGivenBack(container: MedusaContainer, order: Order): Promise<void> {
+  const refund_earlier_paise = wentBack(order)
+  // A press before this one, that Medusa refused, wrote it too. Nought then takes back what the bank failed since.
+  if (refund_earlier_paise === (readOrderMeta(order.metadata)?.refund_earlier_paise ?? 0)) return
+  assertHeld()
+  await container.resolve(Modules.ORDER).updateOrders(order.id, {
+    metadata: { ...(order.metadata as object | null), refund_earlier_paise },
+  })
 }
 
 /**

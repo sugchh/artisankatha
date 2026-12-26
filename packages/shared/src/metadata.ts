@@ -142,16 +142,22 @@ export function readCartMeta(metadata: unknown): CartMeta | undefined {
   return parsed.success ? parsed.data : undefined
 }
 
-// An order's metadata: what the completion copied from the cart, and the time the operator
-// confirmed a cash order by phone, which Create shipment's "Confirmed by phone" writes once, before
-// the invoice is issued (ADR 0141).
+// An order's metadata: what the completion copied from the cart; the time the operator confirmed a
+// cash order by phone, which Create shipment's "Confirmed by phone" writes once, before the invoice is
+// issued (ADR 0141); and what had gone back of it, in paise, which Cancel order writes just before the
+// order is cancelled, when some had (ADR 0205).
 export const OrderMetaV1 = CartMetaV1.extend({
   cod_confirmed_at: z.iso.datetime().optional(),
+  // Words alone hang on it, so a malformed one never costs the order its attempt.
+  refund_earlier_paise: z.number().int().positive().optional().catch(undefined),
 })
 
 export type OrderMeta = z.infer<typeof OrderMetaV1>
 
-/** The order's attempt, promise and phone confirmation, or nothing when the value is malformed. */
+/**
+ * The order's attempt, promise, phone confirmation and what went back before it was cancelled, or
+ * nothing when the value is malformed.
+ */
 export function readOrderMeta(metadata: unknown): OrderMeta | undefined {
   const parsed = OrderMetaV1.safeParse(metadata)
   return parsed.success ? parsed.data : undefined

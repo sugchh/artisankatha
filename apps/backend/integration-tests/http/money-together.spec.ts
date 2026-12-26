@@ -376,7 +376,7 @@ medusaIntegrationTestRunner({
         expect(page).not.toHaveProperty("refund_owed_paise")
         const [told] = (await inbox(page.email)).filter(({ subject }) => /cancel/.test(subject))
         expect(String(told?.text).replace(/\s+/g, " ")).toContain(
-          "We've started a refund of ₹2,998 back to the account you paid from. We'll send the other ₹1,499 to you by UPI."
+          "We sent back ₹500 earlier. We've started a refund of ₹2,498, back to the account you paid from. It should reach you within 5 to 7 working days. We'll send the other ₹1,499 to you by UPI."
         )
       })
 
