@@ -123,7 +123,12 @@ export const PAGE_SIZE = 100
 
 type Notes = Readonly<Record<string, string>>
 type NewOrder = Readonly<{ amount: number; currency: "INR"; receipt: string; notes: Notes }>
-type NewRefund = Readonly<{ amount: number; receipt: string; speed: "optimum"; notes: Notes }>
+/**
+ * How fast a refund is asked for (ADR 0199): `normal` takes the banks' 5 to 7 working days, and `optimum`
+ * is there at once where the shopper's bank can, for a fee of Razorpay's.
+ */
+export type RefundSpeed = "normal" | "optimum"
+type NewRefund = Readonly<{ amount: number; receipt: string; speed: RefundSpeed; notes: Notes }>
 
 /** The calls that the store makes to Razorpay. */
 export type RazorpayApi = ReturnType<typeof createRazorpayClient>
