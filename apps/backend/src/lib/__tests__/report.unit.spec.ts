@@ -169,6 +169,33 @@ describe("reportFailure", () => {
     ])
   })
 
+  // The store's own (ADR 0200).
+  it("makes a new issue each day too of each order and each payment attempt whose refund failed", async () => {
+    const { logger } = recordingLogger()
+    let at = "2026-12-26T09:00:00.000Z"
+    const restoreClock = overrideClock(() => new Date(at))
+    const failed = (ids: { order_id: string } | { attempt_id: string }) =>
+      reportFailure(logger, "refund_failed", ids, "Razorpay refused the refund")
+
+    failed({ order_id: "order_01" })
+    failed({ order_id: "order_02" })
+    failed({ attempt_id: "pa_01" })
+    at = "2026-12-27T09:00:00.000Z"
+    failed({ order_id: "order_01" })
+    failed({ attempt_id: "pa_01" })
+    restoreClock()
+    await Sentry.flush(2_000)
+
+    const issues = events.map(({ fingerprint }) => fingerprint?.join(" "))
+    expect(issues).toEqual([
+      "refund_failed order_01 2026-12-26",
+      "refund_failed order_02 2026-12-26",
+      "refund_failed pa_01 2026-12-26",
+      "refund_failed order_01 2026-12-27",
+      "refund_failed pa_01 2026-12-27",
+    ])
+  })
+
   // The store's own (ADR 0150): a workflow rejects with a plain copy of its error, and the copy's
   // stack is the one line that says where.
   it("keeps the stack of a workflow's plain copy, and sends one error once however often it is reported", async () => {
