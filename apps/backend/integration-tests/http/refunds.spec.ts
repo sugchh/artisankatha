@@ -1207,6 +1207,118 @@ medusaIntegrationTestRunner({
         })
       })
 
+      describe("a cancelled order of which some had gone back before", () => {
+        /** What the order's page gets of it, in rupees. */
+        async function told({ id, who }: Placed) {
+          const headers = { ...storefront, ...who }
+          const { data } = await api.get(`/store/customers/me/orders/${id}`, { headers })
+          const { refund_earlier_paise: earlier, refund_owed_paise: owed = 0 } = data
+          return { earlier: earlier === undefined ? null : earlier / 100, owed: owed / 100 }
+        }
+        /** All that the shopper's inbox shows of the cancelled email: its subject, its preview line, both parts. */
+        async function shown({ email }: Placed) {
+          const [sent] = (await inbox(email)).filter(({ subject }) => subject.includes("cancelled"))
+          return `${sent!.subject} ${sent!.html} ${sent!.text}`.replace(/\s+/g, " ")
+        }
+
+        it("tells its shopper what went earlier and what goes now, and never that all of it is on its way", async () => {
+          const order = await paidOrder()
+          expect(await refund(order, 250)).toEqual({ status: 200, said: "" })
+          expect(await cancel(order)).toEqual({ status: 200, said: "" })
+          await eventsHaveRun()
+
+          expect(givenBack(order)).toEqual([250, 1348])
+          const email = await shown(order)
+          expect(email).toContain(
+            "Nothing will be sent. We sent back ₹250 earlier, and the other ₹1,348 goes back to the account you paid from."
+          )
+          expect(await cancelledEmail(order)).toContain(
+            "We've cancelled order AK-1, so nothing will be sent. We sent back ₹250 earlier. We've started a refund of the other ₹1,348, back to the account you paid from. It should reach you within 5 to 7 working days."
+          )
+          expect(email).not.toMatch(/1,598|everything you paid/)
+          expect(await told(order)).toEqual({ earlier: 250, owed: 0 })
+          expect(await emails(order)).toEqual([
+            "We've started your ₹250 refund for order AK-1",
+            "We've cancelled your order AK-1",
+          ])
+        })
+
+        it("says that the rest hasn't started while Razorpay refuses it, and that it has once it has", async () => {
+          const order = await paidOrder()
+          await refund(order, 250)
+          razorpay.refundMode(order.razorpay_order, "refused")
+          expect(await cancel(order)).toEqual({ status: 200, said: "" })
+          await eventsHaveRun()
+          expect(await cancelledEmail(order)).toContain(
+            "We sent back ₹250 earlier. The refund of the other ₹1,348 hasn't started yet. It goes to the account you paid from. We'll email you as soon as it has started."
+          )
+          expect(await shown(order)).not.toMatch(/1,598|everything you paid/)
+          expect(await told(order)).toEqual({ earlier: 250, owed: 1348 })
+
+          razorpay.refundMode(order.razorpay_order, "processed")
+          later(11 * MINUTE)
+          expect(await job()).toEqual([{ key: `refunds:${order.id}`, outcome: "done" }])
+          await eventsHaveRun()
+          expect(await told(order)).toEqual({ earlier: 250, owed: 0 })
+          expect(await page(order)).toEqual({ started: [250, 1348], owed: 0 })
+          expect((await emails(order)).at(-1)).toBe(
+            "We've started your ₹1,348 refund for order AK-1"
+          )
+        })
+
+        it("counts a refund that the operator had made in Razorpay's dashboard, and that nobody had written down before the press", async () => {
+          const [part, all] = [await paidOrder(), await paidOrder()]
+          razorpay.made(part.razorpay_payment, 25_000)
+          razorpay.made(all.razorpay_payment, 159_800)
+          for (const order of [part, all]) {
+            expect(await cancel(order)).toEqual({ status: 200, said: "" })
+          }
+          await eventsHaveRun()
+          expect(await cancelledEmail(part)).toContain(
+            "We sent back ₹250 earlier. We've started a refund of the other ₹1,348, back to the account you paid from."
+          )
+          expect(await told(part)).toEqual({ earlier: 250, owed: 0 })
+          expect(givenBack(all)).toEqual([1598])
+          const email = await shown(all)
+          expect(email).toContain(
+            "Nothing will be sent. We sent back everything you paid, ₹1,598, earlier."
+          )
+          expect(email).not.toMatch(/goes back|started/)
+          expect(await told(all)).toEqual({ earlier: 1598, owed: 0 })
+        })
+
+        it("takes none of the cancellation's own refund for an earlier one, when it stopped once that had gone and the job finished it", async () => {
+          const order = await paidOrder()
+          await refund(order, 250)
+          jest
+            .spyOn(container.resolve(Modules.ORDER), "addOrderTransactions")
+            .mockRejectedValueOnce(new Error("Connection terminated unexpectedly"))
+          expect((await cancel(order)).status).toBe(500)
+          expect(givenBack(order)).toEqual([250, 1348])
+          expect(await job()).toEqual([{ key: `cancel:${order.id}`, outcome: "done" }])
+          await eventsHaveRun()
+          expect(await told(order)).toEqual({ earlier: 250, owed: 0 })
+          expect(await cancelledEmail(order)).toContain(
+            "We sent back ₹250 earlier. We've started a refund of the other ₹1,348, back to the account you paid from."
+          )
+        })
+
+        it("isn't told apart on one with no earlier refund, nor on one that was cancelled before the store kept it, whose email still goes in the words of then", async () => {
+          const STARTED =
+            /We've started a refund of everything you paid, ₹1,598, back to the account/
+          const [none, old] = [await paidOrder(), await paidOrder()]
+          expect(await cancel(none)).toEqual({ status: 200, said: "" })
+          await refund(old, 250)
+          // As the store cancelled it then: with nothing written on the order first.
+          await cancelOrderWorkflow(container).run({ input: { order_id: old.id } })
+          await eventsHaveRun()
+          for (const order of [none, old]) {
+            expect(await cancelledEmail(order)).toMatch(STARTED)
+            expect(await told(order)).toEqual({ earlier: null, owed: 0 })
+          }
+        })
+      })
+
       describe("a refund that Razorpay takes and fails later", () => {
         const sentFailed = {
           status: 400,

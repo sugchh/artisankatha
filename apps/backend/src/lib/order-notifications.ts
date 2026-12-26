@@ -199,7 +199,7 @@ export async function notifyOrderShipped(
   if (email) await sendTransactionalEmail(container, email, run)
 }
 
-/** Sends the cancelled email of an order, with what its refunds give back. */
+/** Sends the cancelled email of an order, with what its refunds give back, and what had gone before. */
 export async function notifyOrderCancelled(
   container: MedusaContainer,
   orderId: string,
@@ -238,6 +238,9 @@ export async function notifyOrderCancelled(
           ...emailData(order),
           first_name: order.account.first_name,
           refund_paise: order.refund_paise,
+          ...(order.view.refund_earlier_paise && {
+            earlier_paise: order.view.refund_earlier_paise,
+          }),
           ...(order.view.refund_owed_paise && { owed_paise: order.view.refund_owed_paise }),
           ...(order.view.refund_by_upi_paise !== undefined && {
             by_upi_paise: order.view.refund_by_upi_paise,
