@@ -11,7 +11,12 @@ import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { overrideClock } from "../../src/lib/clock"
-import { reconcilePaymentAttempts, runReconciler } from "../../src/lib/reconcile-attempts"
+import { watchForSilence } from "../../src/lib/jobs"
+import {
+  RECONCILER_LOCK_KEY,
+  reconcilePaymentAttempts,
+  runReconciler,
+} from "../../src/lib/reconcile-attempts"
 import { redisClient } from "../../src/lib/redis"
 import { CHECKOUT_MODULE } from "../../src/modules/checkout"
 import type CheckoutModuleService from "../../src/modules/checkout/service"
@@ -581,6 +586,73 @@ medusaIntegrationTestRunner({
         ])
         expect(await sentry.reported(attempt.id)).toEqual([
           { label: "reconcile_failed", value: expect.stringMatching(/acquire lock/) },
+        ])
+      })
+
+      it("starts no new visit once a run has gone on for five minutes, as while Razorpay is away, and the next run begins with those it left", async () => {
+        const waiting = [
+          await pressedPay("outage-one"),
+          await pressedPay("outage-two"),
+          await pressedPay("outage-three"),
+        ]
+        for (const { orderId } of waiting) {
+          pay(orderId)
+          razorpay.outage(orderId, "down")
+        }
+        // A visit to one of the three takes three minutes and more of the store's clock.
+        const answered = globalThis.fetch
+        globalThis.fetch = (input, init) => {
+          if (waiting.some(({ orderId }) => String(input).includes(orderId))) {
+            advance(1.6 * MINUTE_MS)
+          }
+          return answered(input, init)
+        }
+        const mine = waiting.map(({ attempt }) => attempt.id)
+        const run = async () =>
+          (await runReconciler(container))!.flatMap(({ attempt_id }) => {
+            const which = mine.indexOf(attempt_id)
+            return which < 0 ? [] : [which]
+          })
+        const silent = watchForSilence()
+        try {
+          advance(3 * MINUTE_MS)
+          expect(await run()).toEqual([0, 1])
+          expect(await silent()).not.toContain(RECONCILER_LOCK_KEY)
+          advance(MINUTE_MS)
+          expect(await run()).toEqual([2, 0])
+          // An hour of it and more: each run ends, so the job never reads as one that has stopped.
+          for (let runs = 0; runs < 8; runs += 1) {
+            advance(MINUTE_MS)
+            await run()
+            expect(await silent()).not.toContain(RECONCILER_LOCK_KEY)
+          }
+        } finally {
+          globalThis.fetch = answered
+        }
+
+        for (const { orderId } of waiting) razorpay.outage(orderId, "up")
+        advance(HOUR_MS)
+        await reconcilePaymentAttempts(container)
+        for (const id of mine) expect(await row(id)).toMatchObject({ status: "converted" })
+      })
+
+      it("takes the last look at an attempt that has ended after its visits to those that haven't", async () => {
+        const ended = await pressedPay("last-look")
+        pay(ended.orderId)
+        advance(3 * MINUTE_MS)
+        await reconcilePaymentAttempts(container)
+        advance(71 * HOUR_MS)
+        const open = await pressedPay("still-open")
+        advance(3 * MINUTE_MS)
+        await reconcilePaymentAttempts(container)
+        // The one that has ended was visited three days ago, and the other two hours ago.
+        advance(2 * HOUR_MS)
+
+        const visits = await reconcilePaymentAttempts(container)
+        const mine = [ended.attempt.id, open.attempt.id]
+        expect(visits.filter(({ attempt_id }) => mine.includes(attempt_id))).toEqual([
+          { attempt_id: open.attempt.id, action: "settle" },
+          { attempt_id: ended.attempt.id, action: "look" },
         ])
       })
     })

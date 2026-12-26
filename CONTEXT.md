@@ -331,12 +331,16 @@ A payment on an attempt's Razorpay order that isn't for the attempt's amount, so
 _Avoid_: Wrong payment, extra payment (that is a second one of the right amount)
 
 **Reconciler**:
-The store's own job, every two minutes, that finishes what the shopper's browser and Razorpay left undone: it turns paid attempts nobody confirmed into orders or refunds, ends holds whose time ran out, and follows each refund until Razorpay has made it. A refund that Razorpay refuses it tries again for 30 days, and one that Razorpay took and then failed it leaves to the operator (ADR 0200). Once an attempt's 72 hours are over it takes the **last look**: Razorpay is asked once more, so that no money stays on an attempt that nobody comes back to (ADR 0190).
+The store's own job, every two minutes, that finishes what the shopper's browser and Razorpay left undone: it turns paid attempts nobody confirmed into orders or refunds, ends holds whose time ran out, and follows each refund until Razorpay has made it. A refund that Razorpay refuses it tries again for 30 days, and one that Razorpay took and then failed it leaves to the operator (ADR 0200). Once an attempt's 72 hours are over it takes the **last look**: Razorpay is asked once more, so that no money stays on an attempt that nobody comes back to (ADR 0190). A run starts no new visit after five minutes, and the next goes on with those it left (ADR 0211).
 _Avoid_: Cron, payment sync, payment scan
 
 **Follow-up job**:
 The store's own job, every five minutes, that does the follow-ups an order is still owed, for 3 days after each thing that happened to it. It reports a half-made order and repairs none (ADR 0164). It also looks after an order's refunds, for 30 days, and gives back what a cancelled order kept (ADR 0191). It tells the operator once a day, for as long as it is so, of each waiting refund (ADR 0200), and of an order whose parcel is back and whose money isn't (ADR 0206). The reconciler is another job: it finishes payments, an order that a dead backend was making among them, and this one what comes after them.
 _Avoid_: Cron, email retry, sweeper
+
+**Silent job**:
+One of the store's two jobs, the reconciler or the follow-up job, that has ended no run for more than 15 minutes while the backend ran: a run hangs, or nothing starts one. The backend itself looks every half minute, and tells the operator once a day until a run ends. In code it is `job_silent` (ADR 0211).
+_Avoid_: Failed job (a run that fails has ended, and is reported by itself), dead cron, missed run
 
 **Half-made order**:
 An order that stands without all that an order has: one with no payment of its own recorded, one with a piece left to send that isn't reserved, or a leftover copy that its payment attempt doesn't name. Nearly always the backend died as it made it. Settle gives it what it can (ADR 0193), and the operator repairs the rest by hand (ADR 0164).

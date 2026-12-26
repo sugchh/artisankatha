@@ -25,7 +25,8 @@ import {
   type OwedEmail,
 } from "./follow-ups"
 import { readHalfMadeReports, reportHalfMade } from "./half-made-reports"
-import { isUnderWay, runJob } from "./locks"
+import { runJob } from "./jobs"
+import { isUnderWay } from "./locks"
 import {
   notifyOrderCancelled,
   notifyOrderPlaced,

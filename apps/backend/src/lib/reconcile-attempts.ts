@@ -17,7 +17,7 @@ import { refreshAttemptRefundWorkflow } from "../workflows/checkout/refresh-atte
 import { refundPaymentAttemptWorkflow } from "../workflows/checkout/refund-payment-attempt"
 import { settlePaymentAttemptWorkflow } from "../workflows/checkout/settle-payment-attempt"
 import { now } from "./clock"
-import { runJob } from "./locks"
+import { runJob } from "./jobs"
 import { findOrderless } from "./orderless"
 import { reportFailure } from "./report"
 
@@ -37,9 +37,16 @@ import { reportFailure } from "./report"
 /** The lock one run of the job holds. */
 export const RECONCILER_LOCK_KEY = "reconcile-payment-attempts"
 
+/**
+ * How long a run goes on to one more visit. While Razorpay doesn't answer, each visit waits for it, and a run
+ * over all of them would last until it is given up (lib/lease.ts), or be taken for a job that has stopped
+ * (lib/jobs.ts, ADR 0211). The next run begins with those that this one left.
+ */
+const NEXT_VISIT_WITHIN_MS = 5 * 60_000
+
 export type ReconcileVisit = Readonly<{ attempt_id: string; action: ReconcileAction }>
 
-/** One run over every unfinished attempt; what it visited. */
+/** One run over the unfinished attempts; what it visited. */
 export async function reconcilePaymentAttempts(
   container: MedusaContainer
 ): Promise<ReconcileVisit[]> {
@@ -93,17 +100,32 @@ export async function reconcilePaymentAttempts(
     { status: "converted", settled_at: { $gt: settledSince } },
     { select: ["id", "status", "order_id"] }
   )
-  const visits: ReconcileVisit[] = [
+  // The one that has waited longest is first, so a run that stops at its time leaves none out for good. A last
+  // look that Razorpay doesn't answer leaves no time behind, so those come after the rest.
+  const visitedAt = ({ last_reconciled_at: visited }: (typeof attempts)[number]) =>
+    visited ? new Date(visited).getTime() : 0
+  const unfinished = [...attempts]
+    .sort((one, other) => visitedAt(one) - visitedAt(other))
+    .flatMap((attempt): ReconcileVisit[] => {
+      const action = lastLook(attempt, at) ?? reconcileAction(attempt, at)
+      return action ? [{ attempt_id: attempt.id, action }] : []
+    })
+  const due: ReconcileVisit[] = [
     ...(await findOrderless(container, converted)).map(({ id }): ReconcileVisit => ({
       attempt_id: id,
       action: "remake",
     })),
-    ...attempts.flatMap((attempt): ReconcileVisit[] => {
-      const action = lastLook(attempt, at) ?? reconcileAction(attempt, at)
-      return action ? [{ attempt_id: attempt.id, action }] : []
-    }),
+    ...unfinished.filter(({ action }) => action !== "look"),
+    ...unfinished.filter(({ action }) => action === "look"),
   ]
-  for (const { attempt_id, action } of visits) {
+  const visits: ReconcileVisit[] = []
+  for (const visiting of due) {
+    const { attempt_id, action } = visiting
+    if (now().getTime() - at.getTime() > NEXT_VISIT_WITHIN_MS) {
+      logger.info(`${RECONCILER_LOCK_KEY} stopped at its time: the next run goes on`)
+      break
+    }
+    visits.push(visiting)
     const failed = (cause: unknown) =>
       reportFailure(logger, "reconcile_failed", { attempt_id }, cause)
     const input = { attempt_id }
