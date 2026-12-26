@@ -33,22 +33,33 @@ import { lastStatusOf } from "../modules/logistics/tracking"
 import { razorpayAccount } from "../modules/razorpay/account"
 import { readRecordedPayment, recordedRefunds } from "../modules/razorpay/payments"
 import { iso, isoOrNull } from "./dates"
+import { REFUND_ORDER_FIELDS } from "./order-refunds"
 import { piecesToReceive } from "./parcel-back"
 import {
   PAYMENT_METHOD_FIELDS,
+  isPaidOnline,
+  leftToGiveBack,
   payingPayments,
   paymentMethodOf,
   type MethodPayment,
   type PaidOrder,
 } from "./order-view"
 import { PIECES_FIELDS, isHalfSent, type PieceLine, type PieceParcel } from "./parcel-pieces"
-import { failedRefunds, failureOf, type RefundPayment, type RefundRow } from "./refund-work"
-import { readWaiting, unsentOf } from "./waiting-refunds"
+import {
+  failedRefunds,
+  failureOf,
+  isCancelled,
+  type RefundOrder,
+  type RefundPayment,
+  type RefundRow,
+} from "./refund-work"
+import { isStillTried, readWaiting, unsentOf } from "./waiting-refunds"
 
 // What the Order operations widget shows of an order (ADR 0141), shaped once into the shared DTO
 // that GET and POST /admin/orders/:id/shipments answer: when it was cancelled, how it was paid and
-// refunded, each refund as Razorpay holds it now, those that it failed and that wait for the operator's
-// press (ADR 0199), those that never reached it (ADR 0200), the delivery promise, the phone confirmation,
+// refunded, each refund as Razorpay holds it now, what a cancelled order has still to refund and whether the
+// store tries that again (ADR 0200), the refunds that Razorpay failed and that wait for the operator's press
+// (ADR 0199), those that never reached it (ADR 0200), the delivery promise, the phone confirmation,
 // the invoice and its credit notes, oldest first (ADR 0144), the current shipment's stage while its
 // steps are unfinished and then its fulfilment's label, AWB and dates, the courier's last status
 // (ADR 0143), what Create shipment would do, the parcel summed from the variants, and whether the
@@ -69,25 +80,17 @@ const ORDER_FIELDS = [
   "items.variant.width",
   "items.variant.height",
   ...PAYMENT_METHOD_FIELDS,
-  "payment_collections.payments.id",
-  "payment_collections.payments.captures.amount",
-  "payment_collections.payments.refunds.id",
-  "payment_collections.payments.refunds.amount",
-  "payment_collections.payments.refunds.idempotency_key",
-  "payment_collections.payments.refunds.updated_at",
+  ...REFUND_ORDER_FIELDS,
   ...PARCEL_FULFILMENT_FIELDS,
 ] as const
 
 /** The order as ORDER_FIELDS reads it: Query answers it untyped, so the read names what it reads. */
 type OrderRow = PaidOrder<
-  Omit<MethodPayment, "refunds"> &
-    Pick<RefundPayment, "id" | "captures"> &
-    Readonly<{ refunds: readonly (RefundRow | null)[] }>
+  RefundPayment & MethodPayment & Readonly<{ refunds: readonly (RefundRow | null)[] }>
 > &
+  Pick<RefundOrder, "status" | "canceled_at" | "transactions"> &
   Readonly<{
     display_id: unknown
-    status: string
-    canceled_at?: string | Date | null
     total: unknown
     items?:
       | readonly (
@@ -152,6 +155,8 @@ export async function readOrderOperations(
       return { ...refund, listed: listed.find(({ failed_id }) => failed_id === failedId) }
     })
   })
+  // Cash and what was marked as paid are the operator's to send (ADR 0191), so they aren't in it.
+  const owed = isCancelled(order) && isPaidOnline(order) ? leftToGiveBack(order) : paise(0)
   const unsent = payments
     .flatMap((payment) => unsentOf(order, payment, listed))
     .filter(({ one }) => !one.dismissed_at)
@@ -174,6 +179,9 @@ export async function readOrderOperations(
           : null,
       refunds: recorded.flatMap((payment) => payment.refunds),
     },
+    ...(owed > 0 && {
+      still_to_refund: { amount_paise: owed, tries_again: isStillTried(order, listed) },
+    }),
     ...(failed.length > 0 && {
       failed_refunds: failed.map(({ row, left, beside, listed }) => ({
         id: row.id,

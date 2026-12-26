@@ -439,6 +439,62 @@ test("Order operations sends a cancelled order's refund again that the bank fail
   })
 })
 
+// Medusa cancels an order whether or not Razorpay takes its refund, and its own message is green either way
+// (ADR 0200). The money goes here as the follow-up job sends it, behind the page's back, and the page's
+// clock is moved on by the minute after which the widget reads again.
+test("Order operations says what a cancelled order has still to refund, until it has gone, without a reload", async ({
+  page,
+}) => {
+  await stock.set(stock.stocked)
+  const order = await placePaidOrder(api, backend, HANDLE)
+  const { order: read } = (await api.get(
+    `/admin/orders/${order.id}?fields=payment_collections.payments.id,payment_collections.payments.amount,payment_collections.payments.data`
+  )) as {
+    order: {
+      payment_collections: {
+        payments: { id: string; amount: number; data: { razorpay_order_id: string } }[]
+      }[]
+    }
+  }
+  const payment = read.payment_collections[0]!.payments[0]!
+  const bank = async (mode: "refused" | "processed") => {
+    const path = `${FAKES}/razorpay/_fake/orders/${payment.data.razorpay_order_id}/refunds`
+    expect((await backend.post(path, { data: { mode } })).ok()).toBe(true)
+  }
+  const amount = `₹${payment.amount.toLocaleString("en-IN")}`
+  const widget = page.getByRole("region", { name: "Order operations" })
+  const still = widget.getByText(/ still to refund\./)
+  const refund = widget
+    .locator("dl > div")
+    .filter({ has: page.locator("dt").getByText("Refund", { exact: true }) })
+
+  await test.step("cancels the order while Razorpay refuses its refund: the widget says what is still to go", async () => {
+    await bank("refused")
+    await page.clock.install()
+    await signInToAdmin(page)
+    await page.goto(`/app/orders/${order.id}`)
+    await expect(widget.getByRole("button", { name: "Create shipment" })).toBeVisible()
+    await expect(still).toHaveCount(0)
+    await markPage(page)
+    await pressInMenuBeside(page, `#${order.display_id}`, "Cancel")
+    await confirmPrompt(page)
+    await expect(still).toHaveText(`${amount} still to refund. The store tries again by itself.`)
+    await expect(refund).toHaveCount(0)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  })
+
+  await test.step("goes once the money has: the widget has the refund in its place, and Medusa's Payments too", async () => {
+    await bank("processed")
+    await api.post(`/admin/payments/${payment.id}/refund`, { amount: payment.amount })
+    await expect(still).toBeVisible()
+    await page.clock.fastForward("01:00")
+    await expect(still).toHaveCount(0)
+    await expect(refund.locator("dd")).toHaveText(new RegExp(`^${amount}, processed`))
+    await expect(page.getByText(/^- ₹/)).toBeVisible()
+    expect(await stillMarked(page)).toBe(true)
+  })
+})
+
 // A refund that never reached Razorpay, and one that its bank failed, wait for the operator (ADR 0200). The
 // amounts: ₹200 that never arrives and that ₹150 left at Razorpay has no room for, so no wait of ten minutes
 // is needed to know so, and then ₹50 that the bank fails.

@@ -13,6 +13,7 @@ import {
   shipmentBodyOf,
   shipmentFormChanged,
   shipmentFormOf,
+  stillToRefundLineOf,
   unsentRefundLineOf,
   whenOf,
 } from "../order-operations"
@@ -83,6 +84,16 @@ describe("the Order operations widget's words", () => {
       "The courier brought this parcel back to the warehouse. Receive its piece, then refund what the shopper hasn't had back."
     )
     expect(cameBackLineOf(dto())).toBeNull()
+  })
+
+  it("say what a cancelled order has still to refund, and to press Refund once the store has stopped trying", () => {
+    const owes = { amount_paise: 165_000 as Paise, tries_again: true }
+    expect(stillToRefundLineOf(owes)).toBe(
+      "₹1,650 still to refund. The store tries again by itself."
+    )
+    expect(stillToRefundLineOf({ ...owes, tries_again: false })).toBe(
+      "₹1,650 still to refund. The store has stopped trying. Press Refund."
+    )
   })
 
   it("say what is still to go of a refund that Razorpay failed, and what may have been for it already", () => {
