@@ -104,7 +104,7 @@ type Facts = Readonly<{
 /** The plan of an attempt that settle leaves as it stands, or whose payment pays for nothing. */
 const as = (
   { id, provider }: PaymentAttemptRow,
-  outcome: "stored" | "unpaid" | "unread" | "unmatched"
+  outcome: "stored" | "unpaid" | "unread" | "placing" | "unmatched"
 ): SettlePlan => ({ attempt_id: id, provider, outcome })
 
 const isLate = ({ attempt, at }: Facts) => new Date(attempt.expires_at).getTime() <= at.getTime()
@@ -154,7 +154,7 @@ async function decideOnline(
   const [paid] = money.paying
   if (!paid) return decideUnpaid(container, query, facts, money)
   // Whether the cash order gets made says why this payment goes back, so it waits those moments.
-  if (await isCashOrderUnderWay(container, facts)) return as(attempt, "unread")
+  if (await isCashOrderUnderWay(container, facts)) return as(attempt, "placing")
   await tell(container, attempt, money, paid.id)
   const cart = await readAttemptCart(query, attempt.cart_id)
   const reason =

@@ -23,11 +23,11 @@ A shopper can press Pay, order the same bag in cash, and only then have the bank
 - A bag whose pieces changed after the payment, and that was then ordered in cash, gets the new words when the payment comes after that order. Both are true of it, and the cash order is what the shopper has.
 - What went back before this release keeps its words.
 
-**A payment that comes while the cash order is being placed waits.** Place order holds the pieces, then makes the order, and the bag's lock is free for an instant between the two. Settle decides nothing then, since it can't know whether there will be an order. It answers as it does while Razorpay can't be asked: the confirm goes to the payment-confirming page, Razorpay's event is tried again after a minute, and the job comes within two. A cash press that a dead backend left behind holds the payment up for as long as its own hold at the most, ten minutes.
+**A payment that comes while the cash order is being placed waits.** Place order holds the pieces, then makes the order, and the bag's lock is free for an instant between the two. Settle decides nothing then, since it can't know whether there will be an order. It answers as it does while Razorpay can't be asked: the confirm goes to the payment-confirming page, Razorpay's event is tried again after a minute, and the job comes back at its next run, two minutes later, also to a payment that it otherwise visits once an hour (ADR 0138). A cash press that a dead backend left behind holds the payment up for as long as its own hold at the most, ten minutes.
 
 ### Tests
 
-`paid-attempts.spec.ts` has the payment that comes after the cash order at the confirm, at Razorpay's event and at the job's visit, with the email as it was sent; the one whose order was cancelled and whose money the operator sent back; the cash order that wasn't made; and the payment that comes while it is being placed. `pay-limits.spec.ts` has three of them in a day. `second-tab.spec.ts` has two tabs in a browser, the page and the email.
+`paid-attempts.spec.ts` has the payment that comes after the cash order at the confirm, at Razorpay's event and at the job's visit, with the email as it was sent; the one whose order was cancelled and whose money the operator sent back; the cash order that wasn't made; the payment that comes while it is being placed; and the one whose cash press died halfway. `pay-limits.spec.ts` has three of them in a day. `second-tab.spec.ts` has two tabs in a browser, the page and the email.
 
 ### Considered options
 

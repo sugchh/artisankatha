@@ -172,7 +172,9 @@ export const settlePaymentAttemptWorkflow = createWorkflow(
         attempt,
         refusal: outcome.refusal,
         /** Nothing was decided, since Razorpay couldn't be asked or a cash order is being placed. */
-        unread: plan.outcome === "unread",
+        unread: plan.outcome === "unread" || plan.outcome === "placing",
+        /** It is the cash order: whether there is one is known within minutes (ADR 0205). */
+        placing: plan.outcome === "placing",
       }))
     )
   }

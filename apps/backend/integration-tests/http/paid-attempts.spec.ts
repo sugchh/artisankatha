@@ -1287,6 +1287,34 @@ medusaIntegrationTestRunner({
           expect(givenBack(order_id)).toHaveLength(1)
         })
 
+        // A backend that died between the two halves of Place order. The job comes to a payment of more than
+        // half an hour ago once an hour, and gives the cash press up a run or two later.
+        it("waits no longer than that cash order does when its press died halfway, though the job comes to an older payment once an hour", async () => {
+          const pressed = await pressedPay()
+          const { cartId, started } = pressed
+          const { attempt_id } = started
+          const { order_id } = started.razorpay
+          advance(40 * MINUTE)
+          const { result: died } = await startPaymentAttemptWorkflow(container).run({
+            input: { cart_id: cartId, provider: "cod", total_paise: 159800 },
+          })
+          razorpay.pay({ order_id })
+
+          advance(MINUTE)
+          await reconcilePaymentAttempts(container)
+          expect(givenBack(order_id)).toEqual([])
+          for (let run = 0; run < 2; run += 1) {
+            advance(2 * MINUTE)
+            await reconcilePaymentAttempts(container)
+          }
+          expect(await row(died.attempt.id)).toMatchObject({ end_reason: "abandoned" })
+          expect(await ordersOf(cartId)).toEqual([])
+          expect(await row(attempt_id)).toMatchObject({
+            ...{ status: "refund_pending", last_error: "attempt_superseded" },
+          })
+          expect(givenBack(order_id)).toEqual([{ amount: 159800, receipt: `late_${attempt_id}` }])
+        })
+
         it("keeps the words of a changed bag when the cash order wasn't made", async () => {
           const pressed = await pressedPay()
           const { cartId, as, started, email } = pressed

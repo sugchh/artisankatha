@@ -72,7 +72,7 @@ The normal speed would save the second fee and cost the shopper up to a week wit
 
 Three, for a shopper who pays, changes the bag and pays again: the fourth press is refused. Of the holds that one account takes in 24 hours, eight at the most can end in a payment that goes back.
 
-The count is taken at a press, and a payment is never refused once it is made. Razorpay's order can be paid after our ten minutes, for as long as three days, and it can't be closed. So each of the six unpaid holds can still be paid later. Two more fit beside them, whose payments came in time and went back since the bag had changed: the third of those closes paying online. A payment whose bag was ordered in cash instead can come beside the eight (ADR 0205): each has a cash order, of which three can be on their way.
+The count is taken at a press, and a payment is never refused once it is made. Razorpay's order can be paid after our ten minutes, for as long as three days, and it can't be closed. So each of the six unpaid holds can still be paid later. Two more fit beside them, whose payments came in time and went back since the bag had changed: the third of those closes paying online. A payment whose bag was ordered in cash instead can come beside the eight (ADR 0205): up to three for each cash order, of which three can be on their way.
 
 A lower number would need one of two things. The store could refuse a payment whose money it holds, which it never does. Or it could count the payments that came in time among the six too, which makes six of the eight: a shopper whose bank said no five times, and who once changed the bag after paying, would then be refused a press earlier. The owner's six are for that shopper, so it stays at eight.
 

@@ -200,11 +200,11 @@ export type AttemptColumns = Readonly<{
 export type SettlePlan =
   | Readonly<{
       /**
-       * `stored` answers it as it stands. `unread` is one that nothing can be decided of yet: Razorpay
-       * couldn't be asked about its payments, or its bag is being ordered in cash (ADR 0205). `unmatched`
-       * is one that Razorpay holds a payment of another amount for.
+       * `stored` answers it as it stands. Nothing can be decided yet of two: `unread`, whose payments
+       * Razorpay couldn't be asked about, and `placing`, whose bag is being ordered in cash (ADR 0205).
+       * `unmatched` is one that Razorpay holds a payment of another amount for.
        */
-      outcome: "stored" | "unpaid" | "unread" | "unmatched"
+      outcome: "stored" | "unpaid" | "unread" | "placing" | "unmatched"
       attempt_id: string
       provider: PaymentProvider
     }>
@@ -368,6 +368,7 @@ export function settleOutcome(
     case "stored":
     case "unpaid":
     case "unread":
+    case "placing":
       return unchanged
     case "unmatched":
       return { ...unchanged, columns: { id, last_error: PAYMENT_UNMATCHED } }
