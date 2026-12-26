@@ -221,6 +221,17 @@ async function browserOf(browser: Browser): Promise<{ context: BrowserContext; p
   return { context, page: await context.newPage() }
 }
 
+/** The posts a tab makes to a page from now on. */
+function postsTo(page: Page, path: string): string[] {
+  const posts: string[] = []
+  page.on("request", (request) => {
+    if (request.method() === "POST" && new URL(request.url()).pathname === path) {
+      posts.push(request.url())
+    }
+  })
+  return posts
+}
+
 /** Asks Forgot for another link, and reads it once its email has come after the one before. */
 async function linkAfter(page: Page, before: string, to = ownEmail): Promise<string> {
   const main = page.getByRole("main")
@@ -300,9 +311,13 @@ test("a forgotten password: the emailed link, a new password signed in here, and
   // Sign in stays mounted, hidden, after the client navigation.
   await main.getByLabel("Email").filter({ visible: true }).fill(ownEmail)
   await expectAccessibleAtBothWidths(page)
-  await main.getByRole("button", { name: "Send the link" }).click()
+  // A double click asks once: a second email's link would replace the first one's (ADR 0196).
+  const asked = postsTo(page, "/forgot-password")
+  await main.getByRole("button", { name: "Send the link" }).dblclick()
 
   await expect(page).toHaveURL("/forgot-password?sent=1")
+  await page.waitForLoadState("networkidle")
+  expect(asked).toHaveLength(1)
   await expect(main.getByRole("status")).toContainText(
     `If there's an account with ${ownEmail}, a link to choose a new password is on its way.`
   )
@@ -401,12 +416,7 @@ test("two people's links in one browser: each form saves for its own person, and
     [other, ownEmail],
   ] as const) {
     const main = tab.getByRole("main")
-    const presses: string[] = []
-    tab.on("request", (request) => {
-      if (request.method() === "POST" && request.url().endsWith("/reset-password")) {
-        presses.push(request.url())
-      }
-    })
+    const saves = postsTo(tab, "/reset-password")
     await expect(main.getByText(person)).toBeVisible()
     await main.getByLabel("New password", { exact: true }).fill("copper-lamp-winter")
     await main.getByRole("button", { name: "Save password" }).dblclick()
@@ -414,7 +424,7 @@ test("two people's links in one browser: each form saves for its own person, and
     await expectPageHeading(tab, "Your orders")
     await tab.waitForLoadState("networkidle")
     await expect(tab).toHaveURL("/account")
-    expect(presses).toHaveLength(1)
+    expect(saves).toHaveLength(1)
     // Signed in as the person whose form it was.
     await tab.goto("/account/details")
     await expect(main.getByRole("region", { name: "Email" }).getByText(person)).toBeVisible()

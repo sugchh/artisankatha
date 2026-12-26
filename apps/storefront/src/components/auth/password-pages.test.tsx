@@ -273,7 +273,7 @@ describe("ForgotPasswordForm", () => {
 
     expect(markup).toContain('value="asha@example.com"')
     expect(markup).toContain('<input type="hidden" name="turnstile_token" value=""/>')
-    expect(markup).toContain(">Send the link</button>")
+    expect(markup).toContain(">Send the link<")
   })
 
   it("leaves the security check's row out until the shopper first touches the form (ADR-318)", async () => {
@@ -292,7 +292,7 @@ describe("ForgotPasswordForm", () => {
     expect(markup).toContain(
       'If there&#x27;s an account with <span class="font-bold wrap-anywhere">asha@example.com</span>, a link to choose a new password is on its way. It works for 15 minutes.'
     )
-    expect(markup).not.toContain(">Send the link</button>")
+    expect(markup).not.toContain(">Send the link<")
     expect(markup).toContain('href="/forgot-password"')
   })
 

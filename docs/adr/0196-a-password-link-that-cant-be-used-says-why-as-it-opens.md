@@ -20,7 +20,7 @@ This amends [ADR 0131](0131-forgot-and-reset-are-the-stores-own-routes-and-a-sav
 - The replaced page has no main button on purpose. A big Send a new link would end the good link that waits in the shopper's inbox.
 - After 15 minutes every link says expired, also one that was used.
 - Two links in one browser: the page is about the one opened last, also when that one can't work. A form that another tab still shows saves through its own link ("Two links in one browser" below).
-- While a save is on its way its button says Saving, by `DESIGN.md`'s Loading rule, and takes no second press, as Save changes on Your details does.
+- While a save is on its way its button says Saving, by `DESIGN.md`'s Loading rule, and takes no second press, as Save changes on Your details does. So does Forgot's Send the link, which says Sending: a double click sent two emails, and the second one's link replaced the first's.
 - "Didn't save it yourself?" was turned down. Only the shopper opens that inbox, so it would worry people for nothing.
 
 ## How the store knows
@@ -76,4 +76,4 @@ On the owner's Mac on 26 December 2026, with the backend's own tests running bes
 
 ## The old tests
 
-These cases held the old behaviour and changed with it: the two in `actions/password.test.ts` that dropped the link's cookie after a save and after a refused one, the name of the expired link's case in `password-pages.test.tsx`, and the last step of the two journeys in `password.spec.ts`, which met the form and a refusal on Save. The case in `[token]/route.test.ts` for what isn't a live link looked for no cookie at all, and now for one that says the last link can't work. Reset's and Save's cases also name the form's link by its mark, and look for the Save button by its words, which its waiting form stands beside. The second journey also opens the link on a phone before the save, to see it say so there afterwards.
+These cases held the old behaviour and changed with it: the two in `actions/password.test.ts` that dropped the link's cookie after a save and after a refused one, the name of the expired link's case in `password-pages.test.tsx`, and the last step of the two journeys in `password.spec.ts`, which met the form and a refusal on Save. The case in `[token]/route.test.ts` for what isn't a live link looked for no cookie at all, and now for one that says the last link can't work. Reset's and Save's cases also name the form's link by its mark. The cases that look for Save password or Send the link look for the words, which the button's waiting form stands beside. The second journey also opens the link on a phone before the save, to see it say so there afterwards.
