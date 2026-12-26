@@ -17,7 +17,7 @@ import { refreshAttemptRefundWorkflow } from "../workflows/checkout/refresh-atte
 import { refundPaymentAttemptWorkflow } from "../workflows/checkout/refund-payment-attempt"
 import { settlePaymentAttemptWorkflow } from "../workflows/checkout/settle-payment-attempt"
 import { now } from "./clock"
-import { runJob } from "./locks"
+import { runJob } from "./jobs"
 import { findOrderless } from "./orderless"
 import { reportFailure } from "./report"
 

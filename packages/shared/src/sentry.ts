@@ -129,6 +129,7 @@ export const STORE_LABELS = [
   "email_not_sent",
   "order_unreadable",
   "follow_ups_failed",
+  "job_silent",
   "redis_emptied",
 ] as const
 
