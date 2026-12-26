@@ -156,7 +156,8 @@ export function useFocusOnAnswer(target: RefObject<HTMLElement | null>, answer: 
  * would be shown again over a bag that has changed since. A hidden route's
  * effects are cleaned up, so the cleanup marks the answer as left, and a
  * return shows the form as it was before any answer. A new answer is a new
- * object, and shows.
+ * object, and shows. A form's fields come from the action's own state, since what
+ * was typed stays (ADR 0095).
  *
  * The mark is made a microtask after the cleanup and withdrawn by an effect
  * that runs first: React's development double-mount, and a change of answer,
