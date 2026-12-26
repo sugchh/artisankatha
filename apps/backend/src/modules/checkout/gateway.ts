@@ -3,7 +3,7 @@ import { MedusaError } from "@medusajs/framework/utils"
 
 import { razorpayAccount } from "../razorpay/account"
 import { RazorpayError, type RazorpayApi, type RazorpayRefund } from "../razorpay/client"
-import { matchingPayments, refundOnce } from "../razorpay/payments"
+import { RefundUnanswered, isTheRefundOf, matchingPayments, refundOnce } from "../razorpay/payments"
 import type { RazorpayAccount } from "../razorpay/service"
 
 // The checkout's calls to the payment gateway (ADR 0137, ADR 0138, ADR 0190): settle's read of the
@@ -146,10 +146,19 @@ const amountOf = (refunds: readonly RazorpayRefund[]) =>
 const lastToArrive = (refunds: readonly RazorpayRefund[]) =>
   refunds.find(({ status }) => status === "pending") ?? refunds[0]
 
+/** An attempt as the refund of its payment needs it. */
+type Refundable = Readonly<{
+  id: string
+  razorpay_payment_id: string | null
+  amount_paise: number
+  refund_receipt: string | null
+}>
+
 /**
  * Refunds the attempt's payment under its receipt, the whole amount at optimum speed, with the
  * attempt's id in the notes. The same receipt never refunds twice: a refund Razorpay already holds
- * under it is answered instead, unless Razorpay failed it.
+ * under it is answered instead, unless Razorpay failed it. One that failed is made again, so this is the
+ * operator's (refund-attempt), and the store's own is `refundUnlessFailed`.
  *
  * Razorpay never gives back more than it took, so its refusal is where another hand shows (ADR 0190),
  * such as Medusa's after a making that failed, or the operator's in Razorpay's dashboard: what is left
@@ -161,13 +170,50 @@ const lastToArrive = (refunds: readonly RazorpayRefund[]) =>
  * when Razorpay refuses for any other reason or can't be asked.
  */
 export async function refundGatewayPayment(
-  attempt: Readonly<{
-    id: string
-    razorpay_payment_id: string | null
-    amount_paise: number
-    refund_receipt: string | null
-  }>,
+  attempt: Refundable,
   account: RazorpayAccount | null = razorpayAccount() ?? null
+): Promise<GatewayRefund> {
+  return giveBack(attempt, account)
+}
+
+/** Stops a refund before it is made, with the one that is its answer. */
+class NotAgain extends Error {
+  constructor(readonly refund: RazorpayRefund) {
+    super(`Razorpay failed refund ${refund.id} of this payment`)
+  }
+}
+
+/**
+ * The refund as the store asks for it by itself (ADR 0200): as `refundGatewayPayment`, but none is made
+ * once Razorpay took one and failed it. Whether that one can still arrive is for Razorpay to say, and
+ * nobody can take a second one back. The answer is then the one that failed, or the one that gave the
+ * payment's whole amount back since, as when the operator made it in Razorpay's dashboard.
+ */
+export async function refundUnlessFailed(
+  attempt: Refundable & Readonly<{ refund_id: string | null }>,
+  account: RazorpayAccount | null = razorpayAccount() ?? null
+): Promise<GatewayRefund> {
+  const { refund_id: known, refund_receipt: receipt, amount_paise } = attempt
+  const stopOnceTaken = async (held: readonly RazorpayRefund[]) => {
+    const taken = held.find((one) => one.id === known || isTheRefundOf(receipt ?? "", one))
+    if (!taken && !known) return
+    if (!taken) throw new RefundUnanswered()
+    const made = standing(held)
+    const whole = amountOf(made) >= amount_paise ? lastToArrive(made) : undefined
+    throw new NotAgain(whole ?? taken)
+  }
+  try {
+    return await giveBack(attempt, account, stopOnceTaken)
+  } catch (error) {
+    if (error instanceof NotAgain) return gatewayRefundOf(error.refund)
+    throw error
+  }
+}
+
+async function giveBack(
+  attempt: Refundable,
+  account: RazorpayAccount | null,
+  beforeMaking?: (held: readonly RazorpayRefund[]) => Promise<void>
 ): Promise<GatewayRefund> {
   const { razorpay_payment_id: paymentId, refund_receipt: receipt } = attempt
   if (!paymentId) {
@@ -185,8 +231,10 @@ export async function refundGatewayPayment(
   if (!account) throw notConfigured()
   const { api } = account
   const notes = { attempt_id: attempt.id }
-  const refund = async (amount: number) =>
-    gatewayRefundOf(await refundOnce(api, paymentId, { amount, receipt, speed: "optimum", notes }))
+  const refund = async (amount: number) => {
+    const wanted = { amount, receipt, speed: "optimum", notes } as const
+    return gatewayRefundOf(await refundOnce(api, paymentId, wanted, beforeMaking))
+  }
   try {
     return await refund(attempt.amount_paise)
   } catch (error) {

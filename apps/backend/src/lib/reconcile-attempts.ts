@@ -8,6 +8,7 @@ import {
   lastLook,
   lastLookMadeBetween,
   reconcileAction,
+  refundsFailingAfter,
   type ReconcileAction,
 } from "../modules/checkout/reconcile"
 import type CheckoutModuleService from "../modules/checkout/service"
@@ -24,8 +25,9 @@ import { reportFailure } from "./report"
 // browser, a lost webhook, a stopped process or a Razorpay outage left behind. It reads the
 // attempts that aren't finished, decides for each from its row and the clock whether this run is
 // one of its tiers and what the visit does (modules/checkout/reconcile.ts), and acts through the
-// workflows: settle; a pending refund read again; a refund Razorpay has no answer for made under
-// its receipt; the last look once an attempt's time is over, at those that had ended too (ADR 0190);
+// workflows: settle; a pending refund read again; a refund Razorpay has no answer for, or refused, made
+// under its receipt (ADR 0200); the last look once an attempt's time is over, at those that had ended too
+// (ADR 0190);
 // then the end of the visit (lapsed, given up, or as it is). It also has settle make an order again that
 // its attempt names and that isn't there any more (ADR 0167). Each visit can run twice
 // and does nothing twice. A visit that fails is reported with the attempt's id and never stops
@@ -61,6 +63,14 @@ export async function reconcilePaymentAttempts(
           status: ["converted", "expired", ...REFUND_ATTEMPT_STATUSES],
           created_at: { $gt: ended.after, $lt: ended.before },
         },
+        {
+          // The refunds that failed, for as long as they are tried (ADR 0200).
+          status: "refund_failed",
+          $or: [
+            { refund_failing_since: null },
+            { refund_failing_since: { $gte: refundsFailingAfter(at) } },
+          ],
+        },
       ],
     },
     {
@@ -73,6 +83,7 @@ export async function reconcilePaymentAttempts(
         "expires_at",
         "last_reconciled_at",
         "refund_id",
+        "refund_failing_since",
         "late",
       ],
     }
@@ -113,10 +124,10 @@ export async function reconcilePaymentAttempts(
 /**
  * What the visit does before it ends. Settle places no cash order: a cash attempt still holding is
  * a placement that stopped, which the end of the visit gives up. A late payment's pieces stay held for the
- * ten minutes that settle takes them for, though it makes no order (ADR 0210). A refund Razorpay has no answer
- * for is made again from `refund_pending` alone, never from `refund_failed`, which is the
- * operator's. Answers whether the visit may end the attempt: not while Razorpay couldn't be asked
- * about it for the last time.
+ * ten minutes that settle takes them for, though it makes no order (ADR 0210). A refund is made again until
+ * Razorpay takes it. One that Razorpay took and then failed isn't: that one is the operator's, and the
+ * visit only looks whether its money went back since (ADR 0200). Answers whether the visit may end the
+ * attempt: not while Razorpay couldn't be asked about it for the last time.
  */
 async function visit(
   container: MedusaContainer,
@@ -145,6 +156,11 @@ async function visit(
     case "redrive_refund":
       await refundPaymentAttemptWorkflow(container).run({
         input: { ...input, from: "refund_pending" },
+      })
+      return true
+    case "retry_refund":
+      await refundPaymentAttemptWorkflow(container).run({
+        input: { ...input, from: "refund_failed" },
       })
       return true
     case "refresh_refund":

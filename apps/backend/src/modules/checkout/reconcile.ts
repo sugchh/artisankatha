@@ -26,11 +26,13 @@ import {
 // refund is read again on the same tiers until Razorpay says processed or failed, past the 72 hours
 // too, since a refund at normal speed takes 5 to 7 working days. One Razorpay has no answer for
 // (the process stopped after the refund's obligation was written, or Razorpay couldn't be reached)
-// is made again under its receipt. An attempt that has ended is never visited again but for that last
-// look: a refund that Razorpay failed is the operator's, through refund-attempt.
+// is made again under its receipt. One that failed has a pace of its own (ADR 0200): once an hour for
+// three days from when it first failed, then once a day, for 30 days in all. An attempt that has ended is
+// never visited again but for that last look.
 
 const MINUTE_MS = 60_000
 const HOUR_MS = 60 * MINUTE_MS
+const DAY_MS = 24 * HOUR_MS
 
 /** The age below which an attempt is left to the shopper's own confirm. */
 const RECONCILE_MIN_AGE_MS = 2 * MINUTE_MS
@@ -41,7 +43,11 @@ const RECONCILE_LATER_INTERVAL_MS = HOUR_MS
 /** An expired attempt whose Razorpay order has no payment at all is given up this long after its deadline. */
 const ABANDON_UNPAID_HOURS = 24
 /** How long after its window closed an attempt that had ended still gets its last look. */
-const LAST_LOOK_WITHIN_MS = 7 * 24 * HOUR_MS
+const LAST_LOOK_WITHIN_MS = 7 * DAY_MS
+/** How long a refund that failed is tried once an hour, from when it first failed. It is once a day after. */
+const REFUND_HOURLY_FOR_MS = 3 * DAY_MS
+/** How long it is tried in all. */
+const REFUND_TRIED_FOR_MS = 30 * DAY_MS
 
 /** The statuses of an attempt whose payment made its order, or goes back, or went. */
 const LOOKED_AT_ONCE: readonly PaymentAttemptStatus[] = ["converted", ...REFUND_ATTEMPT_STATUSES]
@@ -55,16 +61,18 @@ export type ReconcileSource = Readonly<{
   expires_at: Date | string
   last_reconciled_at: Date | string | null
   refund_id: string | null
+  refund_failing_since: Date | string | null
   late?: boolean
 }>
 
 /**
  * What one visit does: settle, and end it when that left nothing to wait for; take the last look at an
- * attempt that is still open and close it, or at one that had ended; move a pending refund on; or make an
- * order again that isn't there any more (lib/orderless.ts), which no rule over the attempt alone can tell.
+ * attempt that is still open and close it, or at one that had ended; move a pending refund on, or one that
+ * failed; or make an order again that isn't there any more (lib/orderless.ts), which no rule over the attempt
+ * alone can tell.
  */
 export type ReconcileAction =
-  "settle" | "close" | "look" | "refresh_refund" | "redrive_refund" | "remake"
+  "settle" | "close" | "look" | "refresh_refund" | "redrive_refund" | "retry_refund" | "remake"
 
 const time = (value: Date | string) => new Date(value).getTime()
 
@@ -80,8 +88,28 @@ function due(attempt: ReconcileSource, now: Date): boolean {
   )
 }
 
+/**
+ * Whether this run tries a refund that failed (ADR 0200). Its last try was the job's last visit, or the
+ * settling that met the first failure, whichever came later. One from before the store kept when it first
+ * failed starts its 30 days now.
+ */
+function refundDue(attempt: ReconcileSource, now: Date): boolean {
+  const at = now.getTime()
+  const { refund_failing_since: since, last_reconciled_at: visited } = attempt
+  const failing = since === null ? 0 : at - time(since)
+  const tried = Math.max(since === null ? 0 : time(since), visited === null ? 0 : time(visited))
+  const again = failing < REFUND_HOURLY_FOR_MS ? HOUR_MS : DAY_MS
+  return failing <= REFUND_TRIED_FOR_MS && at - tried >= again
+}
+
+/** Since when a refund may have been failing that is still tried. */
+export function refundsFailingAfter(now: Date): Date {
+  return new Date(now.getTime() - REFUND_TRIED_FOR_MS)
+}
+
 /** What this run does with the attempt, or null when it leaves it alone. */
 export function reconcileAction(attempt: ReconcileSource, now: Date): ReconcileAction | null {
+  if (attempt.status === "refund_failed") return refundDue(attempt, now) ? "retry_refund" : null
   if (!due(attempt, now)) return null
   if (attempt.status === "refund_pending") {
     return attempt.refund_id ? "refresh_refund" : "redrive_refund"
