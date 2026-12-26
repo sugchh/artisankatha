@@ -272,7 +272,7 @@ test("a refund that Razorpay refuses reads on the payment-confirming page as tak
     await fillAddress(page)
     await payButton(page).click()
     await expect(async () => expect(await openedCheckouts(page)).toHaveLength(1)).toPass()
-    const [{ order_id, amount }] = await openedCheckouts(page)
+    const { order_id, amount } = (await openedCheckouts(page))[0]!
     const refused = await fetch(`${RAZORPAY_FAKE}/_fake/orders/${order_id}/refunds`, {
       method: "POST",
       headers: { "content-type": "application/json" },
