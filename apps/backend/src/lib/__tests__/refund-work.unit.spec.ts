@@ -8,6 +8,7 @@ import {
   largerByHand,
   failedUnheard,
   madeByHandSince,
+  isStillLookedAt,
   isStillUnsent,
   neverSeen,
   ordersToTellOf,
@@ -747,6 +748,36 @@ describe("refundsToFinish", () => {
     const looked = new Map([["order_1", new Date(DAY.getTime() + HOUR)]])
     const now = new Date(DAY.getTime() + 3 * HOUR)
     expect(refundsToFinish([owed, other], looked, now)).toEqual(["order_2", "order_1"])
+  })
+})
+
+describe("isStillLookedAt", () => {
+  const from = (days: number, hours = 0) => new Date(DAY.getTime() + (days * 24 + hours) * HOUR)
+  const cancelled = (over: Partial<RefundPayment> = {}) =>
+    order([payment(over)], { status: "canceled", canceled_at: DAY })
+
+  it("is so for the 30 days in which the job looks at what a cancelled order kept", () => {
+    expect(isStillLookedAt(cancelled(), from(0))).toBe(true)
+    expect(isStillLookedAt(cancelled(), from(30))).toBe(true)
+    expect(isStillLookedAt(cancelled(), from(30, 1))).toBe(false)
+  })
+
+  it("isn't so for longer of a payment that was captured after the cancellation: the job finds the order by that", () => {
+    const late = cancelled({ captured_at: from(2) })
+    expect(isStillLookedAt(late, from(30))).toBe(true)
+    expect(isStillLookedAt(late, from(31))).toBe(false)
+  })
+
+  it("is so again once a press after that had no answer, and not once a part of it went", () => {
+    const pressed = (status: string) => {
+      const [created_at, updated_at] = [from(40), from(40)]
+      const data = { attempt_id: ATTEMPT, refunds: [entry("rfnd_1", "ref_A", 500, "processed")] }
+      const refunds = [row("ref_A", 500, { status, created_at, updated_at })]
+      const transactions = [transaction("ref_A", 500)]
+      return { ...cancelled({ refunds, data }), transactions }
+    }
+    expect(isStillLookedAt(pressed("pending"), from(41))).toBe(true)
+    expect(isStillLookedAt(pressed("succeeded"), from(41))).toBe(false)
   })
 })
 

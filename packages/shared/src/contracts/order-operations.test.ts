@@ -115,6 +115,14 @@ describe("OrderOperationsResponse", () => {
     expect(OrderOperationsResponse.safeParse(answer).success).toBe(false)
   })
 
+  it("has what a cancelled order has still to refund and whether the store tries that again, or leaves it out", () => {
+    const still_to_refund = { amount_paise: 165_000, tries_again: true }
+    const owes = { ...answer, cancelled_at: "2026-10-31T06:00:00.000Z", still_to_refund }
+    expect(OrderOperationsResponse.parse(owes)).toEqual(owes)
+    const broken = { ...owes, still_to_refund: { amount_paise: 165_000 } }
+    expect(OrderOperationsResponse.safeParse(broken).success).toBe(false)
+  })
+
   it("has the refunds that wait for the operator's press, or leaves them out", () => {
     const failed_refunds = [
       { id: "ref_1", amount_paise: 165_000 },
