@@ -131,7 +131,7 @@ describe("reportFailure", () => {
     reached("cash_orders", "cus_01")
     reached("unpaid_holds", "cus_01")
     reached("cash_orders", "cus_02")
-    reportFailure(logger, "refund_failed", { attempt_id: "pa_08" }, "razorpay_failed")
+    reportFailure(logger, "settle_failed", { attempt_id: "pa_08" }, "No order was made")
     await Sentry.flush(2_000)
 
     expect(events.map(({ fingerprint }) => fingerprint)).toEqual([
