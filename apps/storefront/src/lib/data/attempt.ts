@@ -1,8 +1,10 @@
 import {
+  BagOrderResponse,
   PaymentAttemptResponse,
   SIGNATURE_REFUSED,
   TURNSTILE_TOKEN_HEADER,
   attemptNotFound,
+  type BagOrderDTO,
   type PaymentAttemptBody,
   type PaymentAttemptConfirmBody,
   type PaymentAttemptDTO,
@@ -10,6 +12,7 @@ import {
 import { FetchError } from "@medusajs/js-sdk"
 import { cache } from "react"
 
+import { isCartId } from "@/lib/bag"
 import { sessionHeaders, type Bearer } from "@/lib/data/session"
 import {
   clientIpHeaders,
@@ -78,6 +81,22 @@ export function isBrowsersFault(error: unknown, attemptId: string): boolean {
   if (isUnauthorized(error) || isRateLimited(error)) return true
   const refusals = [SIGNATURE_REFUSED, attemptNotFound(attemptId)]
   return error instanceof FetchError && refusals.includes(error.message)
+}
+
+/**
+ * What became of a bag that a page names (ADR 0203): its order, or the attempt whose payment is there while
+ * no order is made of it yet. Neither, for a bag that is still a bag, for one that isn't the shopper's or
+ * doesn't exist, which the backend answers alike, and for a text that can't be a bag's id, which asks it
+ * nothing.
+ */
+export async function readBagOrder(cartId: string, as: Bearer): Promise<BagOrderDTO> {
+  if (!isCartId(cartId)) return { order: null }
+  try {
+    return await readStore(BagOrderResponse, storePath`/store/carts/${cartId}/order`, undefined, as)
+  } catch (error) {
+    if (isNotFound(error)) return { order: null }
+    throw error
+  }
 }
 
 /**

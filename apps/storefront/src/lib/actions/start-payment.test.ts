@@ -377,6 +377,98 @@ describe("startPayment and the payment hold", () => {
     })
   })
 
+  // The store's own (ADR 0203): a tab that stayed open on the checkout while another one ordered its bag. The
+  // cookie names the bag of now, and the form the bag that its page was drawn from.
+  describe("on a page that was drawn from another bag than the cookie names now", () => {
+    const OLDER = "cart_01JDRYAZQ4H5NB6V2W3X4Y5Z7A"
+    const ORDER = `/store/carts/${OLDER}/order`
+    const OLD_FORM = { ...PAY, bag: OLDER }
+    const CHANGED = "Your bag has changed. Go back to your bag and check it."
+    const calls = () => client.fetch.mock.calls.map(([path]) => path)
+
+    /** The browser's cookie names no bag any more, since another tab opened its order. */
+    const noBag = async () => {
+      const read = await vi.mocked(readCheckout)()
+      vi.mocked(readCheckout).mockResolvedValue({ ...read!, bag: null })
+    }
+    /** No bag was written to, or paid for. */
+    const expectNothingStarted = () => {
+      expect(transferBag).not.toHaveBeenCalled()
+      expect(cart.update).not.toHaveBeenCalled()
+      expect(calls().filter((path) => path.endsWith("/payment-attempts"))).toEqual([])
+    }
+
+    it("opens the order of the page's own bag, beside a newer bag and without one, at Pay and at Place order", async () => {
+      client.fetch.mockResolvedValue({ order: { id: "order_7" } })
+      for (const _cookie of ["a newer bag", "no bag"]) {
+        for (const payment_mode of ["razorpay", "cod"]) {
+          await expect(
+            startPayment(null, press({ ...OLD_FORM, payment_mode, postal_code: "" }))
+          ).rejects.toThrow("NEXT_REDIRECT;/order/confirmed/order_7")
+        }
+        await noBag()
+      }
+      expect(calls()).toEqual([ORDER, ORDER, ORDER, ORDER])
+      expect(client.fetch).toHaveBeenLastCalledWith(
+        ORDER,
+        expect.objectContaining({ headers: { authorization: "Bearer a-token" } })
+      )
+      // Only the cookie of the bag that is the order goes.
+      expect(vi.mocked(clearCartId).mock.calls).toEqual([[OLDER], [OLDER], [OLDER], [OLDER]])
+      expectNothingStarted()
+    })
+
+    it("settles a payment that is there for the page's own bag, and goes where that is confirmed", async () => {
+      const paid_attempt = { ...attempt, cart_id: OLDER, razorpay: null, paid: true }
+      client.fetch
+        .mockResolvedValueOnce({ order: null, paid_attempt })
+        .mockResolvedValueOnce({ ...attempt, cart_id: OLDER, status: "settling", razorpay: null })
+
+      await expect(startPayment(null, press(OLD_FORM))).rejects.toThrow(
+        `NEXT_REDIRECT;/order/confirmed/pending?attempt=${ATTEMPT_ID}`
+      )
+      expect(calls()).toEqual([ORDER, `/store/payment-attempts/${ATTEMPT_ID}/confirm`])
+      expectNothingStarted()
+    })
+
+    // Another shopper's bag answers as one that doesn't exist does, so the store has one answer for both.
+    it("says that the bag has changed when its own bag is no order, isn't the shopper's or never was a bag, and pays for neither", async () => {
+      const notFound = new FetchError(`Cart with id '${OLDER}' not found`, "Not Found", 404)
+      client.fetch.mockResolvedValueOnce({ order: null }).mockRejectedValueOnce(notFound)
+      for (const bag of [OLDER, OLDER, "../orders", " "]) {
+        expect(await startPayment(null, press({ ...OLD_FORM, bag }))).toEqual({
+          ok: false,
+          code: "bag_changed",
+          message: CHANGED,
+          fields: ADDRESS,
+        })
+      }
+      // Only what can be a bag's id is asked about.
+      expect(calls()).toEqual([ORDER, ORDER])
+      expect(clearCartId).not.toHaveBeenCalled()
+      expectNothingStarted()
+    })
+
+    it("goes to the bag's page when there is no bag any more, and its own became nothing", async () => {
+      await noBag()
+      client.fetch.mockResolvedValue({ order: null })
+      await expect(startPayment(null, press(OLD_FORM))).rejects.toThrow("NEXT_REDIRECT;/bag")
+      expectNothingStarted()
+    })
+
+    it("leaves a press to the error page while nobody can say what became of its bag", async () => {
+      const away = new FetchError("Service Unavailable", "Service Unavailable", 503)
+      client.fetch.mockRejectedValue(away)
+      await expect(startPayment(null, press(OLD_FORM))).rejects.toBe(away)
+      expectNothingStarted()
+    })
+
+    it("asks nothing about a page of the bag that the cookie still names", async () => {
+      expect(await startPayment(null, press({ ...PAY, bag: CART_ID }))).toMatchObject({ ok: true })
+      expect(calls()).toEqual([`/store/carts/${CART_ID}/payment-attempts`])
+    })
+  })
+
   it("answers a payment start that fails, as a wrong courier password makes it, as a payment to try again, every field kept", async () => {
     client.fetch.mockRejectedValue(
       new FetchError("An unknown error occurred.", "Internal Server Error", 500)
