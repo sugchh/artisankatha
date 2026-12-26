@@ -97,6 +97,9 @@ medusaIntegrationTestRunner({
         ((await panel(id)).unsent_refunds ?? []).map(
           ({ amount_paise }: { amount_paise: number }) => amount_paise / 100
         )
+      /** Every row that the store has, or had, of the order's refunds that wait. */
+      const kept = (id: string) =>
+        container.resolve<RefundsModuleService>(REFUNDS_MODULE).listWaitingRefunds({ order_id: id })
       /** What Razorpay gave back of an order, in rupees, a refund that its bank failed left out. */
       const givenBack = (id: string) =>
         razorpay
@@ -212,7 +215,7 @@ medusaIntegrationTestRunner({
           expect(await told(id)).toEqual([
             expect.objectContaining({ value: expect.stringMatching(/Nothing is left to do/) }),
           ])
-          expect(await listed(id)).toEqual([])
+          expect(await kept(id)).toEqual([])
           later(DAY)
           expect(await job()).toEqual([])
           expect(await told(id)).toHaveLength(1)
@@ -297,9 +300,7 @@ medusaIntegrationTestRunner({
           // Pressed in a second tab too, it stays as the first press had it.
           expect(await dismiss(id, refundId)).toBe(200)
           const { data } = await api.get("/admin/users/me", { headers })
-          const [row, ...more] = await container
-            .resolve<RefundsModuleService>(REFUNDS_MODULE)
-            .listWaitingRefunds({ order_id: id })
+          const [row, ...more] = await kept(id)
           expect(row).toMatchObject({ dismissed_by: data.user.id, amount_paise: 50_000 })
           expect(new Date(row!.dismissed_at!).getTime() - at).toBeLessThan(MINUTE)
           expect(more).toEqual([])
