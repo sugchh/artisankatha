@@ -27,9 +27,10 @@ import { isOrderLinkToken } from "@/lib/order"
 export const READ_DEADLINE_MS = 10_000
 
 /**
- * How long a page that opens waits for the backend to bring its bag up to date (ADR 0194). It then shows
- * the bag as it stands, so no page is slow or fails for it. The backend itself waits a second at the
- * most for a bag that something else has.
+ * How long a page that opens waits for an answer it can do without. The bag's page and the checkout
+ * wait so for the backend to bring the bag up to date, and then show it as it stands (ADR 0194): the
+ * backend itself waits a second at the most for a bag that something else has. Reset waits so to hear
+ * what became of its link, and then shows its form (ADR 0215). So no page is slow or fails for it.
  */
 export const OPENING_DEADLINE_MS = 1_500
 

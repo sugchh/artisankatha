@@ -1,9 +1,11 @@
 import { CLIENT_IP_HEADER, TURNSTILE_TOKEN_HEADER } from "@artisankatha/shared"
+import { FetchError } from "@medusajs/js-sdk"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { medusa } from "@/lib/medusa/sdk"
 
 import {
+  askAboutLink,
   requestPasswordReset,
   resetClaimsOf,
   saveNewPassword,
@@ -103,6 +105,42 @@ describe("saveNewPassword", () => {
       body: { password: "brass kettle" },
       headers: { [CLIENT_IP_HEADER]: "203.0.113.7", authorization: "Bearer reset-token" },
     })
+  })
+})
+
+// The store's own (ADR 0215): what Reset asks as it opens.
+describe("askAboutLink", () => {
+  it("asks with the token in a header, never the address, and waits a second and a half at the most", async () => {
+    const deadline = new AbortController().signal
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValueOnce(deadline)
+    sdk.client.fetch.mockResolvedValueOnce({ link: "live" })
+
+    expect(await askAboutLink("reset-token")).toBe("live")
+    expect(sdk.client.fetch).toHaveBeenCalledWith("/auth/customer/emailpass/reset-password", {
+      headers: { authorization: "Bearer reset-token" },
+      signal: deadline,
+    })
+    expect(timeout).toHaveBeenCalledWith(1_500)
+  })
+
+  it("says what became of a link, and that one the backend refuses has expired", async () => {
+    sdk.client.fetch.mockResolvedValueOnce({ link: "used" })
+    expect(await askAboutLink("reset-token")).toBe("used")
+    sdk.client.fetch.mockResolvedValueOnce({ link: "replaced" })
+    expect(await askAboutLink("reset-token")).toBe("replaced")
+    sdk.client.fetch.mockRejectedValueOnce(new FetchError("Invalid token", "", 401))
+    expect(await askAboutLink("reset-token")).toBe("expired")
+  })
+
+  it("throws for a backend that doesn't answer, fails or answers something else", async () => {
+    const late = new DOMException("The operation was aborted due to timeout", "TimeoutError")
+    sdk.client.fetch.mockRejectedValueOnce(late)
+    await expect(askAboutLink("reset-token")).rejects.toBe(late)
+    const failed = new FetchError("Internal Server Error", "", 500)
+    sdk.client.fetch.mockRejectedValueOnce(failed)
+    await expect(askAboutLink("reset-token")).rejects.toBe(failed)
+    sdk.client.fetch.mockResolvedValueOnce({ link: "gone" })
+    await expect(askAboutLink("reset-token")).rejects.toThrow()
   })
 })
 

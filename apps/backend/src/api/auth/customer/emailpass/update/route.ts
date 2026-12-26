@@ -6,8 +6,7 @@ import {
   type NewPasswordBodyOutput,
 } from "@artisankatha/shared"
 
-import { passwordLinkOf } from "../../../../../lib/password"
-import { passwordIdentityOf } from "../../../../../lib/password-identity"
+import { invalidLink, passwordLinkOf, requireShoppersLink } from "../../../../../lib/password"
 import { clearSignInLimits } from "../../../../../lib/rate-limit"
 
 // POST /auth/customer/emailpass/update: saving a new password through the emailed link, the store's
@@ -27,17 +26,13 @@ export async function POST(req: MedusaRequest<NewPasswordBodyOutput>, res: Medus
   const { password } = req.validatedBody
   const problem = passwordProblem(password, email)
   if (problem) throw new MedusaError(MedusaError.Types.INVALID_DATA, PASSWORD_PROBLEMS[problem])
-  // The shop never changes the Admin's password, whatever link comes (ADR 0093).
-  const identity = await passwordIdentityOf(req.scope, email)
-  if (!identity?.customer_id || identity.user_id) {
-    throw new MedusaError(MedusaError.Types.UNAUTHORIZED, "Invalid token")
-  }
+  await requireShoppersLink(req.scope, email)
 
   const auth = req.scope.resolve(Modules.AUTH)
   try {
     await auth.consumePasswordResetToken({ jti, provider: "emailpass", entity_id: email })
   } catch {
-    throw new MedusaError(MedusaError.Types.UNAUTHORIZED, "Invalid token")
+    throw invalidLink()
   }
   // The module's own call, as Medusa's route makes it: a workflow's input may be kept by its
   // engine, and a password never is.

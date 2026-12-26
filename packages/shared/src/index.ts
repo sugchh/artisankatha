@@ -97,10 +97,12 @@ export {
   FORGOT_TURNSTILE_ACTION,
   NewPasswordBody,
   PASSWORD_LINK_MINUTES,
+  PasswordLinkResponse,
   PasswordResetBody,
   RESET_LINK_PATH,
   SignInBody,
   type NewPasswordBodyOutput,
+  type PasswordLinkDTO,
   type PasswordResetBodyOutput,
   type SignInBodyOutput,
 } from "./contracts/password"

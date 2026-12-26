@@ -1,15 +1,19 @@
 import type { Metadata } from "next"
 
-import { ResetPasswordForm, liveLink } from "@/components/auth/reset-password-page"
+import {
+  LINK_HEADINGS,
+  ResetPasswordForm,
+  readOpenedLink,
+} from "@/components/auth/reset-password-page"
 import { pageContainer } from "@/lib/layout"
 
 /**
- * Reset is for one person, so a search engine is asked to leave this page out. Its title says what
- * the page holds: the form while the link works, or the expired link.
+ * Reset is for one person, so a search engine is asked to leave this page out. Its title is its
+ * heading, which says what became of the link.
  */
 export async function generateMetadata(): Promise<Metadata> {
   return {
-    title: (await liveLink()) ? "Choose a new password" : "This link has expired",
+    title: LINK_HEADINGS[(await readOpenedLink()).state],
     robots: { index: false, follow: false },
   }
 }

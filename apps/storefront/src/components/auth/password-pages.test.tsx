@@ -1,10 +1,13 @@
+import { FetchError } from "@medusajs/js-sdk"
 import type { ComponentProps, ReactElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
+import { generateMetadata } from "@/app/reset-password/page"
 import { useGuardedActionState } from "@/lib/action-state"
 import { isSignedIn } from "@/lib/data/account"
-import { readResetToken, readTypedEmail } from "@/lib/medusa/cookies"
+import { isLinkDone, readResetToken, readTypedEmail } from "@/lib/medusa/cookies"
+import { reportFailure } from "@/lib/report"
 
 import { ForgotPasswordForm } from "./forgot-password-page"
 import { ResetPasswordForm } from "./reset-password-page"
@@ -24,7 +27,8 @@ import { SignInChoice } from "./sign-in-page"
 // 120 the three of Forgot's that read the security check (ADR 0135). The store's own cases draw
 // Forgot's link back to Sign in and the limit's words. The limit's words say how long, 15 minutes,
 // in place of the old "a moment" (ADR 0093). Sign in asks Medusa whether the shopper is signed in,
-// to send one who is on, so that read is stubbed and a redirect throws its path (ADR 0133).
+// to send one who is on, so that read is stubbed and a redirect throws its path (ADR 0133). Reset
+// asks the backend what became of the link, so the client's one call is stubbed too (ADR 0215).
 
 // Reset reads the link's claims through lib/password, whose calls are server-only.
 vi.mock("server-only", () => ({}))
@@ -71,7 +75,12 @@ vi.mock("@/lib/env", () => ({
 vi.mock("@/lib/medusa/cookies", () => ({
   readTypedEmail: vi.fn(),
   readResetToken: vi.fn(),
+  isLinkDone: vi.fn(),
+  linkMark: () => "its-mark",
 }))
+const backend = vi.hoisted(() => ({ answer: vi.fn() }))
+vi.mock("@/lib/medusa/sdk", () => ({ medusa: () => ({ client: { fetch: backend.answer } }) }))
+vi.mock("@/lib/report", () => ({ reportFailure: vi.fn() }))
 vi.mock("@/lib/data/account", () => ({ isSignedIn: vi.fn() }))
 vi.mock("@/lib/actions/password", () => ({
   signIn: vi.fn(),
@@ -106,6 +115,8 @@ beforeEach(() => {
   userAgent.value = "Mozilla/5.0 Chrome/124"
   vi.mocked(readTypedEmail).mockResolvedValue(undefined)
   vi.mocked(readResetToken).mockResolvedValue(undefined)
+  vi.mocked(isLinkDone).mockResolvedValue(false)
+  backend.answer.mockResolvedValue({ link: "live" })
   vi.mocked(isSignedIn).mockResolvedValue(false)
   // Sign in's form before any answer; the static renderer writes a path for its dispatcher.
   vi.mocked(useGuardedActionState).mockReturnValue([null, "/sign-in" as never, false])
@@ -262,7 +273,7 @@ describe("ForgotPasswordForm", () => {
 
     expect(markup).toContain('value="asha@example.com"')
     expect(markup).toContain('<input type="hidden" name="turnstile_token" value=""/>')
-    expect(markup).toContain(">Send the link</button>")
+    expect(markup).toContain(">Send the link<")
   })
 
   it("leaves the security check's row out until the shopper first touches the form (ADR-318)", async () => {
@@ -281,7 +292,7 @@ describe("ForgotPasswordForm", () => {
     expect(markup).toContain(
       'If there&#x27;s an account with <span class="font-bold wrap-anywhere">asha@example.com</span>, a link to choose a new password is on its way. It works for 15 minutes.'
     )
-    expect(markup).not.toContain(">Send the link</button>")
+    expect(markup).not.toContain(">Send the link<")
     expect(markup).toContain('href="/forgot-password"')
   })
 
@@ -323,7 +334,7 @@ describe("ResetPasswordForm", () => {
     expect(markup).toContain('autoComplete="new-password"')
     expect(markup).toContain("8 to 128 characters. Avoid common passwords and your email.")
     expect(markup).toContain("Saving it signs you out on every other phone and computer.")
-    expect(markup).toContain(">Save password</button>")
+    expect(markup).toContain(">Save password<")
   })
 
   it("puts the rule's refusal under the field", async () => {
@@ -342,14 +353,168 @@ describe("ResetPasswordForm", () => {
     expect(focused(await render(ResetPasswordForm))).toEqual([])
   })
 
-  it("offers a new link for a link past its 15 minutes, a spent one or none", async () => {
+  it("offers a new link for a link past its 15 minutes or none", async () => {
     vi.mocked(readResetToken).mockResolvedValueOnce(
       resetToken("asha@example.com", NOW.getTime() / 1000)
     )
     for (const markup of [await render(ResetPasswordForm), await render(ResetPasswordForm)]) {
       expect(markup).toContain("This link has expired")
       expect(markup).toContain('href="/forgot-password"')
-      expect(markup).not.toContain(">Save password</button>")
+      expect(markup).not.toContain(">Save password<")
     }
+  })
+})
+
+// The store's own cases (ADR 0215): what Reset says of a link that can't save any more, as it opens.
+describe("ResetPasswordForm, for a link that can't be used", () => {
+  /** What a shopper reads, in order, and where each link goes. */
+  const reads = (markup: string) => {
+    const plain = (html: string) =>
+      html
+        .replace(/<[^>]*>/g, "\n")
+        .replaceAll("&#x27;", "'")
+        .replace(/ *\n[ \n]*/g, "\n")
+        .trim()
+    return {
+      text: plain(markup).split("\n"),
+      links: [...markup.matchAll(/<a href="([^"]*)"[^>]*>(.*?)<\/a>/g)].map(([, href, label]) => [
+        plain(label!),
+        href,
+      ]),
+    }
+  }
+
+  const opened = (answer: "used" | "replaced" | "refused") => {
+    vi.mocked(readResetToken).mockResolvedValue(resetToken("asha@example.com"))
+    if (answer === "refused") {
+      backend.answer.mockRejectedValue(new FetchError("Invalid token", "", 401))
+    } else backend.answer.mockResolvedValue({ link: answer })
+  }
+
+  it("says a used link is used, and that the new password signs in", async () => {
+    opened("used")
+    expect(reads(await render(ResetPasswordForm))).toEqual({
+      text: [
+        "This link has already been used",
+        "A link works once. Your new password is already saved, so sign in with it.",
+        "Sign in",
+        "Forgot your new password?",
+        "Send a new link",
+      ],
+      links: [
+        ["Sign in", "/login"],
+        ["Send a new link", "/forgot-password"],
+      ],
+    })
+    expect((await generateMetadata()).title).toBe("This link has already been used")
+  })
+
+  it("sends a signed-in shopper with a used link to the account", async () => {
+    opened("used")
+    vi.mocked(isSignedIn).mockResolvedValue(true)
+    expect(reads(await render(ResetPasswordForm))).toEqual({
+      text: [
+        "This link has already been used",
+        "A link works once. Your new password is saved, and you're signed in.",
+        "Go to your account",
+        "Want to change it again?",
+        "Send a new link",
+      ],
+      links: [
+        ["Go to your account", "/account"],
+        ["Send a new link", "/forgot-password"],
+      ],
+    })
+  })
+
+  it("points a replaced link at the latest email, signed in or not, with no main button to cancel it", async () => {
+    opened("replaced")
+    for (const signedIn of [false, true]) {
+      vi.mocked(isSignedIn).mockResolvedValue(signedIn)
+      expect(reads(await render(ResetPasswordForm))).toEqual({
+        text: [
+          "This link has been replaced",
+          "We've sent you a newer one, and only that one works. Open our latest email to use it.",
+          "Can't find it?",
+          "Send a new link",
+        ],
+        links: [["Send a new link", "/forgot-password"]],
+      })
+    }
+    expect((await generateMetadata()).title).toBe("This link has been replaced")
+  })
+
+  it("says a link the backend refuses has expired, as one past its time, with the way in that fits", async () => {
+    opened("refused")
+    const words = [
+      "This link has expired",
+      "A link works once, within 15 minutes. Ask for a new one and use it soon.",
+      "Send a new link",
+      "Saved your new password already?",
+    ]
+    expect(reads(await render(ResetPasswordForm))).toEqual({
+      text: [...words, "Sign in"],
+      links: [
+        ["Send a new link", "/forgot-password"],
+        ["Sign in", "/login"],
+      ],
+    })
+    expect((await generateMetadata()).title).toBe("This link has expired")
+
+    vi.mocked(isSignedIn).mockResolvedValue(true)
+    vi.mocked(readResetToken).mockResolvedValue(undefined)
+    expect(reads(await render(ResetPasswordForm))).toEqual({
+      text: [...words, "Go to your account"],
+      links: [
+        ["Send a new link", "/forgot-password"],
+        ["Go to your account", "/account"],
+      ],
+    })
+  })
+
+  it("asks nothing about a link past its 15 minutes: it has expired, used or not", async () => {
+    opened("used")
+    vi.mocked(readResetToken).mockResolvedValue(
+      resetToken("asha@example.com", NOW.getTime() / 1000)
+    )
+    expect(await render(ResetPasswordForm)).toContain("This link has expired")
+    expect(backend.answer).not.toHaveBeenCalled()
+  })
+
+  it("waits a second and a half at the most to hear who is signed in, and for a replaced link not at all", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout"], now: NOW })
+    vi.mocked(isSignedIn).mockReturnValue(new Promise(() => {}))
+    const drawn = async (ms: number) => {
+      let markup = "waiting"
+      void render(ResetPasswordForm).then((html) => (markup = html))
+      await vi.advanceTimersByTimeAsync(ms)
+      return markup
+    }
+
+    opened("used")
+    expect(await drawn(1_499)).toBe("waiting")
+    expect(await drawn(1_500)).toContain("so sign in with it.")
+    opened("replaced")
+    expect(await drawn(0)).toContain("This link has been replaced")
+  })
+
+  it("shows the form when the backend doesn't answer, for Save to decide, and reports it", async () => {
+    const late = new DOMException("The operation was aborted due to timeout", "TimeoutError")
+    vi.mocked(readResetToken).mockResolvedValue(resetToken("asha@example.com"))
+    backend.answer.mockRejectedValue(late)
+
+    expect(await render(ResetPasswordForm)).toContain(">Save password<")
+    expect((await generateMetadata()).title).toBe("Choose a new password")
+    expect(reportFailure).toHaveBeenCalledWith("password_link_check_failed", late)
+  })
+
+  it("never brings the form back for a link Save is done with, and gives its reason once it can", async () => {
+    vi.mocked(readResetToken).mockResolvedValue(resetToken("asha@example.com"))
+    vi.mocked(isLinkDone).mockResolvedValue(true)
+    backend.answer.mockRejectedValueOnce(new FetchError("Bad Gateway", "", 502))
+    expect(await render(ResetPasswordForm)).toContain("This link has expired")
+
+    backend.answer.mockResolvedValueOnce({ link: "used" })
+    expect(await render(ResetPasswordForm)).toContain("This link has already been used")
   })
 })

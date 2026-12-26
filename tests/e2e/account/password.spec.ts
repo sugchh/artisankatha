@@ -17,7 +17,7 @@ import { EDGE_IP_HEADER } from "../stack/addresses"
 // (ADR-318), gives its one answer naming the email, the link read from
 // Mailpit lands on the page with its token gone from the address bar after
 // the 303, a new password signs this browser in on the account and the
-// second browser out, and the spent link, refused on Save, offers a new one.
+// second browser out, and the link, opened again, says it was used.
 // Each browser counts against an address of its own (the edge trusts
 // CF-Connecting-IP from the runner), so the account
 // rate limits never meet another journey's requests; axe passes at 1280 and
@@ -28,7 +28,8 @@ import { EDGE_IP_HEADER } from "../stack/addresses"
 // since lesson 121 (ADR 0136). The store's own journeys below make the same walk,
 // the security check's fake in each browser since lesson 120 (ADR 0135): a
 // browser's address is the edge's header, as the edge sets it, where the old
-// store's was Cloudflare's.
+// store's was Cloudflare's. A used link says so as it opens (ADR 0215), where
+// both journeys met the form and a refusal on Save.
 
 const PASSWORD = "quiet-lantern-river"
 const NEW_PASSWORD = "brass-kettle-monsoon"
@@ -185,12 +186,16 @@ test("a forgotten password: the emailed link, a new password, and every other br
   await signIn(other.page, NEW_PASSWORD)
   await expect(other.page).toHaveURL("/account")
 
-  // A spent link looks live until Medusa refuses it on Save.
+  // The used link says so as it opens, with no field to type a new password in (ADR 0215).
   await page.goto(link)
-  await main.getByLabel("New password", { exact: true }).fill(`${NEW_PASSWORD}-again`)
-  await main.getByRole("button", { name: "Save password" }).click()
   await expect(page).toHaveURL("/reset-password")
-  await expectPageHeading(page, "This link has expired")
+  await expectPageHeading(page, "This link has already been used")
+  await expect(page).toHaveTitle(/^This link has already been used/)
+  await expect(main.getByLabel("New password", { exact: true })).toHaveCount(0)
+  await expect(main.getByRole("link", { name: "Go to your account" })).toHaveAttribute(
+    "href",
+    "/account"
+  )
   await expect(main.getByRole("link", { name: "Send a new link" })).toHaveAttribute(
     "href",
     "/forgot-password"
@@ -214,6 +219,29 @@ async function browserOf(browser: Browser): Promise<{ context: BrowserContext; p
   })
   await installTurnstileFake(context)
   return { context, page: await context.newPage() }
+}
+
+/** The posts a tab makes to a page from now on. */
+function postsTo(page: Page, path: string): string[] {
+  const posts: string[] = []
+  page.on("request", (request) => {
+    if (request.method() === "POST" && new URL(request.url()).pathname === path) {
+      posts.push(request.url())
+    }
+  })
+  return posts
+}
+
+/** Asks Forgot for another link, and reads it once its email has come after the one before. */
+async function linkAfter(page: Page, before: string, to = ownEmail): Promise<string> {
+  const main = page.getByRole("main")
+  await page.goto("/forgot-password")
+  await main.getByLabel("Email").fill(to)
+  await expect(main.locator('input[name="turnstile_token"]')).toHaveValue("XXXX.DUMMY.TOKEN.XXXX")
+  await main.getByRole("button", { name: "Send the link" }).click()
+  await expect(page).toHaveURL("/forgot-password?sent=1")
+  await expect.poll(() => resetLinkFor(to)).not.toBe(before)
+  return resetLinkFor(to)
 }
 
 test("a shopper registers through the emailed code, and Sign in shows the password and answers a wrong one in the one neutral line", async ({
@@ -283,9 +311,13 @@ test("a forgotten password: the emailed link, a new password signed in here, and
   // Sign in stays mounted, hidden, after the client navigation.
   await main.getByLabel("Email").filter({ visible: true }).fill(ownEmail)
   await expectAccessibleAtBothWidths(page)
-  await main.getByRole("button", { name: "Send the link" }).click()
+  // A double click asks once: a second email's link would replace the first one's (ADR 0215).
+  const asked = postsTo(page, "/forgot-password")
+  await main.getByRole("button", { name: "Send the link" }).dblclick()
 
   await expect(page).toHaveURL("/forgot-password?sent=1")
+  await page.waitForLoadState("networkidle")
+  expect(asked).toHaveLength(1)
   await expect(main.getByRole("status")).toContainText(
     `If there's an account with ${ownEmail}, a link to choose a new password is on its way.`
   )
@@ -305,6 +337,10 @@ test("a forgotten password: the emailed link, a new password signed in here, and
     main.getByText("Saving it signs you out on every other phone and computer.")
   ).toBeVisible()
   await expectAccessibleAtBothWidths(page)
+  // The same link opened on a phone too: opening it spends nothing.
+  const phone = await browserOf(browser)
+  await phone.page.goto(link)
+  await expectPageHeading(phone.page, "Choose a new password")
 
   // A password the rule refuses comes back under the field, and the link still works. The page
   // before the refusal stays mounted, hidden, so the field is the visible one.
@@ -331,17 +367,67 @@ test("a forgotten password: the emailed link, a new password signed in here, and
   await signIn(other.page, NEW_PASSWORD, ownEmail)
   await expect(other.page).toHaveURL("/account")
 
-  // A spent link looks live until the backend refuses it on Save.
-  await page.goto(link)
-  await main.getByLabel("New password", { exact: true }).fill(`${NEW_PASSWORD}-again`)
-  await main.getByRole("button", { name: "Save password" }).click()
-  await expect(page).toHaveURL("/reset-password")
-  await expectPageHeading(page, "This link has expired")
-  await expect(main.getByRole("link", { name: "Send a new link" })).toHaveAttribute(
-    "href",
-    "/forgot-password"
-  )
-  await expectAccessibleAtBothWidths(page)
+  // The phone still shows the form it opened before the save. Save is refused, and the page says why,
+  // then and each time it is drawn (ADR 0215).
+  const onPhone = phone.page.getByRole("main")
+  await onPhone.getByLabel("New password", { exact: true }).fill(`${NEW_PASSWORD}-again`)
+  await onPhone.getByRole("button", { name: "Save password" }).click()
+  for (const again of [() => phone.page.reload(), () => phone.page.goto(link)]) {
+    await expect(phone.page).toHaveURL("/reset-password")
+    await expectPageHeading(phone.page, "This link has already been used")
+    await expect(onPhone.getByLabel("New password", { exact: true })).toHaveCount(0)
+    await expect(onPhone.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/login")
+    await again()
+  }
+  await expectAccessibleAtBothWidths(phone.page)
+
+  // A newer link replaces one that nobody saved through: the page points at the latest email.
+  const older = await linkAfter(phone.page, link)
+  const newer = await linkAfter(phone.page, older)
+  await phone.page.goto(older)
+  await expectPageHeading(phone.page, "This link has been replaced")
+  await expect(onPhone.getByRole("link")).toHaveText(["Send a new link"])
+  await expectAccessibleAtBothWidths(phone.page)
+  await phone.page.goto(newer)
+  await expectPageHeading(phone.page, "Choose a new password")
+
+  await phone.context.close()
   await other.context.close()
+  await context.close()
+})
+
+// ADR 0215: Save went by the link opened last, whichever form it was pressed in, and pressed twice it
+// ended on the used link's page.
+test("two people's links in one browser: each form saves for its own person, and a double click saves once", async ({
+  browser,
+}) => {
+  const { context, page } = await browserOf(browser)
+  const first = await linkAfter(page, await resetLinkFor(email), email)
+  const second = await linkAfter(page, await resetLinkFor(ownEmail))
+  const other = await context.newPage()
+  const dead = await context.newPage()
+  await page.goto(first)
+  await other.goto(second)
+  await dead.goto("/reset-password/not-a-link")
+  await expectPageHeading(dead, "This link has expired")
+
+  for (const [tab, person] of [
+    [page, email],
+    [other, ownEmail],
+  ] as const) {
+    const main = tab.getByRole("main")
+    const saves = postsTo(tab, "/reset-password")
+    await expect(main.getByText(person)).toBeVisible()
+    await main.getByLabel("New password", { exact: true }).fill("copper-lamp-winter")
+    await main.getByRole("button", { name: "Save password" }).dblclick()
+    await expect(tab).toHaveURL("/account")
+    await expectPageHeading(tab, "Your orders")
+    await tab.waitForLoadState("networkidle")
+    await expect(tab).toHaveURL("/account")
+    expect(saves).toHaveLength(1)
+    // Signed in as the person whose form it was.
+    await tab.goto("/account/details")
+    await expect(main.getByRole("region", { name: "Email" }).getByText(person)).toBeVisible()
+  }
   await context.close()
 })

@@ -50,6 +50,8 @@ describe("GET /reset-password/[token]", () => {
       expect(response.status).toBe(303)
       expect(response.headers.get("location")).toBe("/reset-password")
     }
-    expect(writeResetToken).not.toHaveBeenCalled()
+    // Each is opened as a link that can't work, so that the page is about it and not about a good one
+    // opened before (ADR 0215).
+    expect(vi.mocked(writeResetToken).mock.calls).toEqual([[null], [null], [null]])
   })
 })

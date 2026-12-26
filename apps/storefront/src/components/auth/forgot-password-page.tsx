@@ -3,6 +3,7 @@ import { ArrowLeftIcon, CircleAlertIcon, MailCheckIcon } from "lucide-react"
 import Link from "next/link"
 
 import { FormSecurityCheck } from "@/components/auth/form-security-check"
+import { SubmitButton } from "@/components/commerce/submit-button"
 import { flushLink, rowButton } from "@/components/ui/button-variants"
 import { FieldError } from "@/components/ui/field-error"
 import { idList } from "@/components/ui/form-fields"
@@ -107,9 +108,10 @@ export async function ForgotPasswordForm({ searchParams }: { searchParams: Searc
               {emailError ? <FieldError id="forgot-email-error">{emailError}</FieldError> : null}
             </div>
             <FormSecurityCheck action={FORGOT_TURNSTILE_ACTION} />
-            <button type="submit" className={rowButton()}>
+            {/* One press: a second email's link would replace the first one's (ADR 0215). */}
+            <SubmitButton waiting="Sending" className={rowButton()}>
               Send the link
-            </button>
+            </SubmitButton>
           </form>
         </>
       )}
