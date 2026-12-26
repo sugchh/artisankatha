@@ -211,11 +211,7 @@ function WaitingRefund({
 }: Readonly<{
   refund: Readonly<{ id: string; amount_paise: Paise }>
   line: string
-  presses: readonly Readonly<{
-    label: string
-    variant: "secondary" | "transparent"
-    on: RefundPress
-  }>[]
+  presses: readonly Readonly<{ label: string; on: RefundPress }>[]
 }>) {
   return (
     <div className="flex flex-col items-start gap-y-3 px-6 py-4">
@@ -223,11 +219,11 @@ function WaitingRefund({
         {line}
       </Text>
       <div className="flex flex-wrap items-center gap-2">
-        {presses.map(({ label, variant, on }) => (
+        {presses.map(({ label, on }) => (
           <Button
             key={label}
             size="small"
-            variant={variant}
+            variant="secondary"
             isLoading={on.pressed === id}
             disabled={on.disabled}
             onClick={() => on.press(id)}
@@ -253,7 +249,7 @@ export function OperationsSummary({
   dismiss: RefundPress
 }>) {
   const said = cancelledLineOf(dto) ?? cameBackLineOf(dto)
-  const dismissing = { label: "Dismiss", variant: "transparent", on: dismiss } as const
+  const dismissing = { label: "Dismiss", on: dismiss }
   return (
     <>
       {said ? (
@@ -269,7 +265,7 @@ export function OperationsSummary({
           refund={refund}
           line={failedRefundLineOf(refund)}
           presses={[
-            { label: "Send it again", variant: "secondary", on: sendAgain },
+            { label: "Send it again", on: sendAgain },
             ...(refund.dismissed_at ? [] : [dismissing]),
           ]}
         />
