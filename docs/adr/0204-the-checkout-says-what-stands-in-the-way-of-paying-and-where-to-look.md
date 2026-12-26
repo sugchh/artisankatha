@@ -62,6 +62,8 @@ How it is built: `closed` in `GET /store/customers/me/online-payment` stays null
 
 `limits.spec.ts` has each of these in a browser, and the pages after a refused press beside the same pages loaded again. Each failed first, or on a copy without its rule.
 
+On a store with the real Razorpay in test mode, 25 December 2026, an account left three payments unpaid. Its checkout, at 390 and at 1,280 px, had Pay online turned off with the time, and cash on delivery chosen. Three cash orders later both reasons stood there, with nothing to press.
+
 Considered:
 
 - A page that opens paying online by itself at the minute it names. Rejected: the way to pay and the button would change while the shopper is about to press. A page that stood open past that minute has it open once it is loaded again, as for a limit of a day.
