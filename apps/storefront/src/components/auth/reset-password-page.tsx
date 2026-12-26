@@ -22,7 +22,7 @@ import { reportFailure } from "@/lib/report"
 
 // Reset (ADR 0131): the page a password link opens, once its route has moved the token into the
 // reset cookie. Each time it is drawn it asks the backend what became of the link, which spends
-// nothing (ADR 0196). A live one: "Choose a new password" for the link's email, the one field with
+// nothing (ADR 0215). A live one: "Choose a new password" for the link's email, the one field with
 // the shared rule as its hint and what saving does, and Save password. One that was used, that a
 // newer one replaced or whose time is over, or none at all: which of them it is, and the way on. When
 // the backend doesn't answer, the form shows and Save decides. The form is drawn on the server and
@@ -180,7 +180,7 @@ export async function ResetPasswordForm({ searchParams }: { searchParams: Search
         aria-labelledby="reset-heading"
         className="flex flex-col gap-5"
       >
-        {/* The link this form saves through: another tab may open another person's (ADR 0196). */}
+        {/* The link this form saves through: another tab may open another person's (ADR 0215). */}
         <input type="hidden" name="link" value={link.mark} />
         {/* The account's email for a password manager, which saves the new password under it. */}
         <input type="email" autoComplete="username" value={link.email} readOnly hidden />

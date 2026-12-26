@@ -125,7 +125,7 @@ export const OPENED_LINKS = 4
 export const RESET_TOKEN_MAX = 1_000
 
 /**
- * The cookie of the password links that Save is done with (ADR 0196), under the same flags and for as
+ * The cookie of the password links that Save is done with (ADR 0215), under the same flags and for as
  * long: each link's own 15 minutes end before its mark's do.
  */
 export function doneLinksCookie(siteUrl: string) {

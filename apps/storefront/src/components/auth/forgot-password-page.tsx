@@ -108,7 +108,7 @@ export async function ForgotPasswordForm({ searchParams }: { searchParams: Searc
               {emailError ? <FieldError id="forgot-email-error">{emailError}</FieldError> : null}
             </div>
             <FormSecurityCheck action={FORGOT_TURNSTILE_ACTION} />
-            {/* One press: a second email's link would replace the first one's (ADR 0196). */}
+            {/* One press: a second email's link would replace the first one's (ADR 0215). */}
             <SubmitButton waiting="Sending" className={rowButton()}>
               Send the link
             </SubmitButton>

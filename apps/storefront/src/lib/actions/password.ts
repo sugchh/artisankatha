@@ -53,7 +53,7 @@ import { moveBagToCustomer } from "@/lib/sign-in"
 // the account out everywhere, and signs the shopper in on this device with it. It saves through the
 // link its own form was drawn for, whichever was opened last. A link it saved through, or that the
 // backend refused, is marked as done with and stays in its cookie, so the page says what became of it
-// (ADR 0196).
+// (ADR 0215).
 
 /** Sign in's form as read: the email as every call to Medusa has it, the password as typed. */
 type SignInForm = Readonly<{ email: string; password: string; next: string }>
@@ -185,7 +185,7 @@ async function pathAfterReset(token: string, email: string, password: string): P
       reportFailure("password_save_failed", error)
       return backToReset(token, "failed")
     }
-    // Refused for good: the page keeps the link, and says what became of it (ADR 0196).
+    // Refused for good: the page keeps the link, and says what became of it (ADR 0215).
     await markLinkDone(token)
     return backToReset(token)
   }

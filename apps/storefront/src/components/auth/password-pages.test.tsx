@@ -28,7 +28,7 @@ import { SignInChoice } from "./sign-in-page"
 // Forgot's link back to Sign in and the limit's words. The limit's words say how long, 15 minutes,
 // in place of the old "a moment" (ADR 0093). Sign in asks Medusa whether the shopper is signed in,
 // to send one who is on, so that read is stubbed and a redirect throws its path (ADR 0133). Reset
-// asks the backend what became of the link, so the client's one call is stubbed too (ADR 0196).
+// asks the backend what became of the link, so the client's one call is stubbed too (ADR 0215).
 
 // Reset reads the link's claims through lib/password, whose calls are server-only.
 vi.mock("server-only", () => ({}))
@@ -365,7 +365,7 @@ describe("ResetPasswordForm", () => {
   })
 })
 
-// The store's own cases (ADR 0196): what Reset says of a link that can't save any more, as it opens.
+// The store's own cases (ADR 0215): what Reset says of a link that can't save any more, as it opens.
 describe("ResetPasswordForm, for a link that can't be used", () => {
   /** What a shopper reads, in order, and where each link goes. */
   const reads = (markup: string) => {

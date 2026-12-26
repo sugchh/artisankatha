@@ -108,7 +108,7 @@ describe("saveNewPassword", () => {
   })
 })
 
-// The store's own (ADR 0196): what Reset asks as it opens.
+// The store's own (ADR 0215): what Reset asks as it opens.
 describe("askAboutLink", () => {
   it("asks with the token in a header, never the address, and waits a second and a half at the most", async () => {
     const deadline = new AbortController().signal

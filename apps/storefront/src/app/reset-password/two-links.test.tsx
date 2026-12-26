@@ -11,7 +11,7 @@ import { saveResetPassword } from "@/lib/actions/password"
 
 import { GET } from "./[token]/route"
 
-// Two password links in one browser, each in a tab of its own (ADR 0196): the link's route, Reset and
+// Two password links in one browser, each in a tab of its own (ADR 0215): the link's route, Reset and
 // Save as a shopper meets them, over one jar of cookies. Only the backend is stood in for. The page
 // is about the link opened last, and a form saves through the link it was drawn for, whichever that
 // was. The cases are the store's own.

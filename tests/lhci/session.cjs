@@ -13,7 +13,7 @@ const { saveAbout } = require("../e2e/stack/about.ts")
 // email's link would leave it: a registration whose code went just now, for an email of the store's
 // own test domain, and the token of a link that Forgot emailed the shopper, since the page asks the
 // backend what became of its link and a made-up one would draw the expired link's page (ADR 0130, ADR
-// 0131, ADR 0196). Every other row loads as a visitor holding none of them. Lighthouse clears no
+// 0131, ADR 0215). Every other row loads as a visitor holding none of them. Lighthouse clears no
 // cookie between loads, so the script sets or removes each for every load.
 //
 // The /about row loads with six photographs, and the stack starts with no saved version. So the

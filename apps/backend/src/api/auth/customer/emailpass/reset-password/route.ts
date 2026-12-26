@@ -16,7 +16,7 @@ export async function POST(req: MedusaRequest<PasswordResetBodyOutput>, res: Med
 
 // GET /auth/customer/emailpass/reset-password: what became of the password link whose token the
 // request carries as its bearer, so no address and no log holds it. The storefront's Reset asks each
-// time it is drawn (ADR 0196): live, used or replaced, and 401 for any other link, such as a forged
+// time it is drawn (ADR 0215): live, used or replaced, and 401 for any other link, such as a forged
 // one, refused before any read of the database. Asking spends nothing and counts against no limit: a
 // caller without a link the store signed learns nothing. The answer is one link's alone, so no cache
 // on the way keeps it.

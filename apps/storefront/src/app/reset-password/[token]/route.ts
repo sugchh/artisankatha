@@ -9,7 +9,7 @@ import { seeOther } from "@/lib/see-other"
 // moves into the short-lived httpOnly reset cookie, and the answer is a 303 to the page, so the
 // token leaves the address bar, the history and the referrer at once. Nothing asks the backend
 // here: the page asks what became of the link each time it is drawn, since a link opened on a phone
-// can be saved on a laptop (ADR 0196). Only what reads as a live link for an email is kept, so a
+// can be saved on a laptop (ADR 0215). Only what reads as a live link for an email is kept, so a
 // made-up link can't put words of its own on the page. Anything else lands on the expired link's
 // page, also after a good one: the page is about the link opened last.
 export async function GET(

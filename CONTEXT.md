@@ -115,7 +115,7 @@ The link in every order email to the shopper, `<storefront>/order/<token>`, that
 _Avoid_: Magic link (that signs a person in; this opens one order), guest link, tracking link (the courier's)
 
 **Password link**:
-The link in the email that Forgot sends, `<storefront>/reset-password/<token>`, that lets a shopper choose a new password, once, within 15 minutes. It is live until then unless it was used, when a password was saved since it was sent, or replaced, when a newer link took its place. After its 15 minutes it is expired, whatever became of it (ADR 0196).
+The link in the email that Forgot sends, `<storefront>/reset-password/<token>`, that lets a shopper choose a new password, once, within 15 minutes. It is live until then unless it was used, when a password was saved since it was sent, or replaced, when a newer link took its place. After its 15 minutes it is expired, whatever became of it (ADR 0215).
 _Avoid_: Reset link, magic link (this signs nobody in until a password is saved), spent link (say used)
 
 **Tax invoice**:

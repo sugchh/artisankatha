@@ -71,7 +71,7 @@ export async function requestPasswordReset({
 export type LinkState = PasswordLinkDTO["link"] | "expired"
 
 /**
- * Asks the backend what became of a password link, which never spends it (ADR 0196): the token goes
+ * Asks the backend what became of a password link, which never spends it (ADR 0215): the token goes
  * in a header, never in an address that a log keeps. One the backend refuses has expired, for all
  * that it says. Reset asks as it opens, so it waits no longer than a page that opens may, and any
  * other failure throws.

@@ -94,7 +94,7 @@ export async function clearOrderToken(): Promise<void> {
 /**
  * Sign out: drops the session cookie, the cart cookie, the order cookie and what Register and Sign
  * in kept, so the next person on a shared phone finds none of them. The marks of the password links
- * Save is done with stay: they name nobody, and keep the form from coming back (ADR 0196). Only a
+ * Save is done with stay: they name nobody, and keep the form from coming back (ADR 0215). Only a
  * Server Function can.
  */
 export async function clearSession(): Promise<void> {
@@ -208,7 +208,7 @@ async function readOpenedLinks(): Promise<string[]> {
  * Makes Reset be about a password link that resetClaimsOf reads, or, with null, about one that can't
  * work. The cookie keeps its token, so the address bar, the history and any page's referrer never hold
  * it (ADR 0131). The links opened before stay beside it, since a form that another tab shows saves
- * through its own (ADR 0196). Only a Server Function or a route handler can.
+ * through its own (ADR 0215). Only a Server Function or a route handler can.
  */
 export async function writeResetToken(token: string | null): Promise<void> {
   const opened = await readOpenedLinks()
@@ -249,7 +249,7 @@ async function readDoneLinks(): Promise<string[]> {
 /**
  * Remembers that Save is done with a password link: it saved a password through it, or refused it. So
  * the form never comes back for that link, even while the backend can't say what became of it, and
- * also once the email's link has written its token again (ADR 0196). Only a Server Function can.
+ * also once the email's link has written its token again (ADR 0215). Only a Server Function can.
  */
 export async function markLinkDone(token: string): Promise<void> {
   const { name, options } = doneLinksCookie(env().public.siteUrl)

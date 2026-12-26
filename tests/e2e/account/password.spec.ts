@@ -28,7 +28,7 @@ import { EDGE_IP_HEADER } from "../stack/addresses"
 // since lesson 121 (ADR 0136). The store's own journeys below make the same walk,
 // the security check's fake in each browser since lesson 120 (ADR 0135): a
 // browser's address is the edge's header, as the edge sets it, where the old
-// store's was Cloudflare's. A used link says so as it opens (ADR 0196), where
+// store's was Cloudflare's. A used link says so as it opens (ADR 0215), where
 // both journeys met the form and a refusal on Save.
 
 const PASSWORD = "quiet-lantern-river"
@@ -186,7 +186,7 @@ test("a forgotten password: the emailed link, a new password, and every other br
   await signIn(other.page, NEW_PASSWORD)
   await expect(other.page).toHaveURL("/account")
 
-  // The used link says so as it opens, with no field to type a new password in (ADR 0196).
+  // The used link says so as it opens, with no field to type a new password in (ADR 0215).
   await page.goto(link)
   await expect(page).toHaveURL("/reset-password")
   await expectPageHeading(page, "This link has already been used")
@@ -311,7 +311,7 @@ test("a forgotten password: the emailed link, a new password signed in here, and
   // Sign in stays mounted, hidden, after the client navigation.
   await main.getByLabel("Email").filter({ visible: true }).fill(ownEmail)
   await expectAccessibleAtBothWidths(page)
-  // A double click asks once: a second email's link would replace the first one's (ADR 0196).
+  // A double click asks once: a second email's link would replace the first one's (ADR 0215).
   const asked = postsTo(page, "/forgot-password")
   await main.getByRole("button", { name: "Send the link" }).dblclick()
 
@@ -368,7 +368,7 @@ test("a forgotten password: the emailed link, a new password signed in here, and
   await expect(other.page).toHaveURL("/account")
 
   // The phone still shows the form it opened before the save. Save is refused, and the page says why,
-  // then and each time it is drawn (ADR 0196).
+  // then and each time it is drawn (ADR 0215).
   const onPhone = phone.page.getByRole("main")
   await onPhone.getByLabel("New password", { exact: true }).fill(`${NEW_PASSWORD}-again`)
   await onPhone.getByRole("button", { name: "Save password" }).click()
@@ -396,7 +396,7 @@ test("a forgotten password: the emailed link, a new password signed in here, and
   await context.close()
 })
 
-// ADR 0196: Save went by the link opened last, whichever form it was pressed in, and pressed twice it
+// ADR 0215: Save went by the link opened last, whichever form it was pressed in, and pressed twice it
 // ended on the used link's page.
 test("two people's links in one browser: each form saves for its own person, and a double click saves once", async ({
   browser,

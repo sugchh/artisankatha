@@ -33,7 +33,7 @@ export const NewPasswordBody = z.object({ password: z.string() })
 export type NewPasswordBodyOutput = z.output<typeof NewPasswordBody>
 
 // What the backend says of a password link inside its 15 minutes, on a read that never spends it
-// (ADR 0196): it still saves a password, a password was saved since it was sent, or a newer link took
+// (ADR 0215): it still saves a password, a password was saved since it was sent, or a newer link took
 // its place. Any other link is refused, 401.
 export const PasswordLinkResponse = z.object({ link: z.enum(["live", "used", "replaced"]) })
 

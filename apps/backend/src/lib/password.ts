@@ -83,7 +83,7 @@ type PasswordSignIn = Readonly<{
 
 /**
  * What became of a password link, read from Medusa's own row for the live one and never spent (ADR
- * 0196). Without its row, a password saved in the link's own second or later says it is used: the
+ * 0215). Without its row, a password saved in the link's own second or later says it is used: the
  * link was made in whole seconds, so a fast save shares its second. Otherwise another live link has
  * its place. One that Save refuses for any other reason is refused here too, such as one spent by a
  * save that stopped before the password was written.

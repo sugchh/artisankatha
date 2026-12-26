@@ -249,7 +249,7 @@ describe("saveResetPassword", () => {
     const path = await redirectOf(saveResetPassword(filled()))
 
     expect(saveNewPassword).toHaveBeenCalledWith("reset-token", "brass kettle monsoon")
-    // The link stays, so that opening it again says it was used (ADR 0196).
+    // The link stays, so that opening it again says it was used (ADR 0215).
     expect(markLinkDone).toHaveBeenCalledWith("reset-token")
     expect(writeResetToken).not.toHaveBeenCalledWith(null)
     expect(signInWithPassword).toHaveBeenCalledWith("asha.sen@example.com", "brass kettle monsoon")
@@ -276,7 +276,7 @@ describe("saveResetPassword", () => {
 
     vi.mocked(saveNewPassword).mockRejectedValueOnce(refusal(401, "Invalid token"))
     expect(await redirectOf(saveResetPassword(filled()))).toBe("/reset-password")
-    // Kept, with its mark, so that the page gives the real reason and never the form (ADR 0196).
+    // Kept, with its mark, so that the page gives the real reason and never the form (ADR 0215).
     expect(markLinkDone).toHaveBeenCalledWith("reset-token")
     expect(writeResetToken).not.toHaveBeenCalledWith(null)
     expect(reportFailure).not.toHaveBeenCalled()
@@ -301,7 +301,7 @@ describe("saveResetPassword", () => {
 })
 
 describe("saveResetPassword, the store's own", () => {
-  // ADR 0196: a link marked as done with never shows the form again, so nothing marks one that can
+  // ADR 0215: a link marked as done with never shows the form again, so nothing marks one that can
   // still save.
   it("marks no link as done with while it can still save", async () => {
     await redirectOf(saveResetPassword(form({ link: "its-mark", password: "password1" })))

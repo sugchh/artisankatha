@@ -61,7 +61,7 @@ describe("the order cookie's token", () => {
   })
 })
 
-// The password links that Save is done with (ADR 0196): one it saved a password through, or refused.
+// The password links that Save is done with (ADR 0215): one it saved a password through, or refused.
 describe("the password links Save is done with", () => {
   /** Marks a link as a browser would hold it, whose cookie the next read finds. */
   const mark = async (token: string) => {

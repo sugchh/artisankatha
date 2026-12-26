@@ -771,7 +771,7 @@ medusaIntegrationTestRunner({
         expect((await signIn(email, NEW_PASSWORD)).status).toBe(200)
       })
 
-      // What the storefront's Reset asks as it opens (ADR 0196): whether a link can still save. The
+      // What the storefront's Reset asks as it opens (ADR 0215): whether a link can still save. The
       // answer reads Medusa's own row for the live link, which its types leave out, so these cases
       // are what says that an upgrade changed it.
       const PASSWORD_LINK = "/auth/customer/emailpass/reset-password"
