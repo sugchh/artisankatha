@@ -121,6 +121,8 @@ export default async function CheckoutPage() {
           </dl>
         </section>
         <CheckoutForm
+          // Next keeps the form as it draws the page again, and what one shopper typed is never another's.
+          key={customer.id}
           defaults={defaults}
           finished={finishedSections(address, customer.email)}
           initialLookup={initialLookup}

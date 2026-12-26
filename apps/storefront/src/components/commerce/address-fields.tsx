@@ -163,8 +163,13 @@ export function AddressFields({
     // The line under the row says so only when this answer wrote one of them.
     if (stateFill.wrote || cityFill.wrote) setFilledFor(result.pincode)
   })
+  // Once: React runs the effect again as Next shows a page that was left, and what the shopper typed over
+  // the answer, or emptied, stays.
+  const lastLookup = useRef<PinLookup | null>(null)
   useEffect(() => {
-    if (lookup) fill(lookup)
+    const isNew = lookup !== lastLookup.current
+    lastLookup.current = lookup
+    if (lookup && isNew) fill(lookup)
   }, [lookup])
 
   // The help says what the answer filled in, unless the answer refused the PIN code.

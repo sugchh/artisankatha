@@ -28,33 +28,38 @@ const failedSignIn = (formData: FormData, failure: GuardFailure): SignInFormStat
   email: String(formData.get("email") ?? ""),
 })
 
+/** A refusal as the form says it: the line under the field it is about, or the notice above the form. */
+export type SignInRefusalWords = Readonly<{
+  email?: string | undefined
+  password?: string | undefined
+  /** The id of the notice above the form, which describes the password. */
+  noticeId?: string | undefined
+}>
+
 export function SignInForm({
   next,
   email,
-  emailError,
-  passwordError,
-  refusalId,
+  refusal,
   focusPassword,
 }: {
   /** Where a sign-in returns to, from the page's address. */
   next: string
   /** The email kept in its cookie after a refusal, or empty. */
   email: string
-  /** The line under the email after a refusal, or undefined. */
-  emailError: string | undefined
-  /** The one line under the password after a refusal, or undefined. */
-  passwordError: string | undefined
-  /** The notice above the form that the password is described by, after a refusal, or undefined. */
-  refusalId: string | undefined
+  /** What the page's address says of the last press, or null. */
+  refusal: SignInRefusalWords | null
   /** Whether the password takes the focus as the page comes back, after a failure. */
   focusPassword: boolean
 }) {
   const [state, signInAction, pending] = useGuardedActionState(signIn, null, failedSignIn)
   const answer = useAnswerOfThisVisit(state)
+  // By its words, which are the same when the store draws the page again from the same address.
+  const isThisVisits = useAnswerOfThisVisit(refusal && JSON.stringify(refusal)) !== null
   // A press with no answer never reached the server, so the last refusal no longer stands.
-  const emailLine = answer ? undefined : emailError
-  const fieldError = answer ? undefined : passwordError
-  const describedBy = [answer ? undefined : refusalId, fieldError && "sign-in-password-error"]
+  const refused = state || !isThisVisits ? null : refusal
+  const emailLine = refused?.email
+  const fieldError = refused?.password
+  const describedBy = [refused?.noticeId, fieldError && "sign-in-password-error"]
   return (
     <form
       className="flex flex-col gap-5"
@@ -80,8 +85,9 @@ export function SignInForm({
           spellCheck={false}
           required
           maxLength={EMAIL_MAX}
-          defaultValue={answer?.email ?? email}
-          autoFocus={emailError !== undefined}
+          // What was typed outlives the visit, where the answer's words don't.
+          defaultValue={state?.email ?? email}
+          autoFocus={refusal?.email !== undefined}
           aria-invalid={emailLine !== undefined || undefined}
           aria-describedby={emailLine !== undefined ? "sign-in-email-error" : undefined}
           className={FIELD}
@@ -98,7 +104,7 @@ export function SignInForm({
           id="sign-in-password"
           autoComplete="current-password"
           maxLength={PASSWORD_LENGTH.max}
-          autoFocus={passwordError !== undefined || focusPassword}
+          autoFocus={refusal?.password !== undefined || focusPassword}
           invalid={fieldError !== undefined}
           describedBy={describedBy.filter(Boolean).join(" ") || undefined}
         />

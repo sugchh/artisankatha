@@ -26,5 +26,5 @@ Until lesson 87, Sign in always went to the account. A shopper who pressed Check
 ## Consequences
 
 - A shopper who signs in from Checkout lands on the checkout with the bag, and their cart is theirs at once.
-- The typed email stays in the browser for an hour after a refused sign-in, or until a sign-in or Sign out drops it.
+- The typed email stays in the browser for an hour after a refused sign-in, or until a sign-in or Sign out drops it. At Back the form holds the email without the refusal, and never the password (ADR 0095).
 - A token that has run out still reads as signed out on the day it ends. A token Medusa refuses earlier, after a password reset, waits for lesson 89.
