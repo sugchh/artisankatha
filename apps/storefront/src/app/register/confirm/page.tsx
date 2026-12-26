@@ -80,6 +80,8 @@ export default async function ConfirmEmail({ searchParams }: Props) {
           </Notice>
         ) : null}
         <form
+          // Next keeps the form of a page that was left, and a code is for one email (ADR 0095).
+          key={registration.email}
           action={confirmCode}
           aria-labelledby="confirm-heading"
           className="flex flex-col gap-5"
