@@ -4,6 +4,7 @@ import {
   OrderDocumentKind,
   OrderDocumentQuery,
   OrderOperationsResponse,
+  RefundSentAgainResponse,
   SHIPMENT_STAGES,
   ShipmentBody,
 } from "./order-operations"
@@ -113,6 +114,17 @@ describe("OrderOperationsResponse", () => {
     expect(OrderOperationsResponse.safeParse(answer).success).toBe(false)
   })
 
+  it("has the refunds that wait for the operator's press, or leaves them out", () => {
+    const failed_refunds = [
+      { id: "ref_1", amount_paise: 165_000 },
+      { id: "ref_2", amount_paise: 50_000, beside_paise: 70_000 },
+    ]
+    const failed = { ...answer, cancelled_at: null, failed_refunds }
+    expect(OrderOperationsResponse.parse(failed)).toEqual(failed)
+    const broken = { ...failed, failed_refunds: [{ id: "ref_1", amount_paise: 1650.5 }] }
+    expect(OrderOperationsResponse.safeParse(broken).success).toBe(false)
+  })
+
   it("names the stages before the fulfilment exists, pickup among them, and the two courier outcomes", () => {
     expect(SHIPMENT_STAGES).toEqual([
       "draft",
@@ -123,5 +135,14 @@ describe("OrderOperationsResponse", () => {
       "rto",
       "cancelled",
     ])
+  })
+})
+
+describe("RefundSentAgainResponse", () => {
+  it("has what was sent, in whole paise", () => {
+    expect(RefundSentAgainResponse.parse({ amount_paise: 50_000 })).toEqual({
+      amount_paise: 50_000,
+    })
+    expect(RefundSentAgainResponse.safeParse({ amount_paise: 500.5 }).success).toBe(false)
   })
 })

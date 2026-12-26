@@ -9,7 +9,8 @@ import { PaiseAmount } from "./paise"
 // resumes the order's shipment with the packed parcel, the e-way bill number once one is needed and,
 // for cash on delivery, the operator's "Confirmed by phone". It and GET /admin/orders/:id/shipments
 // answer what the widget shows. POST /admin/orders/:id/parcel-return opens the return of a parcel that
-// came back (ADR 0192). GET /admin/orders/:id/documents/:kind serves a tax document's PDF:
+// came back (ADR 0192). POST /admin/orders/:id/refunds/:refund_id/send-again sends a refund again that
+// Razorpay took and then failed (ADR 0199). GET /admin/orders/:id/documents/:kind serves a tax document's PDF:
 // the invoice, or a credit note named by its number (ADR 0144). The backend parses the body, the
 // kind and the query with these schemas and types its answer with the DTO.
 
@@ -76,6 +77,16 @@ const Refund = z.object({
   utr_or_arn: z.string().nullable(),
 })
 
+/** A refund that Razorpay took and then failed, which waits for the operator's press (ADR 0199). */
+const FailedRefund = z.object({
+  /** Medusa's id of it. */
+  id: z.string(),
+  /** What of it is still to go. */
+  amount_paise: PaiseAmount,
+  /** A larger amount that went back from Razorpay's dashboard since, which may have been for it too. */
+  beside_paise: PaiseAmount.optional(),
+})
+
 const Invoice = z.object({
   number: z.string(),
   issued_at: z.iso.datetime(),
@@ -131,6 +142,8 @@ export const OrderOperationsResponse = z.object({
     razorpay_payment_id: z.string().nullable(),
     refunds: z.array(Refund),
   }),
+  /** Left out when there is none. */
+  failed_refunds: z.array(FailedRefund).optional(),
   promise: FrozenPromiseV1.nullable(),
   cod_confirmed_at: z.iso.datetime().nullable(),
   /** Cash on delivery not confirmed by phone yet: Create shipment asks for "Confirmed by phone". */
@@ -163,3 +176,8 @@ export type OrderOperationsDTO = z.infer<typeof OrderOperationsResponse>
 export const ParcelReturnResponse = z.object({ return_id: z.string() })
 
 export type ParcelReturnDTO = z.infer<typeof ParcelReturnResponse>
+
+/** What Send it again answers: what it sent. */
+export const RefundSentAgainResponse = z.object({ amount_paise: PaiseAmount })
+
+export type RefundSentAgainDTO = z.infer<typeof RefundSentAgainResponse>

@@ -1,4 +1,10 @@
-import type { OrderOperationsDTO, ParcelReturnDTO, ShipmentBodyInput } from "@artisankatha/shared"
+import {
+  formatINR,
+  type OrderOperationsDTO,
+  type ParcelReturnDTO,
+  type RefundSentAgainDTO,
+  type ShipmentBodyInput,
+} from "@artisankatha/shared"
 import { defineWidgetConfig } from "@medusajs/admin-sdk"
 import type { DetailWidgetProps, HttpTypes } from "@medusajs/framework/types"
 import { Spinner } from "@medusajs/icons"
@@ -20,7 +26,9 @@ import { sdk } from "../lib/sdk"
 // delivery, "Confirmed by phone". It reads and presses through the one route, GET and POST
 // /admin/orders/:id/shipments, and sends only its own fields. While a parcel that the courier brought
 // back isn't received, its button is Receive the parcel (ADR 0192): POST /admin/orders/:id/parcel-return
-// opens Medusa's return for it, and the page goes on to Medusa's own Receive items. Built from Medusa's
+// opens Medusa's return for it, and the page goes on to Medusa's own Receive items. A refund that Razorpay
+// took and then failed has Send it again (ADR 0199): POST /admin/orders/:id/refunds/:refund_id/send-again.
+// Built from Medusa's
 // own UI components as they are (ADR 0113), usable at 390 px. A press the route refuses shows the
 // refusal and reads the order again, so the step that stopped is shown.
 
@@ -87,6 +95,24 @@ const OrderOperationsWidget = ({ data: order }: DetailWidgetProps<HttpTypes.Admi
     },
   })
 
+  const sendAgain = useAdminMutation({
+    mutationFn: (refundId: string) =>
+      sdk.client.fetch<RefundSentAgainDTO>(
+        `/admin/orders/${order.id}/refunds/${refundId}/send-again`,
+        { method: "POST" }
+      ),
+    onSuccess: ({ amount_paise }) => {
+      refresh()
+      // The button goes with its refund.
+      document.getElementById(HEADING)?.focus()
+      toast.success(`Refund of ${formatINR(amount_paise)} sent again`)
+    },
+    onError: (error) => {
+      refresh()
+      toast.error(error.message)
+    },
+  })
+
   const action = data?.action ?? null
   return (
     <Container role="region" aria-labelledby={HEADING} className="divide-y p-0">
@@ -132,7 +158,15 @@ const OrderOperationsWidget = ({ data: order }: DetailWidgetProps<HttpTypes.Admi
         </div>
       ) : (
         <>
-          <OperationsSummary orderId={order.id} dto={data} />
+          <OperationsSummary
+            orderId={order.id}
+            dto={data}
+            sendAgain={{
+              press: sendAgain.mutate,
+              sending: sendAgain.isPending ? sendAgain.variables : null,
+              disabled: isPlaceholderData,
+            }}
+          />
           {dialogOpen ? (
             <ShipmentDialog
               dto={data}

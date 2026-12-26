@@ -58,7 +58,7 @@ export async function finishEveryRefund(
     const key = `refunds:${order_id}`
     let away = false
     const outcome = await finishRefunds(container, order_id, run).then(
-      (changed) => (changed ? ("done" as const) : null),
+      ({ outcome }) => outcome,
       (error: unknown) => {
         away = isRazorpayAway(error)
         return outcomeOf(error)

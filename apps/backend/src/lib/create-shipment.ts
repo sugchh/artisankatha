@@ -68,7 +68,7 @@ async function book(
     const { code, message } = error as Readonly<{ code?: string; message: string }>
     if (code === REFUNDS_TO_WRITE) {
       const outcome = await finishRefunds(container, order_id).then(
-        () => WORDS.written,
+        ({ inDoubt }) => (inDoubt ? WORDS.notSettled : WORDS.written),
         () => WORDS.notSettled
       )
       throw refused(`${message} ${outcome}`)
