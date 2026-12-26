@@ -24,11 +24,13 @@ After the 30 days nothing tries it, and nothing tells of it. `refund-attempt` st
 
 An attempt's last look (ADR 0190) comes before the next try of its refund, as before: the tries write the time of a visit, which would say that the look had been.
 
+`compare-razorpay` (ADR 0190) lists such a payment as left to the store while the job tries it, and as money that nothing gives back once Razorpay failed its refund or the 30 days are over.
+
 A refund that failed before the attempts kept since when is tried at the job's next run after the release, and its 30 days start then.
 
 ### Tests
 
-- `attempt-refunds.spec.ts` has it on the booted backend, with the clock moved: refused and then taken an hour later; every try of the 30 days, for a payment that had waited 3 days itself, and one report on each of those days; an answer that was lost; no answer for an hour; one that was never sent; and one that Razorpay failed, also when the store hadn't heard that it was taken, and also when the money went back from the dashboard.
+- `attempt-refunds.spec.ts` has it on the booted backend, with the clock moved: refused and then taken an hour later; every try of the 30 days, for a payment that had waited 3 days itself, and one report on each of those days; an answer that was lost; no answer for an hour; one that was never sent; and one that Razorpay failed, also when the store hadn't heard that it was taken, and also when the money went back from the dashboard; and what `compare-razorpay` says of each.
 - The pace is in `reconcile.unit.spec.ts`, what stops the store's own try in `gateway.unit.spec.ts`, the issue of each day in `report.unit.spec.ts`, and the page's words in the storefront's `confirming.test.ts` and the browser's `checkout/confirming.spec.ts`.
 - Old cases that change: a refused refund that is never tried again ("never visits …" in `reconcile.unit.spec.ts`, and the title of "raises a refused refund in Sentry …" in `reconcile.spec.ts`), and in `report.unit.spec.ts` the label of a report that has no issue of its own.
 - Tried on 26 December 2026 in Razorpay's Test Mode, with the job's own runs, and the attempt's times set back an hour in the database between them. Razorpay refused to give back more than was paid: the page had the new words, and no email went. Once the amount was right the next try went, with one refund at Razorpay and one email, and the attempt ended as refunded. A refund whose answer was cut on its way to the store counted as failed after its hour, and the next try found it and made no second one. Test Mode fails no refund, so Razorpay's list said so only on its way to the store: the job looked again an hour later and sent nothing.

@@ -12,6 +12,7 @@ import { now, overrideClock } from "../../src/lib/clock"
 import { reconcilePaymentAttempts } from "../../src/lib/reconcile-attempts"
 import { CHECKOUT_MODULE } from "../../src/modules/checkout"
 import type CheckoutModuleService from "../../src/modules/checkout/service"
+import { runCompareRazorpay } from "../../src/scripts/compare-razorpay"
 import { runRefundAttempt } from "../../src/scripts/refund-attempt"
 import { setupStore } from "../../src/scripts/setup-store"
 import { catalogFixture, createPiece, type CreatedPiece } from "../helpers/catalog"
@@ -261,6 +262,27 @@ medusaIntegrationTestRunner({
         expect(await paid.runAfter(HOUR)).toBe(true)
         expect(razorpay.refundsOf(paid.order_id)).toMatchObject([paid.whole])
         expect(await paid.emails()).toHaveLength(1)
+      })
+
+      it("is left to the store on compare-razorpay's list while the job tries it, and is the operator's there once it doesn't", async () => {
+        const kindsOf = async (order_id: string) => {
+          const since = new Date(now().getTime() - 40 * DAY)
+          const { differences } = await runCompareRazorpay(container, since)
+          return differences.flatMap(({ kind, held }) =>
+            held.razorpay_order_id === order_id ? [kind] : []
+          )
+        }
+        const refused = await changedAfterPay("refused")
+        await refused.pay()
+        expect(await kindsOf(refused.order_id)).toEqual(["waits"])
+        advance(31 * DAY)
+        expect(await kindsOf(refused.order_id)).toEqual(["unknown"])
+
+        const failed = await changedAfterPay("failed")
+        await failed.pay()
+        await failed.runAfter(3 * MINUTE)
+        expect((await failed.read()).status).toBe("refund_failed")
+        expect(await kindsOf(failed.order_id)).toEqual(["unknown"])
       })
 
       describe("that Razorpay took and failed afterwards", () => {

@@ -107,6 +107,19 @@ export function refundsFailingAfter(now: Date): Date {
   return new Date(now.getTime() - REFUND_TRIED_FOR_MS)
 }
 
+/**
+ * Whether the job still sends the refund of an attempt whose refund failed: nothing of it has gone, and its
+ * 30 days aren't over (ADR 0200).
+ */
+export function isRefundStillTried(
+  attempt: Pick<ReconcileSource, "status" | "refund_id" | "refund_failing_since">,
+  now: Date
+): boolean {
+  const { status, refund_id, refund_failing_since: since } = attempt
+  if (status !== "refund_failed" || refund_id !== null) return false
+  return since === null || time(since) >= refundsFailingAfter(now).getTime()
+}
+
 /** What this run does with the attempt, or null when it leaves it alone. */
 export function reconcileAction(attempt: ReconcileSource, now: Date): ReconcileAction | null {
   if (attempt.status === "refund_failed") return refundDue(attempt, now) ? "retry_refund" : null
