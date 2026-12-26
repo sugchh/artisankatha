@@ -368,6 +368,10 @@ export function CheckoutForm({
   // with the refusal, or with the lookup after it, unless the shopper has gone on in the form by then. From
   // there on the reasons can come and go, as with another PIN code, and the focus is the shopper's.
   const isClosed = noWayToPay || labels === null
+  // A refusal whose place the reasons took. It stands under the button again once another PIN code is typed,
+  // and is no new answer then, so neither the page nor the focus goes to it.
+  const [replaced, setReplaced] = useState<Refused | null>(null)
+  if (refused && isClosed && replaced !== refused) setReplaced(refused)
   const wentOn = useRef(false)
   const lastAnswered = useRef<Refused | null>(null)
   useEffect(() => {
@@ -421,13 +425,10 @@ export function CheckoutForm({
   // foot of the screen (ADR 0204), and again once the press is accepted, as the hold bar takes its place at
   // the top of the page. The page moves in one step, which is no motion, and the focus stays.
   const outcomeNow = failure ?? (words ? step : null)
-  const lastRefusal = useRef<Refused | null>(null)
   useEffect(() => {
-    // A refusal that stands again after another PIN code opened cash on delivery is no new answer.
-    if (outcomeNow === null || outcomeNow === lastRefusal.current) return
-    lastRefusal.current = failure
+    if (outcomeNow === null || outcomeNow === replaced) return
     outcome.current?.scrollIntoView({ block: "nearest" })
-  }, [outcomeNow, failure, started])
+  }, [outcomeNow, replaced, started])
 
   // The payment-confirming page takes over a payment the store hasn't confirmed: as soon as the
   // confirm says so, and after the wait while the confirm is still out.
@@ -753,7 +754,7 @@ export function CheckoutForm({
               className="mt-4 scroll-mb-4 empty:mt-0"
             >
               {failure ? (
-                <ActionFailure failure={failure} />
+                <ActionFailure failure={failure} background={failure === replaced} />
               ) : words && step === "changed" ? (
                 // Money is going back: a warning, as a changed bag's notice is.
                 <Notice kind="warning" role={undefined}>

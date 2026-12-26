@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, type ComponentProps } from "react"
+import { act, startTransition, type ComponentProps } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -12,7 +12,7 @@ import { CheckoutForm } from "./checkout-form"
 // Where the focus is once neither way to pay is open (ADR 0204), while paying online is closed and a cash
 // press was refused: on the reasons as the press's answer, and where the shopper has it from then on. The
 // form runs its actions as React does, and the test answers them as the store would. in-view.spec.ts has
-// the page beside the focus.
+// the page beside the focus, but for a refusal that never stood under the button before the reasons did.
 
 vi.mock("lucide-react", () => {
   const icon = (props: ComponentProps<"svg">) => <svg {...props} />
@@ -43,6 +43,29 @@ const answered = (pincode: string, offered: boolean): DeliveryLookupAnswer => ({
   cod: offered ? { offered, reason: null } : { offered, reason: NO_CASH },
   ...(offered ? {} : { codAlone: NO_CASH }),
 })
+
+/** The checkout as the server draws it, while paying online is closed, or open with null. */
+const checkout = (onlineClosed: string | null = CLOSED, cashThere = true) => (
+  <CheckoutForm
+    defaults={{ ...EMPTY_ADDRESS_VALUES, phone: "9876543210", postal_code: "700029" }}
+    finished={{ contact: null, address: null }}
+    initialLookup={answered("700029", cashThere)}
+    states={[{ code: "in-wb", name: "West Bengal" }]}
+    account={{ name: "Asha Sen", email: "asha@example.com", saved: [], chosen: null }}
+    labels={{ pay: "Pay ₹1,199", place: "Place order" }}
+    delivery={{ name: "Standard delivery", fee: "₹99" }}
+    choices={{
+      online: "A secure payment window opens over this page.",
+      onlineClosed,
+      cod: "Pay ₹1,199 in cash when the parcel comes.",
+      codFee: "No extra fee",
+    }}
+    codBeforePin="Enter your PIN code to see if cash on delivery is available."
+    pauseNotice={null}
+    agreement={null}
+    turnstile={null}
+  />
+)
 
 let root: Root
 /** Answers the PIN code's lookup that waits the longest. */
@@ -88,29 +111,7 @@ beforeEach(async () => {
   const container = document.createElement("div")
   document.body.append(container)
   root = createRoot(container)
-  await act(async () =>
-    root.render(
-      <CheckoutForm
-        defaults={{ ...EMPTY_ADDRESS_VALUES, phone: "9876543210", postal_code: "700029" }}
-        finished={{ contact: null, address: null }}
-        initialLookup={answered("700029", true)}
-        states={[{ code: "in-wb", name: "West Bengal" }]}
-        account={{ name: "Asha Sen", email: "asha@example.com", saved: [], chosen: null }}
-        labels={{ pay: "Pay ₹1,199", place: "Place order" }}
-        delivery={{ name: "Standard delivery", fee: "₹99" }}
-        choices={{
-          online: "A secure payment window opens over this page.",
-          onlineClosed: CLOSED,
-          cod: "Pay ₹1,199 in cash when the parcel comes.",
-          codFee: "No extra fee",
-        }}
-        codBeforePin="Enter your PIN code to see if cash on delivery is available."
-        pauseNotice={null}
-        agreement={null}
-        turnstile={null}
-      />
-    )
-  )
+  await act(async () => root.render(checkout()))
 })
 
 afterEach(async () => {
@@ -160,5 +161,41 @@ describe("CheckoutForm once a cash press was refused while paying online is clos
     await answerLookup[1]!(answered("781001", false))
     expect(reasons()).toBeDefined()
     expect(document.activeElement).toBe(document.body)
+  })
+
+  it("leaves it in the PIN code's field when the words of a press that got no answer come back", async () => {
+    vi.mocked(startPayment).mockRejectedValue(new TypeError("Failed to fetch"))
+    await press()
+    await answerLookup[0]!(answered("700029", false))
+    await act(async () => field("postal_code").focus())
+    await act(async () => setValue(field("postal_code"), "70002"))
+    expect(form().textContent).toContain("We didn't hear back from the stall")
+    expect(document.activeElement).toBe(field("postal_code"))
+  })
+})
+
+describe("CheckoutForm once a press of Pay left no way to pay", () => {
+  it("moves neither the page nor the focus while the shopper types another PIN code", async () => {
+    await act(async () => root.unmount())
+    root = createRoot(document.body.firstElementChild!)
+    await act(async () => root.render(checkout(null, false)))
+    // The refusal comes with the page drawn again, as the store sends the two.
+    vi.mocked(startPayment).mockImplementation(async () => {
+      startTransition(() => root.render(checkout(CLOSED, false)))
+      const fields = { ...EMPTY_ADDRESS_VALUES, phone: "9876543210", postal_code: "700029" }
+      return { ok: false, code: "unpaid_limit", message: "Try again later.", fields }
+    })
+    await press()
+    expect(document.activeElement).toBe(reasons())
+
+    const moved = vi.spyOn(HTMLElement.prototype, "scrollIntoView")
+    await act(async () => field("postal_code").focus())
+    await act(async () => setValue(field("postal_code"), "70002"))
+    expect(form().textContent).toContain("Try again later.")
+    await act(async () => setValue(field("postal_code"), "700028"))
+    await answerLookup[0]!(answered("700028", true))
+    expect(form().textContent).toContain("Try again later.")
+    expect(moved).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(field("postal_code"))
   })
 })
