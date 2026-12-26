@@ -1,9 +1,10 @@
-import { expect, test } from "@playwright/test"
+import { expect, test, type Page } from "@playwright/test"
 
 import { expectAccessible, expectPageHeading } from "../browse/checks"
 import { freshMobile, signInCiShopper } from "../ci-shopper"
 import { installCheckoutFakes, installTurnstileFake } from "./fakes"
-import { checkoutFrom, fillAddress } from "./journey"
+import { checkoutFrom, fillAddress, payButton, shopperAtCheckout } from "./journey"
+import { shopperOf } from "./shopper"
 
 // The checkout's refusals by field (ADR 0095) and its saved addresses (ADR 0096), the store's own
 // cases. The old checkout.spec.ts reads the hold and the email, and comes with them
@@ -108,6 +109,78 @@ test("an address saved at one order is chosen at the next, which asks for nothin
   await placeOrder()
   // The order went to the saved address. Next.js keeps the checkout in the document, hidden.
   await expect(main.getByText("Opposite the lake").filter({ visible: true })).toBeVisible()
+})
+
+/** What the checkout's own fields hold, by their labels. */
+const FIELDS = [
+  ...["Mobile number", "First name", "Last name", "PIN code", "City or district", "State"],
+  ...["House, flat or building", "Street, area or locality", "Landmark"],
+]
+const heldAt = async (page: Page) => {
+  const field = (label: string) => page.getByRole("main").getByLabel(label)
+  const held = FIELDS.map(async (label) => [label, await field(label).inputValue()] as const)
+  return Object.fromEntries(await Promise.all(held))
+}
+
+// Next.js keeps a page that was left and shows it at Back. forms-kept.test.tsx has each form's own cases.
+test("a shopper whose Pay was refused finds what they typed at Back from another page, and nothing of the refusal", async ({
+  page,
+}) => {
+  await installCheckoutFakes(page.context(), "dismiss")
+  await page.setViewportSize({ width: 360, height: 740 })
+  await shopperAtCheckout(page, PIECE)
+  const main = page.getByRole("main")
+  await fillAddress(page)
+  await main.getByLabel("City or district").fill("Ballygunge")
+  await main.getByLabel("Landmark").fill("Opposite the lake")
+  await main.getByLabel("House, flat or building").fill("")
+  const typed = await heldAt(page)
+  await payButton(page).click()
+  const refused = main.getByText(/^Fix 1 thing to continue$/)
+  await expect(refused).toBeVisible()
+
+  for (const link of ["Edit bag", "terms of sale"]) {
+    await main.getByRole("link", { name: link }).filter({ visible: true }).click()
+    await expect(page).not.toHaveURL("/checkout")
+    await page.goBack()
+    await expectPageHeading(page, "Check out")
+    expect(await heldAt(page)).toEqual(typed)
+    await expect(refused).toHaveCount(0)
+    await expect(main.locator('[aria-invalid="true"]').filter({ visible: true })).toHaveCount(0)
+  }
+  await expectAccessible(page)
+
+  // The next press sends it as it stands, and is refused for the same field.
+  await payButton(page).click()
+  await expect(refused).toBeVisible()
+  expect(await heldAt(page)).toEqual(typed)
+})
+
+test("nothing that one shopper typed is on the checkout once the store draws it for another, who signed in in another tab", async ({
+  page,
+}) => {
+  await installCheckoutFakes(page.context(), "dismiss")
+  const handle = PIECE.split("/").at(-1)!
+  const [first, second] = [
+    await shopperOf(page.request, handle),
+    await shopperOf(page.request, handle),
+  ]
+  await first.open(page, (await first.bag(1)).id)
+  await page.goto("/checkout")
+  await expectPageHeading(page, "Check out")
+  const contact = page.getByRole("main").getByRole("region", { name: "Contact" })
+  await expect(contact).toContainText(first.credentials.email)
+  const typed = { "Mobile number": "9000000001", "House, flat or building": "Flat 4B, Rosewood" }
+  for (const [label, words] of Object.entries(typed)) {
+    await page.getByRole("main").getByLabel(label).fill(words)
+  }
+
+  await second.open(page, (await second.bag(1)).id)
+  await payButton(page).click()
+  await expect(contact).toContainText(second.credentials.email)
+  const held = await heldAt(page)
+  expect(held["House, flat or building"]).toBe("12 Lake Road")
+  expect(Object.values(held)).not.toContain(typed["Mobile number"])
 })
 
 // One press reads the bag while another turns it into an order, wherever the two meet (ADR 0100).

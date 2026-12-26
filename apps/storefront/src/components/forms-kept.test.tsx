@@ -4,9 +4,14 @@ import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { AddressForm } from "@/components/account/address-form"
+import { SignInForm } from "@/components/auth/sign-in-form"
+import { AddToBag } from "@/components/commerce/add-to-bag"
+import { BagForms, BagLineForm } from "@/components/commerce/bag-line-forms"
 import { CheckoutForm } from "@/components/commerce/checkout-form"
 import { lookupAddressPin, saveAddress } from "@/lib/actions/addresses"
+import { addToBag, changeBagLine } from "@/lib/actions/bag"
 import { lookupDeliveryPin, startPayment } from "@/lib/actions/checkout"
+import { signIn } from "@/lib/actions/password"
 import { EMPTY_ADDRESS_VALUES, addressValuesOf } from "@/lib/addresses"
 
 // A form on a page that the shopper left and came back to, the store's own cases. Next.js keeps such a
@@ -26,14 +31,30 @@ vi.mock("lucide-react", () => {
     EyeOffIcon: icon,
     InfoIcon: icon,
     LockIcon: icon,
+    MinusIcon: icon,
     PauseIcon: icon,
+    PlusIcon: icon,
+    ShoppingBagIcon: icon,
+    TrashIcon: icon,
     TriangleAlertIcon: icon,
     TruckIcon: icon,
+    XIcon: icon,
   }
 })
+const router = vi.hoisted(() => ({ refresh: vi.fn() }))
+vi.mock("next/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/navigation")>()),
+  useRouter: () => router,
+}))
 vi.mock("next/link", () => ({ default: (props: ComponentProps<"a">) => <a {...props} /> }))
 vi.mock("@/lib/actions/addresses", () => ({ lookupAddressPin: vi.fn(), saveAddress: vi.fn() }))
+vi.mock("@/lib/actions/bag", () => ({
+  addToBag: vi.fn(),
+  changeBagLine: vi.fn(),
+  updateBag: vi.fn(),
+}))
 vi.mock("@/lib/actions/checkout", () => ({ lookupDeliveryPin: vi.fn(), startPayment: vi.fn() }))
+vi.mock("@/lib/actions/password", () => ({ signIn: vi.fn() }))
 vi.mock("@/components/commerce/razorpay-window", () => ({
   openRazorpay: vi.fn(),
   loadRazorpay: vi.fn(async () => true),
@@ -188,6 +209,90 @@ describe("the checkout, left and shown again", () => {
     await leaveAndComeBack()
     expect(held(names)).toEqual({ ...TYPED, city: "", ...after })
   })
+
+  /** Whether a phone hides a field, inside a section that it shows as a card (the class of it). */
+  const isFolded = (name: string) => field(name).closest(".max-md\\:hidden") !== null
+  /** The checkout of a bag that holds an address, which a phone folds. */
+  const checkoutOfHeldAddress = () =>
+    checkout({
+      defaults: TYPED,
+      finished: { contact: ["asha@example.com", TYPED.phone], address: "Asha Sen, Flat 4B" },
+      initialLookup: {
+        ok: true,
+        pincode: TYPED.postal_code,
+        ...{ state_code: "in-wb", district: "Kolkata", serviceable: true },
+        delivery: { tone: "success", text: "We deliver there.", note: "We deliver there." },
+        cod: { offered: true, reason: null },
+      },
+    })
+  const change = (what: string) =>
+    act(async () =>
+      [...form().querySelectorAll("button")]
+        .find((button) => button.textContent === `Change ${what}`)!
+        .click()
+    )
+
+  it("keeps an address open on a phone that was opened with Change, so its card never says another than Pay sends", async () => {
+    await open(checkoutOfHeldAddress())
+    expect(isFolded("address_1")).toBe(true)
+    await change("delivery address")
+    await press()
+    await fill({ address_1: "House 22" })
+    await press()
+
+    await leaveAndComeBack()
+
+    expect(isFolded("address_1")).toBe(false)
+    expect(isFolded("phone")).toBe(true)
+    expect(field("address_1").value).toBe("House 22")
+  })
+
+  it("keeps an address open on a phone that the refusal opened", async () => {
+    vi.mocked(startPayment).mockImplementation(async (_previous, data) => ({
+      ok: false,
+      code: "unserviceable_pincode",
+      message: "We can't deliver to this PIN code if you pay this way.",
+      fields: addressValuesOf(data),
+    }))
+    await open(checkoutOfHeldAddress())
+    await press()
+    await fill({ address_1: "House 22" })
+
+    await leaveAndComeBack()
+
+    expect(isFolded("address_1")).toBe(false)
+    expect(isFolded("phone")).toBe(true)
+  })
+
+  it("holds what an accepted Pay sent until the store has drawn the page again, and then what the bag holds by now", async () => {
+    vi.mocked(startPayment).mockImplementation(async (_previous, data) => ({
+      ok: true,
+      fields: addressValuesOf(data),
+      attempt: { id: "pa_1", seconds_left: 582, hold: "We're holding your pieces until 2:32 pm." },
+      handoff: {
+        ...{ key: "rzp_test_1", order_id: "order_1", amount: 119900, currency: "INR" },
+        prefill: { name: "Asha Sen", email: "asha@example.com", contact: "+919876543210" },
+      },
+    }))
+    // Another tab has sent the bag elsewhere since.
+    const elsewhere = { ...TYPED, address_1: "House 22", province: "in-wb" }
+    router.refresh.mockImplementation(() => {
+      page = checkout({ defaults: elsewhere })
+      root.render(<Activity mode="visible">{page}</Activity>)
+    })
+    const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false)
+    await open(checkout())
+    await fill(TYPED)
+    await press()
+
+    await leaveAndComeBack()
+    expect(held(names)).toEqual(TYPED)
+
+    online.mockRestore()
+    await act(async () => window.dispatchEvent(new Event("online")))
+    expect(router.refresh).toHaveBeenCalledOnce()
+    expect(held(names)).toEqual(elsewhere)
+  })
 })
 
 describe("an address's form, left and shown again", () => {
@@ -235,5 +340,124 @@ describe("an address's form, left and shown again", () => {
     expect(box().checked).toBe(true)
     expect(form().textContent).not.toContain("Fix 1 thing to continue")
     expect(form().textContent).not.toContain(MISSING)
+  })
+
+  it("holds what was typed without a press, and what was changed after the refusal, the box too", async () => {
+    await fill(TYPED)
+    await act(async () => box().click())
+    await leaveAndComeBack()
+    expect(held(names)).toEqual(TYPED)
+    expect(box().checked).toBe(true)
+
+    await press()
+    await fill({ address_1: "House 22", city: "" })
+    await act(async () => box().click())
+    await leaveAndComeBack()
+    expect(held(names)).toEqual({ ...TYPED, address_1: "House 22", city: "" })
+    expect(box().checked).toBe(false)
+  })
+})
+
+describe("Sign in, left and shown again", () => {
+  const NO_ANSWER = "We didn't hear back from the stall"
+  const NO_MATCH = "That email and password don't match. Try again, or set a new password."
+  /** Sign in's form, as the server draws it: on a visit that no refusal opened, or after one. */
+  const signInForm = (over: Partial<ComponentProps<typeof SignInForm>> = {}) => (
+    <SignInForm next="/account" email="" refusal={null} focusPassword={false} {...over} />
+  )
+
+  it("holds the email that was typed, and never the password", async () => {
+    await open(signInForm())
+    await fill({ email: "asha@example.com", password: "quiet lantern river" })
+
+    await leaveAndComeBack()
+
+    expect(held(["email", "password"])).toEqual({ email: "asha@example.com", password: "" })
+  })
+
+  it("holds the email after a press that got no answer, and says nothing of that press", async () => {
+    vi.mocked(signIn).mockRejectedValue(new TypeError("Failed to fetch"))
+    await open(signInForm())
+    await fill({ email: "asha@example.com", password: "quiet lantern river" })
+    await press()
+    expect(form().textContent).toContain(NO_ANSWER)
+
+    await leaveAndComeBack()
+
+    expect(held(["email", "password"])).toEqual({ email: "asha@example.com", password: "" })
+    expect(form().textContent).not.toContain(NO_ANSWER)
+  })
+
+  it("says nothing of a refusal that the page opened with, and holds its email", async () => {
+    await open(signInForm({ email: "asha@example.com", refusal: { password: NO_MATCH } }))
+    expect(form().textContent).toContain(NO_MATCH)
+    expect(field("password").getAttribute("aria-invalid")).toBe("true")
+
+    await leaveAndComeBack()
+
+    expect(field("email").value).toBe("asha@example.com")
+    expect(form().textContent).not.toContain(NO_MATCH)
+    expect(field("password").hasAttribute("aria-invalid")).toBe(false)
+    expect(field("password").hasAttribute("aria-describedby")).toBe(false)
+  })
+
+  it("doesn't bring that refusal back either, once a later press got no answer", async () => {
+    vi.mocked(signIn).mockRejectedValue(new TypeError("Failed to fetch"))
+    await open(signInForm({ email: "asha@example.com", refusal: { password: NO_MATCH } }))
+    await fill({ password: "quiet lantern river" })
+    await press()
+    expect(form().textContent).not.toContain(NO_MATCH)
+
+    await leaveAndComeBack()
+
+    expect(form().textContent).not.toContain(NO_MATCH)
+  })
+})
+
+// They hold nothing that was typed, and the bag has changed by the time that the shopper comes back.
+describe("the bag's own presses, left and shown again", () => {
+  const SOLD = "This piece has just sold."
+  const refusal = { ok: false, code: "insufficient_inventory", message: SOLD } as const
+
+  it("forgets what Add to bag answered", async () => {
+    vi.mocked(addToBag).mockResolvedValue(refusal)
+    await open(
+      <AddToBag
+        handle="sky-blue-floral-diary"
+        variantId="variant_1"
+        price="₹750"
+        holdsAll={false}
+        choice={null}
+        barLine={null}
+        terms={{ text: "You can't return this piece.", tone: "muted" }}
+        oneAtATime={false}
+        pauseNotice={null}
+      />
+    )
+    await press()
+    expect(document.body.textContent).toContain(SOLD)
+
+    await leaveAndComeBack()
+
+    expect(document.body.textContent).not.toContain(SOLD)
+  })
+
+  it("forgets what a line of the bag answered", async () => {
+    vi.mocked(changeBagLine).mockResolvedValue({ ...refusal, line: "line_1" })
+    const line = { id: "line_1", variant: "variant_1", title: "Sky blue floral diary" }
+    await open(
+      <BagForms lineIds={["line_1"]}>
+        <BagLineForm
+          line={{ ...line, quantity: 1, stepper: null, noticeId: null }}
+          className="flex"
+        />
+      </BagForms>
+    )
+    await press()
+    expect(document.body.textContent).toContain(SOLD)
+
+    await leaveAndComeBack()
+
+    expect(document.body.textContent).not.toContain(SOLD)
   })
 })

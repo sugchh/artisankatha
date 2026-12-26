@@ -117,10 +117,7 @@ const NO_SECTIONS: ReadonlySet<Section> = new Set()
 /** The sections held open on a phone, and the answer of Pay they followed. */
 type Held = Readonly<{ answer: PaymentState; sections: ReadonlySet<Section> }>
 
-/**
- * What was held stays open until the next answer, and through a refused one. An accepted answer, or a
- * return visit's none, holds nothing.
- */
+/** What was held stays open until the next answer, and through a refused one. An accepted one holds nothing. */
 const heldFor = (held: Held, answer: PaymentState): ReadonlySet<Section> =>
   held.answer === answer || answer?.ok === false ? held.sections : NO_SECTIONS
 
@@ -350,8 +347,9 @@ export function CheckoutForm({
   // From a press to its answer, and while the store confirms a payment, the form keeps what was sent.
   const waiting = paying || confirming
   // What was typed outlives the visit, where the answer's words don't: Next shows a page that was left again,
-  // and React writes a default that has changed into its fields.
-  const fields = payment?.fields ?? defaults
+  // and React writes a default that has changed into its fields. A page that the store has drawn again since
+  // an accepted press has what the bag holds, as its cards say it.
+  const fields = (isReadAgain ? answer : payment)?.fields ?? defaults
   const problems = ADDRESS_FIELD_NAMES.flatMap((name) => {
     const message = refused?.errors?.[name]
     return message && !edited.has(name) ? [[name, message] as const] : []
@@ -411,11 +409,14 @@ export function CheckoutForm({
   // A phone folds a section the bag holds as the page opens and when a press of Pay is accepted.
   // Something to fix opens it, and so do Change and a press that found it open, until the next
   // accepted press (ADR 0097).
-  const heldNow = heldFor(held, answer)
+  // Neither a return to the page nor the end of a refusal's words folds one, since its fields may hold
+  // another address than the card says.
+  const lastRefusal = payment && !payment.ok ? payment : null
+  const heldNow = heldFor(held, payment)
   const hold = (...opened: readonly Section[]) =>
     setHeld((previous) => ({
-      answer,
-      sections: new Set([...heldFor(previous, answer), ...opened]),
+      answer: payment,
+      sections: new Set([...heldFor(previous, payment), ...opened]),
     }))
   // An accepted press folds nothing until its payment window is open, so the page moves under it. A
   // section that the press found folded stays so, and the words under Pay stay in view.
@@ -423,8 +424,8 @@ export function CheckoutForm({
   const pinServed = view.answer !== null && !view.unserved
   const opens = (section: Section) =>
     (windowOpening ? held.sections : heldNow).has(section) ||
-    SECTIONS[section].fields.some((name) => refused?.errors?.[name]) ||
-    (refused !== null && SECTIONS[section].refusals.includes(refused.code)) ||
+    SECTIONS[section].fields.some((name) => lastRefusal?.errors?.[name]) ||
+    (lastRefusal !== null && SECTIONS[section].refusals.includes(lastRefusal.code)) ||
     (SECTIONS[section].waitsForPin && !pinServed)
   // What each folded section's card says, or null for a section that shows open.
   const cards: Readonly<Record<Section, readonly string[] | null>> = {
