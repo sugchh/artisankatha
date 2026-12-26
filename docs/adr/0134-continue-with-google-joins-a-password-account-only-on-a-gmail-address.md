@@ -34,4 +34,4 @@ On 17 December 2026 the store gained Continue with Google on Sign in and Registe
 
 - A Workspace address that Google hosts but that isn't Gmail can't join a password account by signing in with Google. Its shopper signs in with the password, and lesson 121's Connect Google joins it.
 - Medusa keeps a sign-in's state in its in-memory cache for 20 minutes, so a backend restart mid-sign-in costs a retry, and `/login/google` has no limit of its own yet (the Issue).
-- `lib/in-app-browser.ts` is the store's one check for an in-app browser. Razorpay's redirect mode reads it when it comes (the old store's Issue 410). Since ADR 0212 it knows Facebook on an iPhone by the new mark too, and the checkout reads it.
+- `lib/in-app-browser.ts` is the store's one check for an in-app browser. Razorpay's redirect mode reads it when it comes (the old store's Issue 410). Since ADR 0212 it knows Facebook on an iPhone by one more mark, and the checkout reads it.

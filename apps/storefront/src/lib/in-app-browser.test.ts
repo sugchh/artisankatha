@@ -31,7 +31,7 @@ describe("inAppBrowserOf", () => {
     expect(inAppBrowserOf(null)).toBeNull()
   })
 
-  it("names Facebook's on an iPhone by the mark that it sends since 2026, and counts Messenger's as Facebook's", () => {
+  it("names Facebook's on an iPhone by the one mark that it can send alone, and counts Messenger's as Facebook's", () => {
     expect(inAppBrowserOf(APPS.Facebook["an iPhone, March 2026"])).toBe("Facebook")
     expect(inAppBrowserOf(NEITHER_APP["Messenger on Android"])).toBe("Facebook")
   })
@@ -59,7 +59,7 @@ const APPS = {
       "Mozilla/5.0 (Linux; Android 14; SM-A146U Build/UP1A.231005.007; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/122.0.6261.88 Mobile Safari/537.36 [FB_IAB/FB4A;FBAV/453.0.0.40.107;]",
     "an iPhone, March 2026":
       "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/23D8133 Safari/604.1 MetaIAB Facebook",
-    "an iPhone, with the older mark":
+    "an iPhone, by its other marks":
       "Mozilla/5.0 (iPhone; CPU iPhone OS 12_4_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 [FBAN/FBIOS;FBAV/238.0.0.50.115;FBBV/171859800;FBDV/iPhone9,3;FBMD/iPhone;FBSN/iOS;FBSV/12.4.1;FBSS/2;FBID/phone;FBLC/en_US;FBOP/5;FBRV/172564136;FBCR/AT&T]",
     "Facebook Lite, on a phone in Hindi":
       "Mozilla/5.0 (Linux; Android 12; LAVA LXX501 Build/SP1A.210812.016; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/122.0.6261.119 Mobile Safari/537.36[FBAN/EMA;FBLC/hi_IN;FBAV/396.0.0.9.115;]",

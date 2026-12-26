@@ -12,7 +12,7 @@ export type InAppBrowser = "Instagram" | "Facebook"
 export function inAppBrowserOf(userAgent: string | null | undefined): InAppBrowser | null {
   if (!userAgent) return null
   if (/\bInstagram\b/.test(userAgent)) return "Instagram"
-  // MetaIAB stands alone in what Facebook sends on an iPhone since 2026, with none of the older marks.
+  // Facebook on an iPhone can send MetaIAB alone, with none of the other marks.
   if (/\bFB(?:AN|AV|_IAB|IOS)\b|\[FB|\bMetaIAB\b/.test(userAgent)) return "Facebook"
   return null
 }
