@@ -83,7 +83,7 @@ Your orders names it in its place, by its number, and says to message the store.
 
 ## A payment that goes back says so in view
 
-"Your bag changed while you paid" stood under Pay, and at 1,280 by 900 px partly below the screen. The focus stays on Pay, as before. The words now scroll into view with it, as a warning notice, and describe Pay for a screen reader.
+"Your bag changed while you paid" stood under Pay, and at 1,280 by 900 px partly below the screen. The focus stays on Pay, as before. The words now scroll into view with it, as a warning notice, and describe Pay for a screen reader. Since ADR 0204 every answer under Pay and Place order comes into view.
 
 ## Considered options
 

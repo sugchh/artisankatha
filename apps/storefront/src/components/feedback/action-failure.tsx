@@ -55,7 +55,10 @@ export function ActionFailure({
   failure: Readonly<{ code: string; message: string }>
   /** Names the sentence, for a container that is labelled by it. */
   id?: string
-  /** A request the shopper didn't press for, such as a PIN's lookup as they type: the focus stays where it is. */
+  /**
+   * The focus stays where it is: a request the shopper didn't press for, such as a PIN's lookup as they type,
+   * or an answer that they had before and that shows again.
+   */
   background?: boolean
   /** A line under the notice's own: Place order's pointer to Your orders. */
   children?: ReactNode

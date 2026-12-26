@@ -15,10 +15,11 @@ const WIDE = "w-full md:w-auto"
 
 /**
  * What a page shows when it couldn't load (05 §8.17): what happened in plain words, that it was
- * nothing the shopper did, then "Try again" and the way home. On a phone, where a payment app hands
- * back to the browser, an information notice asks "Were you paying?" and points to the email that
- * follows a payment, before anyone pays twice. Then when someone answers, with Help. The page's one
- * centred stack. Its marker takes the announcement bar off the page (lib/layout.ts).
+ * nothing the shopper did, then "Try again" and the way home. An information notice asks "Were you
+ * paying?" and points to the email that follows a payment, before anyone pays twice: on a laptop as on a
+ * phone, since the store can stop answering in the middle of either's payment (ADR 0204). Then when
+ * someone answers, with Help. The page's one centred stack. Its marker takes the announcement bar off the
+ * page (lib/layout.ts).
  */
 export function ErrorState({ error, retry }: { error: unknown; retry: () => void }) {
   // Next.js gives an error from the server a digest and no message. The digest is in the
@@ -49,7 +50,7 @@ export function ErrorState({ error, retry }: { error: unknown; retry: () => void
           Go to the home page
         </Link>
       </div>
-      <div className="mt-8 w-full text-left md:hidden">
+      <div className="mt-8 w-full text-left">
         <Notice kind="info">
           <InfoIcon size={20} aria-hidden="true" focusable="false" />
           <p>
