@@ -138,8 +138,7 @@ const WORDS = {
 } as const
 type Step = keyof typeof WORDS
 
-// Each of these brings the shopper back from the window, so the focus goes to the button, and its
-// words, which stand under the button, come into view with it (ADR 0194).
+// Each of these brings the shopper back from the window, so the focus goes to the button (ADR 0194).
 const BACK: readonly Step[] = ["closed", "blocked", "changed"]
 // What these say holds only while the hold runs: once it has run out, the dialog says what happened.
 const WHILE_HELD: readonly Step[] = ["opening", "paying", "closed"]
@@ -386,12 +385,12 @@ export function CheckoutForm({
       answer,
       sections: new Set([...heldFor(previous, answer), ...opened]),
     }))
-  // An accepted press folds nothing until its payment window is open, so the page moves under it.
+  // An accepted press folds nothing until its payment window is open, so the page moves under it. A
+  // section that the press found folded stays so, and the words under Pay stay in view.
   const windowOpening = started !== null && !paying && step === "opening"
   const pinServed = view.answer !== null && !view.unserved
   const opens = (section: Section) =>
-    windowOpening ||
-    heldNow.has(section) ||
+    (windowOpening ? held.sections : heldNow).has(section) ||
     SECTIONS[section].fields.some((name) => refused?.errors?.[name]) ||
     (refused !== null && SECTIONS[section].refusals.includes(refused.code)) ||
     (SECTIONS[section].waitsForPin && !pinServed)
@@ -402,10 +401,23 @@ export function CheckoutForm({
   }
 
   useEffect(() => {
-    if (!BACK.includes(step)) return
-    button.current?.focus()
-    outcome.current?.scrollIntoView({ block: "nearest" })
+    if (BACK.includes(step)) button.current?.focus()
   }, [step])
+
+  const said = step === "blocked" && !cashOffered ? `${BLOCKED}.` : WORDS[step]
+  const words =
+    (paying || started) && !(paymentHold.lapsed && WHILE_HELD.includes(step)) ? said : null
+  // What stands under the button comes into view as it appears, since on a phone the button can be at the
+  // foot of the screen (ADR 0204), and again once the press is accepted, as the hold bar takes its place at
+  // the top of the page. The page moves in one step, which is no motion, and the focus stays.
+  const outcomeNow = failure ?? (words ? step : null)
+  const lastRefusal = useRef<Refused | null>(null)
+  useEffect(() => {
+    // A refusal that stands again after another PIN code opened cash on delivery is no new answer.
+    if (outcomeNow === null || outcomeNow === lastRefusal.current) return
+    lastRefusal.current = failure
+    outcome.current?.scrollIntoView({ block: "nearest" })
+  }, [outcomeNow, failure, started])
 
   // The payment-confirming page takes over a payment the store hasn't confirmed: as soon as the
   // confirm says so, and after the wait while the confirm is still out.
@@ -511,9 +523,6 @@ export function CheckoutForm({
     setStep(online ? "opening" : "ready")
   }
 
-  const said = step === "blocked" && !cashOffered ? `${BLOCKED}.` : WORDS[step]
-  const words =
-    (paying || started) && !(paymentHold.lapsed && WHILE_HELD.includes(step)) ? said : null
   // The chosen way to pay decides which of the two the button says.
   const label = labels ? (
     <>
