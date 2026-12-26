@@ -11,6 +11,7 @@ import {
   SETTLEABLE_STATUSES,
   attemptMaySettle,
   isPayable,
+  paidInCashSentence,
 } from "./payment-attempt"
 
 // The old payment-attempt.test.ts. Its case for the ways of paying's names stays with the
@@ -49,6 +50,15 @@ describe("which attempts a payment can still settle", () => {
     for (const status of ["converted", "refund_pending", "refunded", "refund_failed"] as const) {
       expect(attemptMaySettle({ status, end_reason: null })).toBe(false)
     }
+  })
+})
+
+// The store's own (ADR 0205), in the owner's words.
+describe("a payment whose bag became a cash order", () => {
+  it("goes back since the shopper chose cash, with its amount", () => {
+    expect(paidInCashSentence(paise(155_000))).toBe(
+      "You chose cash on delivery after paying online, so we're refunding your ₹1,550 online payment."
+    )
   })
 })
 

@@ -41,7 +41,7 @@ import { waitForTheMakingStep } from "./steps/wait-for-the-making"
 // and recorded. What the attempt becomes is then worked out once, by `settleOutcome`, and written
 // once, and a payment online the store can't honour is refunded there and then. One that went back
 // already is told to the shopper. The answer is the attempt, the refusal a cash order answers with
-// when it made no order, and whether Razorpay couldn't be asked. Nothing after money has moved is
+// when it made no order, and whether nothing could be decided yet. Nothing after money has moved is
 // undone.
 
 export type SettlePaymentAttemptInput = Readonly<{
@@ -171,8 +171,10 @@ export const settlePaymentAttemptWorkflow = createWorkflow(
       transform({ attempt, outcome, plan }, ({ attempt, outcome, plan }) => ({
         attempt,
         refusal: outcome.refusal,
-        /** Razorpay couldn't be asked about the attempt's payments, so nothing was decided. */
-        unread: plan.outcome === "unread",
+        /** Nothing was decided, since Razorpay couldn't be asked or a cash order is being placed. */
+        unread: plan.outcome === "unread" || plan.outcome === "placing",
+        /** It is the cash order: whether there is one is known within minutes (ADR 0205). */
+        placing: plan.outcome === "placing",
       }))
     )
   }

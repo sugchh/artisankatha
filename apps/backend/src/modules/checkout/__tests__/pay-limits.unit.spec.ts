@@ -84,6 +84,13 @@ describe("onlineClosed", () => {
     }
   })
 
+  // ADR 0205.
+  it("never counts a payment that a cash order took the place of, for the shopper or for the operator", () => {
+    const attempts = three.map((one) => ({ ...one, last_error: "paid_in_cash_instead" }))
+    expect(onlineClosed(attempts, now)).toBeNull()
+    expect(limitsReached({ provider: "razorpay", cash_orders: 0, attempts }, now)).toEqual([])
+  })
+
   it("keeps a hold among the six that ran out before its payment came, whatever that went back for", () => {
     const paidTooLate = (hours: number, overrides: Partial<LimitSource> = {}) =>
       unpaid(hours, {

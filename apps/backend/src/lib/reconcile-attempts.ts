@@ -133,8 +133,9 @@ export async function reconcilePaymentAttempts(
       failed(cause)
       return false
     })
-    // An attempt that had ended is looked at once, and its time says that it was.
-    if (action === "look" && !done) continue
+    // An attempt that had ended is looked at once, and its time says that it was. The next run comes back to
+    // one that waits for a cash order, whatever its tier.
+    if (done === "next_run" || (action === "look" && !done)) continue
     await markAttemptReconciledWorkflow(container)
       .run({ input: { ...input, at, may_end: done } })
       .catch(failed)
@@ -147,19 +148,21 @@ export async function reconcilePaymentAttempts(
  * a placement that stopped, which the end of the visit gives up. A refund is made again until Razorpay
  * takes it. One that Razorpay took and then failed isn't: that one is the operator's, and the visit only
  * looks whether its money went back since (ADR 0200). Answers whether the visit may end the attempt: not
- * while Razorpay couldn't be asked about it for the last time.
+ * while Razorpay couldn't be asked about it for the last time. While its bag is being ordered in cash it
+ * answers that the visit is the next run's (ADR 0205).
  */
 async function visit(
   container: MedusaContainer,
   action: ReconcileAction,
   input: Readonly<{ attempt_id: string }>
-): Promise<boolean> {
+): Promise<boolean | "next_run"> {
   switch (action) {
-    case "settle":
-      await settlePaymentAttemptWorkflow(container).run({
+    case "settle": {
+      const { result } = await settlePaymentAttemptWorkflow(container).run({
         input: { ...input, place_cod_order: false },
       })
-      return true
+      return result.placing ? "next_run" : true
+    }
     // Its shopper has read that the order was placed, in cash too.
     case "remake":
       await settlePaymentAttemptWorkflow(container).run({
@@ -171,7 +174,7 @@ async function visit(
       const { result } = await settlePaymentAttemptWorkflow(container).run({
         input: { ...input, place_cod_order: false, closed_too: true },
       })
-      return !result.unread
+      return result.placing ? "next_run" : !result.unread
     }
     case "redrive_refund":
       await refundPaymentAttemptWorkflow(container).run({
