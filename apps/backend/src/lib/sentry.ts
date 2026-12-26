@@ -46,7 +46,7 @@ const AN_ISSUE_EACH: readonly string[] = ["limit_reached", "scan_unmatched"]
  * comes once a day for as long as something waits for the operator, and Sentry emails them of an issue only
  * as it opens.
  */
-const AN_ISSUE_A_DAY: readonly string[] = ["returned_not_refunded", "refund_failed"]
+const AN_ISSUE_A_DAY: readonly string[] = ["returned_not_refunded", "refund_failed", "job_silent"]
 
 /** The tags of a report. Its label has a place in the shared lists, or is the script's that tries Sentry. */
 type Tags = Readonly<Record<string, string>> & Readonly<{ label?: BackendLabel | "error_check" }>

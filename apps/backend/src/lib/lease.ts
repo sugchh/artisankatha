@@ -17,9 +17,10 @@ const MINUTE_MS = 60_000
  * two minutes at most, and a Create shipment whose every call is answered at its second try needs four.
  */
 let longestRunMs = 5 * MINUTE_MS
+let longestJobMs = 15 * MINUTE_MS
 
-/** For a job, whose run takes the locks of one order after another. */
-export const LONGEST_JOB_MS = 15 * MINUTE_MS
+/** How long a job's run may take, which takes the locks of one order after another. */
+export const longestJob = (): number => longestJobMs
 
 /** Has a test's runs end sooner, and answers the function that puts it back. */
 export function overrideLongestRun(ms: number): () => void {
@@ -27,6 +28,15 @@ export function overrideLongestRun(ms: number): () => void {
   longestRunMs = ms
   return () => {
     longestRunMs = previous
+  }
+}
+
+/** The same for a job's runs. */
+export function overrideLongestJob(ms: number): () => void {
+  const previous = longestJobMs
+  longestJobMs = ms
+  return () => {
+    longestJobMs = previous
   }
 }
 

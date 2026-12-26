@@ -18,6 +18,7 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 - Order operations lists a refund that you pressed in Admin and that never reached Razorpay, with its amount and when you pressed it. Sentry tells you of it every day, `refund_failed`, until a refund of that amount goes, you cancel the order or you press Dismiss. The email comes each day, and each order has one of its own. The store keeps who dismissed one, and when.
 - Inside Instagram's and Facebook's own browsers the checkout says, above the ways to pay, that paying online may not open there, and to open the page in the phone's browser. It names cash on delivery too where the courier takes it. The line goes while paying online is closed to the shopper or ordering is paused.
 - Order operations says when a cancelled order still has money to give back, as when Razorpay refused its refund for a balance that is too low: "₹1,650 still to refund. The store tries again by itself." Medusa's own message is green either way. The line goes by itself once the money has gone. After 30 days it says that the store has stopped trying, and to press Refund.
+- Sentry tells you when one of the store's two jobs has stopped, `job_silent`: the one that finishes late payments, or the one that sends what a crash lost and looks after refunds. The email comes once the job has ended no run for 15 minutes, and then once a day until it runs. `deploy/README.md` says what waits meanwhile, and what to do.
 
 ### Changed
 
