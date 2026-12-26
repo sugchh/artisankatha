@@ -204,6 +204,26 @@ test("a press that gets no answer says so in view, with the focus on the words",
   await expect(words.locator(":focus")).toHaveCount(1)
 })
 
+test("a press that leaves no way to pay has the reasons in view in the button's place, with the focus on them", async ({
+  page,
+}) => {
+  await installCheckoutFakes(page.context(), "dismiss")
+  const shopper = await newShopper(page.request)
+  for (let order = 0; order < 3; order += 1) await shopper.cashOrder()
+  for (let hold = 0; hold < 2; hold += 1) await shopper.unpaidHold(15)
+  await shopper.open(page, (await shopper.bag(1)).id)
+  await openCheckout(page)
+  // The hour's third, on the shopper's other phone.
+  await shopper.unpaidHold(15)
+
+  await pressAtFoot(payButton(page))
+  const reasons = page
+    .getByRole("main")
+    .getByText(/^We can hold pieces for you 3 times an hour while you pay\. .+ Up to 3 cash on/)
+  await expect(reasons).toBeFocused()
+  await expectWhollyInView(page, reasons)
+})
+
 test("an answer comes into view in one step for a shopper who asks for less motion", async ({
   page,
 }) => {
