@@ -154,6 +154,20 @@ describe("each outcome's heading and title", () => {
       "Your refund of ₹1,349 is taking longer than usual. We're on it, and we'll email you when it goes."
     )
   })
+
+  // The store's own (ADR 0205).
+  it("says that a payment goes back, or went, since the shopper chose cash, and that its refund takes longer in the words of any other", () => {
+    const refund_reason = "paid_in_cash_instead"
+    const replaced = attempt({ status: "refund_pending", refund_reason })
+    expect(endedNotice("refunding", replaced)).toBe(
+      "You chose cash on delivery after paying online, so we're refunding your ₹1,349 online payment. It goes back to the account you paid from. You'll have it within 5 to 7 working days. We'll email you the details."
+    )
+    expect(endedNotice("refunded", { ...replaced, status: "refunded" })).toBe(
+      "You chose cash on delivery after paying online, so your ₹1,349 online payment went back to the account you paid from. Your bank may take 5 to 7 working days to show it."
+    )
+    const delayed = attempt({ status: "refund_failed", refund_reason, refund_delayed: true })
+    expect(endedNotice("refunding", delayed)).toMatch(/^Your refund of ₹1,349 is taking longer/)
+  })
 })
 
 describe("the words while the payment is confirmed (05 §8.10; boards 4.15, 6.17)", () => {

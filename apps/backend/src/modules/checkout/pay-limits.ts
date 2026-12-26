@@ -49,8 +49,8 @@ export function laterOf<Reason extends OnlineClosedReason>(
 /**
  * When each payment went back because the bag wasn't what was paid for any more: the shopper changed it,
  * or pressed Pay again and then paid the first one. One that went back for the store's own sake never
- * counts: a piece that was gone, or an order that couldn't be made. While Razorpay hasn't taken the
- * refund yet, its hold's start stands in.
+ * counts: a piece that was gone, or an order that couldn't be made. Nor does one whose bag was ordered in
+ * cash (ADR 0205). While Razorpay hasn't taken the refund yet, its hold's start stands in.
  */
 function sentBackAt(attempts: readonly LimitSource[]): number[] {
   return attempts

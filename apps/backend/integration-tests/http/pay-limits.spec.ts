@@ -713,6 +713,24 @@ medusaIntegrationTestRunner({
           expect((await confirmed(attempt_id, theirs)).refund_reason).toBe("bag_changed")
         })
 
+        // ADR 0205. The three cash orders are on their way, so cash is closed after them, and says so.
+        it("never count one whose bag the shopper then ordered in cash: three in a day leave paying online open", async () => {
+          const headers = await newAccount()
+          for (let turn = 0; turn < 3; turn += 1) {
+            const cart = await bag(headers)
+            const { attempt_id, razorpay: handoff } = await pressed(cart, headers)
+            expect((await press(cart, headers, "cod")).data.order).toBeTruthy()
+            razorpay.pay({ order_id: handoff.order_id })
+            expect(await confirmed(attempt_id, headers)).toMatchObject({
+              ...{ status: "refund_pending", refund_reason: "paid_in_cash_instead" },
+            })
+          }
+
+          expect(await onlinePaymentOf(headers)).toBeNull()
+          expect((await press(await bag(headers), headers)).status).toBe(200)
+          expect(await kindsTold(headers)).toEqual(["cash_orders"])
+        })
+
         // As above, with the bag's page in place of the press: it writes the same (ADR 0194).
         it("never count one whose bag its page brought to date once the hold was over: a price, a promotion that began or ended, or a price beside a piece that is off the shop", async () => {
           const headers = await newAccount()

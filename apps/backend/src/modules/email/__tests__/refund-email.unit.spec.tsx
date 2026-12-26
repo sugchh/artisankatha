@@ -113,6 +113,33 @@ describe("payment-refunded-unavailable", () => {
     }
   })
 
+  // ADR 0205: what went back was replaced by an order in cash, so nothing is said of the bag.
+  it("says that a payment goes back since the shopper chose cash, in the subject, the preview line and the words", async () => {
+    const ordered = { ...data, reason: "paid_in_cash_instead" as const, bag_url: null }
+    const compose = (first_name: string) =>
+      paymentRefundedUnavailable.compose(
+        paymentRefundedUnavailable.data.parse({ ...ordered, first_name })
+      )
+    const content = compose("Asha")
+    const email = await renderEmail(content, FRAME)
+
+    const said =
+      "You chose cash on delivery after paying online, so we're refunding your ₹1,349 online payment."
+    expect(email.subject).toBe("We're refunding your online payment")
+    expect(content.preheader).toBe(said)
+    expect(content.heading).toBe("We're refunding your online payment, Asha")
+    expect(compose("").heading).toBe("We're refunding your online payment")
+    for (const line of [
+      said,
+      "We've started a ₹1,349 refund, back to the account you paid from. It should reach you within 5 to 7 working days, often sooner.",
+    ]) {
+      expect(email.text).toContain(line)
+    }
+    expect(email.text).not.toMatch(/\bbag\b|sorry/i)
+    expect(await pretty(email.html)).toMatchSnapshot("html")
+    expect(email.text).toMatchSnapshot("text")
+  })
+
   it("asks nobody to pay again whose bag became an order meanwhile", async () => {
     for (const reason of ["bag_changed", "order_not_made"] as const) {
       const ordered = { ...data, reason, bag_url: null }

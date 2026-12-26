@@ -136,6 +136,7 @@ export {
   SETTLEABLE_STATUSES,
   attemptMaySettle,
   isPayable,
+  paidInCashSentence,
   type AttemptEndReason,
   type PaymentAttemptStatus,
   type RefundReason,
