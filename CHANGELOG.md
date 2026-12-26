@@ -137,6 +137,7 @@ What changed in the store for its shoppers and its operator, in [Keep a Changelo
 - The checkout says that paying online is paused for the hour before the shopper presses Pay, and from when it goes on, as it does for a limit of a day. Cash on delivery is chosen then, where the bag can have it. When neither way to pay is open, the checkout gives the reason for each, and when paying online opens again. Until now the pause was said only after a press, and cash on delivery's reason could send the shopper to pay online while that was closed.
 - What the checkout answers to Pay or Place order comes into view as it appears, on a phone with the button at the foot of the screen too: why the press was refused, and what the payment window is waiting for. Until now it could stand below the screen, and the press seemed to do nothing.
 - The page that says "Something went wrong on our side" asks "Were you paying?" on a computer too, and points to the email that says whether the payment came. Until now only a phone showed it.
+- A shopper with the checkout open in several tabs gets to their order from each of them. Once one tab has paid, or ordered in cash, Pay and Place order in any other open that order, and a new bag that the shopper has begun since stays in the header. Until now the other tabs opened an empty bag. A page of an older bag that made no order says "Your bag has changed. Go back to your bag and check it.", shows the new bag's total, and orders nothing at that press.
 
 ### Removed
 

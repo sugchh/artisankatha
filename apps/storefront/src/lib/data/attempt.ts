@@ -33,7 +33,8 @@ import { medusa } from "@/lib/medusa/sdk"
 // session, as every cart call does, and the shopper's address, which the backend's limits count by
 // (ADR 0091). Each answer is read with the shared contract. Neither write takes the reads'
 // deadline: the backend would go on holding or settling while the shopper read that it failed. The
-// read goes through readStore, so it does.
+// read goes through readStore, so it does. Beside the three stands the read of what a bag became, its
+// order or its paid attempt (ADR 0203), which is one of the cart's own reads and which no limit counts.
 
 /**
  * Starts the bag's attempt, or answers the one that stands for the same bag, address and way to pay,

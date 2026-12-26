@@ -490,10 +490,10 @@ async function pressed(formData: FormData): Promise<PaymentState> {
   const { bag, customer } = checkout
   // The cart is the shopper's once they claimed it, so every call about it carries their token (ADR 0098).
   const as = bearer({ token })
-  // A page from before the store's pages named their bag sends none, and is taken for the bag of now.
-  const drawnFrom = formData.has("bag") ? field(formData, "bag") : bag?.id
-  const isAnothers = drawnFrom !== bag?.id
-  if (isAnothers) await openWhatBecameOf(drawnFrom ?? "", as)
+  // A page that was drawn before the form named its bag names none, and is taken for the browser's own.
+  const drawnFrom = formData.has("bag") ? field(formData, "bag") : null
+  const isOfAnotherBag = drawnFrom !== null && drawnFrom !== bag?.id
+  if (isOfAnotherBag) await openWhatBecameOf(drawnFrom, as)
   if (checkout.paidAttempt) await openPaidFirst(checkout.paidAttempt)
 
   const typed = addressValuesOf(formData)
@@ -501,7 +501,7 @@ async function pressed(formData: FormData): Promise<PaymentState> {
   const opened = checkoutChoice(checkout.address, checkout.customer, checkout.saved).defaults
   const fields = formData.get("address_id") ? { ...opened, phone: typed.phone } : typed
   const refuse = (refusal: PressRefusal) => ({ ok: false, ...refusal, fields }) as const
-  if (isAnothers && bag) {
+  if (isOfAnotherBag && bag) {
     // The page is drawn again, as the page of the bag that the browser holds.
     refresh()
     return refuse(REFUSALS.bag)
