@@ -92,7 +92,7 @@ The refund of the last of what is left says that the early one was for the same 
 
 ## What the shopper reads
 
-- The cancelled email and the order's page say that the refund hasn't started, how much it is and where it goes, for as long as Razorpay hasn't taken it. The view has a field for it, `refund_owed_paise`, from the payments that paid for the order.
+- The cancelled email and the order's page say that the refund hasn't started, how much it is and where it goes, for as long as Razorpay hasn't taken it. The view has a field for it, `refund_owed_paise`, from the payments that paid for the order. Of an order of which some had gone back before it was cancelled, both name that part apart from the rest (ADR 0205).
 - A cash order's money goes back by UPI, and both say so.
 
 ## When Razorpay is busy

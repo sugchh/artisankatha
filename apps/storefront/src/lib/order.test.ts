@@ -474,6 +474,41 @@ describe("totalWords", () => {
       "You paid ₹1,150, and all of it goes back to you by UPI."
     )
   })
+
+  // The store's own (ADR 0205): ₹250 of ₹4,912.63 had gone back before the order was cancelled.
+  it("names what went back earlier and what goes back now, and never that all of it has just started", () => {
+    const refund = (amount: number, started_on: string) => ({
+      amount_paise: amount as never,
+      started_on,
+    })
+    const [first, rest] = [refund(25_000, "2026-10-24"), refund(466_263, "2026-10-31")]
+    const cancelled = (over: Partial<OrderViewDTO>, base = prepaid) =>
+      totalWords({
+        ...base,
+        ...{ stage: "cancelled", refund_earlier_paise: 25_000 as never, refunds: [first] },
+        ...over,
+      })
+    expect(cancelled({ refunds: [first, rest] })).toEqual({
+      label: "Total, cancelled",
+      owed: "We sent back ₹250 earlier. We've started a refund of the other ₹4,662.63, back to the account you paid from. It should reach you within 5 to 7 working days.",
+    })
+    expect(cancelled({ refund_owed_paise: 466_263 as never }).owed).toBe(
+      "We sent back ₹250 earlier. The refund of the other ₹4,662.63 hasn't started yet. It goes to the account you paid from. We'll email you as soon as it has started."
+    )
+    const byUpi = { ...refund(149_900, "2026-10-20"), by_upi: true as const }
+    expect(
+      cancelled({ refunds: [byUpi, first, rest], refund_by_upi_paise: 10_000 as never }).owed
+    ).toBe(
+      "We sent back ₹250 earlier. We've started a refund of ₹4,662.63, back to the account you paid from. It should reach you within 5 to 7 working days. We'll send the other ₹100 to you by UPI."
+    )
+    const all = refund(491_263, "2026-10-24")
+    expect(cancelled({ refunds: [all], refund_earlier_paise: 491_263 as never }).owed).toBe(
+      "We sent back everything you paid, ₹4,912.63, earlier."
+    )
+    expect(cancelled({ refund_owed_paise: 466_263 as never }, codOrderView(null)).owed).toBe(
+      "We sent back ₹250 earlier. The refund of the other ₹4,662.63 hasn't started yet. It goes to you by UPI. We'll email you as soon as it has started."
+    )
+  })
 })
 
 describe("orderSums", () => {

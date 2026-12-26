@@ -23,6 +23,7 @@ import {
   refundsWrittenTwice,
   shortOf,
   standingOf,
+  wentBack,
   type RefundOrder,
   type RefundPayment,
   type RefundRow,
@@ -503,6 +504,26 @@ describe("failedRefunds", () => {
     expect(failedRefunds({ status: "canceled" }, [went], recorded)).toEqual([
       { row: went, left: 50_000 },
     ])
+  })
+})
+
+describe("wentBack", () => {
+  const paid = (refunds: RefundRow[], records: RecordedRefund[]) =>
+    wentBack(order([payment({ refunds, data: { attempt_id: ATTEMPT, refunds: records } })]))
+
+  it("is what a payment gave back, without what is still to go of a refund that Razorpay failed", () => {
+    const rows = [row("ref_A", 500), row("ref_B", 200)]
+    const [failed, stands] = [
+      entry("rfnd_1", "ref_A", 500, "failed"),
+      entry("rfnd_2", "ref_B", 200),
+    ]
+    expect(paid(rows, [stands])).toBe(70_000)
+    expect(paid(rows, [failed, stands])).toBe(20_000)
+    // The dashboard gave a part of it, and then the operator's press sent the rest.
+    const part = entry("rfnd_3", "ref_A", 300, "processed")
+    expect(paid(rows, [failed, stands, part])).toBe(50_000)
+    expect(paid(rows, [failed, stands, part, entry("rfnd_4", "ref_A", 200)])).toBe(70_000)
+    expect(paid(rows.slice(0, 1), [failed])).toBe(0)
   })
 })
 

@@ -44,7 +44,7 @@ import {
 } from "../modules/logistics/shipping"
 import { lastStatusOf, wayBackOf, type WayBack } from "../modules/logistics/tracking"
 import { iso, isoOrNull } from "./dates"
-import { leftOf, leftToRefund, type PaymentMoney } from "./refunds-owed"
+import { givenOf, leftOf, leftToRefund, type PaymentMoney } from "./refunds-owed"
 import { reportFailure } from "./report"
 
 // The order view (ADR 0101): one read of the order through Query, shaped into the shared view that
@@ -361,6 +361,7 @@ function viewOf(
   // paid for online (ADR 0206). Nobody has paid for a cash order's parcel that comes back.
   const goesBack = order.status === "canceled" || (isPaidOnline(order) && way_back !== null)
   const owed = goesBack ? leftToGiveBack(order) : paise(0)
+  const earlier = order.status === "canceled" ? meta?.refund_earlier_paise : undefined
   const awb = fulfilment ? awbOf(fulfilment) : null
   const trackingUrl = fulfilment?.labels?.[0]?.tracking_url ?? null
   const facts: StepFacts = {
@@ -412,6 +413,7 @@ function viewOf(
       ? { number: invoice.number, issued_at: iso(invoice.issued_at), status: invoice.status }
       : null,
     refunds,
+    ...(earlier !== undefined && { refund_earlier_paise: paise(earlier) }),
     ...(owed > 0 && { refund_owed_paise: owed }),
     ...(by_upi !== undefined && { refund_by_upi_paise: by_upi }),
   }
@@ -622,18 +624,29 @@ export function isPaidOnline(
   return payingPayments(order).some(({ provider_id }) => provider_id === RAZORPAY)
 }
 
+/** An order's payments with what each took and gave back, as the two rules below read them. */
+type OrderMoney = PaymentCollections<
+  OrderPayment & PaymentMoney & Readonly<{ provider_id: string }>
+> &
+  OrderOfPayment
+
 /**
- * What an order's payments have still to give back once all of it goes back, the delivery included. What
- * was marked as paid of an order paid online isn't in it: the operator sends that by UPI (ADR 0191).
+ * The payments whose money goes back the way it came. What was marked as paid of an order paid online
+ * isn't one: the operator sends that by UPI (ADR 0191).
  */
-export function leftToGiveBack(
-  order: PaymentCollections<OrderPayment & PaymentMoney & Readonly<{ provider_id: string }>> &
-    OrderOfPayment
-): Paise {
+function givingBack(order: OrderMoney) {
   const online = isPaidOnline(order)
-  return leftToRefund(
-    payingPayments(order).filter((payment) => !online || !isMarkedAsPaid(payment))
-  )
+  return payingPayments(order).filter((payment) => !online || !isMarkedAsPaid(payment))
+}
+
+/** What an order's payments have still to give back once all of it goes back, the delivery included. */
+export function leftToGiveBack(order: OrderMoney): Paise {
+  return leftToRefund(givingBack(order))
+}
+
+/** What the same payments have given back by their rows, with one that the bank then failed (`wentBack`). */
+export function givenBack(order: OrderMoney): Paise {
+  return paise(givingBack(order).reduce((sum, payment) => sum + givenOf(payment), 0))
 }
 
 /**

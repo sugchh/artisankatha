@@ -202,6 +202,20 @@ describe("OrderViewResponse", () => {
     }
   })
 
+  // The store's own (ADR 0205).
+  it("accepts what had gone back before the order was cancelled, and never nought or a fraction of a paisa", () => {
+    const cancelled = { ...view, stage: "cancelled" }
+    expect(OrderViewResponse.parse(cancelled)).not.toHaveProperty("refund_earlier_paise")
+    expect(OrderViewResponse.parse({ ...cancelled, refund_earlier_paise: 25_000 })).toMatchObject({
+      refund_earlier_paise: 25_000,
+    })
+    for (const refund_earlier_paise of [0, -100, 100.5]) {
+      expect(OrderViewResponse.safeParse({ ...cancelled, refund_earlier_paise }).success).toBe(
+        false
+      )
+    }
+  })
+
   // The store's own (ADR 0194).
   it("accepts what an edit changed since the order was paid, and never nought of it", () => {
     for (const name of ["taken_out_paise", "unpaid_paise"]) {
