@@ -33,7 +33,7 @@ Slice 63 in round 3. Until now an order made no email: the shopper read the orde
 
 ## The storefront
 
-- The confirmation page says "We've emailed the details to" the account's email, which breaks rather than widen the notice. The payment-confirming page says the email follows either way and, in its tracker and its order note, where the copy goes. The error page asks a phone "Were you paying?" and points to the email, before anyone pays twice.
+- The confirmation page says "We've emailed the details to" the account's email, which breaks rather than widen the notice. The payment-confirming page says the email follows either way and, in its tracker and its order note, where the copy goes. The error page asks a phone "Were you paying?" and points to the email, before anyone pays twice, and since ADR 0204 a laptop too.
 - Each page reads the address with `readAccountEmail` (`lib/data/account.ts`), from the account read the header already makes in the same render, never from the order's or the cart's own email. A read that fails is reported once, and the pages fall back to the old store's words for no address. A render Next.js stops, such as the static shell's prerender, isn't a failed read: the read hands Next.js's own error back with `unstable_rethrow` before it reports anything.
 
 ## The old tests

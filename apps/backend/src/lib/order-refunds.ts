@@ -1203,9 +1203,12 @@ async function sendAgain(
 ): Promise<RecordedRefund> {
   const receipt = receiptOf(row)
   const recorded = await recordsOf(container, payment.id)
-  // A part of it can have gone back from the dashboard.
+  // A part of it can have gone back from the dashboard, and another by an earlier press.
   const amount = shortOf(row, recorded)
-  const asked = { amount, receipt, notes: {} }
+  const besides = recorded
+    .filter((entry) => entry.receipt === receipt && entry.status !== "failed")
+    .map(({ refund_id }) => refund_id)
+  const asked = { amount, receipt, notes: {}, besides }
   const refund = await refundOnce(api(), razorpayIdOf(payment)!, asked).catch(
     async (error: unknown) => {
       if (codeOf(error) === REFUND_UNANSWERED) {

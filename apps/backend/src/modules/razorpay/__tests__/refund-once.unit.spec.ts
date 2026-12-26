@@ -149,6 +149,19 @@ describe("refundOnce", () => {
     expect(receipts).toEqual(["ref_A_2", "ref_A_3"])
   })
 
+  it("makes the rest of a refund beside a part that its caller knows of, once, though its answer is lost", async () => {
+    const part = refundOf({ id: "rfnd_Part", receipt: "ref_A_2", amount: 20_000 })
+    const { api, receipts } = razorpay(
+      ["takes, and is not heard"],
+      [part, refundOf({ status: "failed" })]
+    )
+    const rest = { ...ask, amount: 30_000, besides: [part.id] }
+    const made = { receipt: "ref_A_3", amount: 30_000 }
+    expect(await refundOnce(api, PAYMENT, rest)).toMatchObject(made)
+    expect(await refundOnce(api, PAYMENT, rest)).toMatchObject(made)
+    expect(receipts).toEqual(["ref_A_3"])
+  })
+
   it("asks its caller before it makes one, with what Razorpay holds, and makes none when the caller says no", async () => {
     const other = refundOf({ id: "rfnd_Other", receipt: null })
     const { api, receipts } = razorpay(["takes"], [other])

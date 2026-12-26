@@ -13,6 +13,7 @@ import {
   useTransition,
   type FormEvent,
   type ReactNode,
+  type SyntheticEvent,
 } from "react"
 
 import { AddressFields, PIN_PATTERN } from "@/components/commerce/address-fields"
@@ -138,8 +139,7 @@ const WORDS = {
 } as const
 type Step = keyof typeof WORDS
 
-// Each of these brings the shopper back from the window, so the focus goes to the button, and its
-// words, which stand under the button, come into view with it (ADR 0194).
+// Each of these brings the shopper back from the window, so the focus goes to the button (ADR 0194).
 const BACK: readonly Step[] = ["closed", "blocked", "changed"]
 // What these say holds only while the hold runs: once it has run out, the dialog says what happened.
 const WHILE_HELD: readonly Step[] = ["opening", "paying", "closed"]
@@ -364,8 +364,21 @@ export function CheckoutForm({
   // The payment-confirming page of the attempt whose payment the window handed back.
   const confirmingPage = confirming && started ? confirmingPagePath(started.attempt.id) : null
   useFocusOnAnswer(summary, listed)
-  // A press that left no way to pay took its button away, so the focus goes to why.
-  useFocusOnAnswer(closedWords, noWayToPay || labels === null ? refused : null)
+  // A press that left no way to pay took its button away, so the focus goes to why, as the press's answer:
+  // with the refusal, or with the lookup after it, unless the shopper has gone on in the form by then. From
+  // there on the reasons can come and go, as with another PIN code, and the focus is the shopper's.
+  const isClosed = noWayToPay || labels === null
+  // A refusal whose place the reasons took. It stands under the button again once another PIN code is typed,
+  // and is no new answer then, so neither the page nor the focus goes to it.
+  const [replaced, setReplaced] = useState<Refused | null>(null)
+  if (refused && isClosed && replaced !== refused) setReplaced(refused)
+  const wentOn = useRef(false)
+  const lastAnswered = useRef<Refused | null>(null)
+  useEffect(() => {
+    const isAnswer = refused !== lastAnswered.current
+    lastAnswered.current = refused
+    if (refused && isClosed && (isAnswer || !wentOn.current)) closedWords.current?.focus()
+  }, [isClosed, refused])
 
   // The page is drawn again after a refused press, but what it knows of cash is as old as the PIN code's
   // lookup. While cash is the only way left, the lookup runs again, so a page that the press left with no way
@@ -386,12 +399,12 @@ export function CheckoutForm({
       answer,
       sections: new Set([...heldFor(previous, answer), ...opened]),
     }))
-  // An accepted press folds nothing until its payment window is open, so the page moves under it.
+  // An accepted press folds nothing until its payment window is open, so the page moves under it. A
+  // section that the press found folded stays so, and the words under Pay stay in view.
   const windowOpening = started !== null && !paying && step === "opening"
   const pinServed = view.answer !== null && !view.unserved
   const opens = (section: Section) =>
-    windowOpening ||
-    heldNow.has(section) ||
+    (windowOpening ? held.sections : heldNow).has(section) ||
     SECTIONS[section].fields.some((name) => refused?.errors?.[name]) ||
     (refused !== null && SECTIONS[section].refusals.includes(refused.code)) ||
     (SECTIONS[section].waitsForPin && !pinServed)
@@ -402,10 +415,20 @@ export function CheckoutForm({
   }
 
   useEffect(() => {
-    if (!BACK.includes(step)) return
-    button.current?.focus()
-    outcome.current?.scrollIntoView({ block: "nearest" })
+    if (BACK.includes(step)) button.current?.focus()
   }, [step])
+
+  const said = step === "blocked" && !cashOffered ? `${BLOCKED}.` : WORDS[step]
+  const words =
+    (paying || started) && !(paymentHold.lapsed && WHILE_HELD.includes(step)) ? said : null
+  // What stands under the button comes into view as it appears, since on a phone the button can be at the
+  // foot of the screen (ADR 0204), and again once the press is accepted, as the hold bar takes its place at
+  // the top of the page. The page moves in one step, which is no motion, and the focus stays.
+  const outcomeNow = failure ?? (words ? step : null)
+  useEffect(() => {
+    if (outcomeNow === null || outcomeNow === replaced) return
+    outcome.current?.scrollIntoView({ block: "nearest" })
+  }, [outcomeNow, replaced, started])
 
   // The payment-confirming page takes over a payment the store hasn't confirmed: as soon as the
   // confirm says so, and after the wait while the confirm is still out.
@@ -496,6 +519,14 @@ export function CheckoutForm({
   }, [started])
 
   /**
+   * The shopper changed a field, or the focus moved in the form. The words of a press's answer take it by
+   * themselves, so those under the button don't count.
+   */
+  function goOn(event: SyntheticEvent<HTMLFormElement>) {
+    if (!outcome.current?.contains(event.target as Node)) wentOn.current = true
+  }
+
+  /**
    * The press of the button, or Enter in a field. Paying online fetches Razorpay's script while the
    * server works. Pay turned off asks nothing.
    */
@@ -504,6 +535,7 @@ export function CheckoutForm({
       event.preventDefault()
       return
     }
+    wentOn.current = false
     // What the press finds open stays open, unless its answer accepts it.
     hold(...SECTION_NAMES.filter((section) => cards[section] === null))
     const online = way === "razorpay"
@@ -511,9 +543,6 @@ export function CheckoutForm({
     setStep(online ? "opening" : "ready")
   }
 
-  const said = step === "blocked" && !cashOffered ? `${BLOCKED}.` : WORDS[step]
-  const words =
-    (paying || started) && !(paymentHold.lapsed && WHILE_HELD.includes(step)) ? said : null
   // The chosen way to pay decides which of the two the button says.
   const label = labels ? (
     <>
@@ -526,6 +555,8 @@ export function CheckoutForm({
       ref={form}
       action={payAction}
       onSubmit={submit}
+      onFocus={goOn}
+      onChange={goOn}
       // The server says what is wrong with each field, in the store's words.
       noValidate
       aria-labelledby="checkout-heading"
@@ -723,7 +754,7 @@ export function CheckoutForm({
               className="mt-4 scroll-mb-4 empty:mt-0"
             >
               {failure ? (
-                <ActionFailure failure={failure} />
+                <ActionFailure failure={failure} background={failure === replaced} />
               ) : words && step === "changed" ? (
                 // Money is going back: a warning, as a changed bag's notice is.
                 <Notice kind="warning" role={undefined}>

@@ -44,11 +44,12 @@ describe("a route's error page", () => {
     expect(routeError.match(/bg-haldi /g)).toHaveLength(1)
   })
 
-  it("asks a phone whether the shopper was paying and points to the email (board 6.26)", () => {
+  it("asks at every width whether the shopper was paying and points to the email (board 6.26, ADR 0204)", () => {
     expect(text(routeError)).toContain(
       "Were you paying? Check your email before you pay again. If your payment reached us, we'll email you about it."
     )
-    expect(routeError).toMatch(/<div class="[^"]*md:hidden[^"]*"><div data-slot="notice"/)
+    const [, notice] = /<div class="([^"]*)"><div data-slot="notice"/.exec(routeError)!
+    expect(notice).not.toContain("hidden")
   })
 
   it("gives the hours someone answers from the business record, and Help", async () => {
