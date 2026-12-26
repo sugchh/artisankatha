@@ -26,6 +26,7 @@ import {
   openedCheckouts,
   payAtFake,
   payHeldCheckout,
+  razorpayReads,
   signedFieldsOf,
 } from "./fakes"
 import {
@@ -133,19 +134,6 @@ async function confirmOnBackend(
     { headers: await shopperHeaders(context), data: fields }
   )
   expect(confirmed.ok(), await confirmed.text()).toBe(true)
-}
-
-/**
- * Razorpay down for the order's payments once `after` more reads of them were answered, slower than the
- * checkout may wait, or back up (the fake's outage control).
- */
-async function razorpayReads(orderId: string, reads: "down" | "slow" | "up", after = 0) {
-  const response = await fetch(`${RAZORPAY_FAKE}/_fake/orders/${orderId}/outage`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ reads, after }),
-  })
-  expect(response.ok).toBe(true)
 }
 
 /** The payment-confirming state the page went to for the attempt, never an error; answers the attempt's id. */

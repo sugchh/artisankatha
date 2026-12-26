@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { clearCartId, readSessionToken } from "@/lib/medusa/cookies"
 import { reportFailure } from "@/lib/report"
 
-import { finishPayment } from "./checkout"
+import { finishPayment, lookForPayment } from "./checkout"
 
 // After Razorpay's window: the press that confirms the payment through its attempt (ADR 0137). The
 // backend settles it into the order on time, or late with the pieces still free; a payment it can't
@@ -183,6 +183,48 @@ describe("finishPayment", () => {
       [ATTEMPT_ID, { ...CLAIM, razorpay_order_id: undefined }],
     ] as const) {
       expect(await finishPayment(id, claim)).toBe("unconfirmed")
+    }
+    expect(client.fetch).not.toHaveBeenCalled()
+  })
+})
+
+// The checkout's ask once its payment window is gone (ADR 0203). closed-window.spec.ts has it in a browser.
+// Here are the answers that no fake there gives.
+describe("lookForPayment", () => {
+  const PENDING = `NEXT_REDIRECT;/order/confirmed/pending?attempt=${ATTEMPT_ID}`
+  const REPLACED = { ...attempt, status: "expired", end_reason: "superseded", order: null }
+
+  it("leaves a payment that goes back for the store's own reason to the payment-confirming page, which says so", async () => {
+    for (const refund_reason of ["unavailable", "order_not_made"]) {
+      client.fetch.mockResolvedValue({ ...attempt, status: "refunded", refund_reason, order: null })
+      await expect(lookForPayment(ATTEMPT_ID)).rejects.toThrow(PENDING)
+    }
+  })
+
+  it("asks what became of the bag once another press took the attempt's place, and says nothing of it when that read fails", async () => {
+    const refused = new FetchError("Service Unavailable", "Service Unavailable", 503)
+    client.fetch.mockResolvedValueOnce(REPLACED).mockRejectedValueOnce(refused)
+    expect(await lookForPayment(ATTEMPT_ID)).toBe("unknown")
+    expect(client.fetch.mock.lastCall![0]).toBe(`/store/carts/${attempt.cart_id}/order`)
+    expect(reportFailure).toHaveBeenCalledWith("checkout_confirm_failed", refused)
+
+    client.fetch.mockResolvedValueOnce(REPLACED).mockResolvedValueOnce({ order: null })
+    expect(await lookForPayment(ATTEMPT_ID)).toBe("unpaid")
+  })
+
+  it("can't say when the store fails or refuses to answer, and reports only the store's own fault", async () => {
+    client.fetch.mockRejectedValue(new FetchError("Unauthorized", "Unauthorized", 401))
+    expect(await lookForPayment(ATTEMPT_ID)).toBe("unknown")
+    expect(reportFailure).not.toHaveBeenCalled()
+
+    client.fetch.mockRejectedValue(new TypeError("fetch failed"))
+    expect(await lookForPayment(ATTEMPT_ID)).toBe("unknown")
+    expect(reportFailure).toHaveBeenCalledTimes(1)
+  })
+
+  it("asks the backend nothing for an id that can't be an attempt's", async () => {
+    for (const id of ["pa_1/../confirm", { id: ATTEMPT_ID }, undefined]) {
+      expect(await lookForPayment(id)).toBe("unknown")
     }
     expect(client.fetch).not.toHaveBeenCalled()
   })

@@ -278,7 +278,7 @@ test("signed in, checkout shows the account's contact and saved addresses, copie
   // Its answer opens Checkout, which closes unpaid; the form then takes the answer's fields.
   await expect.poll(async () => (await openedCheckouts(page)).length).toBe(1)
   await expect(
-    main.getByText("You closed the payment window, so nothing is ordered.")
+    main.getByText("You closed the payment window. If you haven't paid in another tab,")
   ).toBeVisible()
   const copied = await cartAddress()
   expect(copied.shipping_address.address_1).toBe("Flat 4B, Rosewood Apartments")

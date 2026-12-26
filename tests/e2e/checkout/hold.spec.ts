@@ -49,7 +49,8 @@ const ROOT = path.resolve(__dirname, "../../..")
 const run = promisify(execFile)
 
 /** What a closed window leaves under Pay. */
-const CLOSED = "You closed the payment window, so nothing is ordered. Press Pay to open it again."
+const CLOSED =
+  "You closed the payment window. If you haven't paid in another tab, press Pay to open it again."
 
 /** The seconds the hold bar's count shows. */
 async function holdSecondsShown(page: Page) {
