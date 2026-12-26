@@ -40,6 +40,7 @@ Medusa hides the refund that Cancel order asked for, also when Razorpay took it 
 The provider sends nothing under the receipt of a refund that the payment's data has as failed. It is asked only so that Medusa writes that refund down, and the press goes past it.
 
 - `refunds.spec.ts` has it on the booted backend: asked for by Cancel order, by the job and by a press, on an order that stands and on a cancelled one, beside the rest of the money and a part from the dashboard, and beside a refund that never reached Razorpay, which the job sends. The unit cases of `failedUnheard` and of the provider have the edges. No old case changed.
+- Tried in Razorpay's Test Mode on 26 December 2026, with the answers cut on their way to the store and the list saying of two refunds that they failed. The job told of ₹3 of an order that stands and of all of a cancelled one, and sent neither. The refund of another cancelled order, which had never reached Razorpay, went by itself. Send it again then sent the ₹3, under the receipt with `_2`.
 - Rejected: its row waits until the press. The money would read as still owed, so the job's sending, Refund and the order's page would each have to know better.
 
 ### Tests
