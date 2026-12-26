@@ -1303,6 +1303,18 @@ medusaIntegrationTestRunner({
           )
         })
 
+        it("tells a shopper who paid in cash what went by UPI earlier, and what still comes that way", async () => {
+          const order = await cashOrder()
+          const note = "AXIS123456789012"
+          expect(await refund(order, 250, { note })).toEqual({ status: 200, said: "" })
+          expect(await cancel(order)).toEqual({ status: 200, said: "" })
+          await eventsHaveRun()
+          expect(await cancelledEmail(order)).toContain(
+            "We sent back ₹250 earlier. The refund of the other ₹1,348 hasn't started yet. It goes to you by UPI."
+          )
+          expect(await told(order)).toEqual({ earlier: 250, owed: 1348 })
+        })
+
         it("isn't told apart on one with no earlier refund, nor on one that was cancelled before the store kept it, whose email still goes in the words of then", async () => {
           const STARTED =
             /We've started a refund of everything you paid, ₹1,598, back to the account/
