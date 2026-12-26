@@ -31,7 +31,7 @@ import { googleAccount, googleCode, reachGoogleFake, type GoogleFake } from "../
 import { orderPlacer, recordedCaptures, shipOrder, type OrderPlacer } from "../helpers/orders"
 import { standInRazorpay } from "../helpers/razorpay"
 import { recordSentry } from "../helpers/sentry"
-import { eventually, orderLinkTokenIn, sentWith } from "../helpers/ses"
+import { eventually, orderLinkTokenIn, resetTokenIn, sentWith } from "../helpers/ses"
 import { courierScan, standInShiprocket } from "../helpers/shiprocket"
 import { accountHolder, clientIp } from "../helpers/shopper"
 
@@ -491,6 +491,31 @@ medusaIntegrationTestRunner({
           "select user_metadata ->> 'email' as email from provider_identity where provider = 'google'"
         )
         expect(rows).toEqual([{ email: another }])
+      })
+
+      it("ends a password link that waits in the inbox, also once the same email has registered again", async () => {
+        const who = newShopper()
+        const { id } = await open(who)
+        const forgot = "/auth/customer/emailpass/reset-password"
+        const from = { [CLIENT_IP_HEADER]: clientIp(), [TURNSTILE_TOKEN_HEADER]: "any" }
+        await api.post(forgot, { identifier: who.email }, { headers: from })
+        const link = {
+          headers: { ...from, authorization: `Bearer ${await resetTokenIn(who.email)}` },
+          validateStatus: () => true,
+        }
+        expect((await api.get(forgot, link)).data).toEqual({ link: "live" })
+
+        expect((await close(id)).status).toBe(200)
+
+        expect(await tablesWith(everythingOf(who))).toEqual([])
+        const saved = { password: "brass-kettle-monsoon" }
+        const answers = async () => [
+          (await api.get(forgot, link)).status,
+          (await api.post("/auth/customer/emailpass/update", saved, link)).status,
+        ]
+        expect(await answers()).toEqual([401, 401])
+        await accountHolder(api, storefront, who.email)
+        expect(await answers()).toEqual([401, 401])
       })
 
       it("leaves a sign-in that an Admin user has as well to that user, and ends the shopper's", async () => {
