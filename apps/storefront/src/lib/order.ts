@@ -199,6 +199,19 @@ export function orderLead(order: OrderViewDTO): string {
   return `${piecesAndTotal(order)}, ${PAID_WORDS[order.payment_method]}${arrives}.`
 }
 
+/** How long the empty bag names the shopper's last order, from when it was placed (ADR 0203). */
+const LAST_ORDER_MS = 24 * 60 * 60 * 1000
+
+/**
+ * What the empty bag says of the shopper's last order, or null once its day is over, and for an order that
+ * won't reach its shopper, whose own page and emails say what became of it.
+ */
+export function lastOrderSentence(order: OrderViewDTO, now: Date): string | null {
+  const isOver = now.getTime() - Date.parse(order.placed_at) >= LAST_ORDER_MS
+  if (isOver || wontArrive(order.stage)) return null
+  return `Your last order, ${orderNumber(order.display_id)}, is placed.`
+}
+
 /** The cash-on-delivery panel under the head. */
 export type CodCallout = Readonly<{ confirmed: boolean; title: string; body: string }>
 

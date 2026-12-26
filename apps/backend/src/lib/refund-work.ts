@@ -357,7 +357,10 @@ export function largerByHand(
  * What went back from Razorpay's dashboard since a refund was asked for in Admin, in paise. Any of it
  * may have been made in that one's place, when nobody knew what had become of it.
  */
-export function madeByHandSince(asked: RefundRow, rows: readonly RefundRow[]): Paise[] {
+export function madeByHandSince(
+  asked: Pick<RefundRow, "created_at">,
+  rows: readonly RefundRow[]
+): Paise[] {
   return rows
     .filter((row) => isRefundId(receiptOf(row)))
     .filter(({ created_at }) => time(created_at) > time(asked.created_at))
@@ -370,6 +373,33 @@ export function neverSeen(rows: readonly RefundRow[], rupees: unknown): RefundRo
     .filter((row) => row.deleted_at && !succeeded(row) && !isRefundId(receiptOf(row)))
     .filter((row) => amountOf(row) === amountOf({ amount: rupees }))
     .sort((a, b) => time(b.created_at) - time(a.created_at))[0]
+}
+
+/** A refund that never reached Razorpay, as the list of those that wait for the operator has it (ADR 0200). */
+export type UnsentRefund = Readonly<{
+  receipt: string
+  amount_paise: number
+  /** When it was asked for. */
+  asked_at: Instant
+}>
+
+/**
+ * Whether a refund that never reached Razorpay still waits for the operator. It doesn't once it was asked for
+ * again, once another of its amount went after it, or once the payment has nothing left to give back. All
+ * that a cancelled order has left goes back by itself.
+ */
+export function isStillUnsent(
+  order: Pick<RefundOrder, "status">,
+  payment: Pick<RefundPayment, "captures" | "refunds">,
+  { receipt, amount_paise, asked_at }: UnsentRefund
+): boolean {
+  if (isCancelled(order) || leftOf(payment) < LEAST_REFUND_PAISE) return false
+  return !present(payment.refunds).some(
+    (row) =>
+      !row.deleted_at &&
+      (receiptOf(row) === receipt ||
+        (succeeded(row) && amountOf(row) === amount_paise && time(row.created_at) > time(asked_at)))
+  )
 }
 
 /** What is still to go of a refund that Razorpay failed, by what the payment's data records of it. */
@@ -387,6 +417,12 @@ export function shortOf(row: RefundRow, recorded: readonly RecordedRefund[]): Pa
 const isBounced = (row: RefundRow, recorded: readonly RecordedRefund[]): boolean =>
   recorded.some(({ receipt }) => receipt === receiptOf(row)) &&
   shortOf(row, recorded) >= LEAST_REFUND_PAISE
+
+/** Razorpay's id of the refund that failed last of those under a row's receipt. */
+export const failureOf = (row: RefundRow, recorded: readonly RecordedRefund[]): string =>
+  recorded
+    .filter(({ receipt, status }) => receipt === receiptOf(row) && status === "failed")
+    .at(-1)!.refund_id
 
 /** A refund that Razorpay took and then failed. It goes again at the operator's press alone (ADR 0199). */
 export type FailedRefund = Readonly<{
@@ -598,6 +634,8 @@ export const REFUND_LOOK_BACK_MS = 30 * DAY_MS
 const HOURLY_FOR_MS = 3 * DAY_MS
 /** A run can start a moment sooner after its five minutes than the one before it (follow-ups.ts). */
 const SLACK_MS = 2 * MINUTE_MS
+/** How long after the operator was told of a refund that waits they are told again. */
+export const TOLD_EVERY_MS = DAY_MS - SLACK_MS
 
 const time = (at: Instant) => new Date(at).getTime()
 
@@ -651,6 +689,26 @@ export function refundsToFinish(
     )
     .map(({ id }) => id)
     .sort((a, b) => last(a) - last(b))
+}
+
+/**
+ * The orders of the refunds that wait for the operator which this run looks at, to tell of them again (ADR
+ * 0200). It has no end, unlike the job's other looks.
+ */
+export function ordersToTellOf(
+  waiting: readonly Readonly<{ order_id: string; told_at?: Instant | null }>[],
+  looked: ReadonlyMap<string, Date>,
+  now: Date
+): string[] {
+  const at = now.getTime()
+  return waiting
+    .filter(({ order_id, told_at }) => {
+      const due = told_at ? time(told_at) + TOLD_EVERY_MS : 0
+      const last = looked.get(order_id)?.getTime() ?? 0
+      // A look since it was due told of nothing, as when Razorpay was away. It waits an hour.
+      return at >= due && (last < due || at - last >= HOUR_MS - SLACK_MS)
+    })
+    .map(({ order_id }) => order_id)
 }
 
 /** What a payment of a cancelled order still has to give back, exactly as Medusa counts it, in rupees. */

@@ -3,11 +3,14 @@ import type { RecordedRefund } from "../../modules/razorpay/payments"
 import {
   creditedTwice,
   failedRefunds,
+  failureOf,
   heldFor,
   largerByHand,
   failedUnheard,
   madeByHandSince,
+  isStillUnsent,
   neverSeen,
+  ordersToTellOf,
   isSettledReturn,
   offerOf,
   owedNow,
@@ -499,6 +502,76 @@ describe("failedRefunds", () => {
     expect(failedRefunds({ status: "canceled" }, [went], recorded)).toEqual([
       { row: went, left: 50_000 },
     ])
+  })
+})
+
+describe("failureOf", () => {
+  it("is the refund at Razorpay that failed last under the row's receipt, whatever the dashboard gave after it", () => {
+    const recorded = [
+      entry("rfnd_1", "ref_A", 500, "failed"),
+      entry("rfnd_2", "ref_B", 500, "failed"),
+      entry("rfnd_3", "ref_A", 500, "failed"),
+      entry("rfnd_4", "ref_A", 200, "processed"),
+    ]
+    expect(failureOf(row("ref_A", 500), recorded)).toBe("rfnd_3")
+  })
+})
+
+describe("isStillUnsent", () => {
+  const STANDS = { status: "pending" }
+  const unsent = { receipt: "ref_A", amount_paise: 50_000, asked_at: DAY }
+  const after = at("21T09:01")
+  const waits = (...refunds: RefundRow[]) => isStillUnsent(STANDS, payment({ refunds }), unsent)
+
+  it("is so until a refund of its amount goes after it, whoever makes that", () => {
+    expect(waits()).toBe(true)
+    expect(waits(row("ref_B", 500, { created_at: after }))).toBe(false)
+    // One that went before it, one of another amount, and one that didn't go.
+    expect(waits(row("ref_B", 500, { created_at: PLACED }))).toBe(true)
+    expect(waits(row("ref_B", 499.99, { created_at: after }))).toBe(true)
+    const refused = { status: "failed", deleted_at: after, created_at: after }
+    expect(waits(row("ref_B", 500, refused))).toBe(true)
+    expect(waits(row("ref_B", 500, { status: "pending", created_at: after }))).toBe(true)
+  })
+
+  it("isn't so once it was asked for again under its receipt, while nobody knows what became of it too", () => {
+    const again = { idempotency_key: "ref_A", created_at: after }
+    expect(waits(row("ref_B", 500, again))).toBe(false)
+    expect(waits(row("ref_B", 500, { ...again, status: "pending" }))).toBe(false)
+    const refused = { ...again, status: "failed", deleted_at: after }
+    expect(waits(row("ref_B", 500, refused))).toBe(true)
+  })
+
+  it("isn't so of a cancelled order, or once less is left than Razorpay refunds", () => {
+    expect(isStillUnsent({ status: "canceled" }, payment(), unsent)).toBe(false)
+    expect(waits(row("ref_B", 1597.5, { created_at: after }))).toBe(false)
+    expect(waits(row("ref_B", 1597, { created_at: after }))).toBe(true)
+  })
+})
+
+describe("ordersToTellOf", () => {
+  const DUE = at("22T09:00")
+  const told = (told_at: Date | null, looked: Date | null, now: Date) =>
+    ordersToTellOf(
+      [{ order_id: "order_1", told_at }],
+      new Map(looked ? [["order_1", looked]] : []),
+      now
+    )
+
+  it("has one that was told a day ago, and one that never was, however long the refund is there", () => {
+    expect(told(DAY, DAY, at("22T08:57"))).toEqual([])
+    // A run can start a moment sooner than a day after the last.
+    expect(told(DAY, DAY, at("22T08:58"))).toEqual(["order_1"])
+    expect(told(DAY, null, at("31T09:00"))).toEqual(["order_1"])
+    expect(told(null, null, DAY)).toEqual(["order_1"])
+  })
+
+  it("leaves one for an hour after a look that told nothing though it was due", () => {
+    expect(told(DAY, DUE, at("22T09:05"))).toEqual([])
+    expect(told(DAY, DUE, at("22T10:00"))).toEqual(["order_1"])
+    expect(told(null, DAY, at("21T09:05"))).toEqual([])
+    // A look from before it was due was at something else.
+    expect(told(DAY, at("22T08:30"), DUE)).toEqual(["order_1"])
   })
 })
 

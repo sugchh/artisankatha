@@ -262,6 +262,10 @@ _Avoid_: Cart item
 What names an order to its buyer: `AK-` and the number Medusa gave the order, as AK-1042. Orders count from AK-1001, and a number can be skipped. The store's pages, its emails, the tax documents and the GST register write it so. Admin and the operator's scripts write the same number as #1042. In code it is `orderNumber`, made from `display_id` (ADR 0163).
 _Avoid_: Order id (Medusa's own `order_…`), order reference (Shiprocket's, which ends in -2 for a parcel booked again), display id in copy
 
+**Last order**:
+The order that the bag a browser still names became. The empty bag names it to its shopper for a day after it was placed (ADR 0203).
+_Avoid_: Recent order, previous order
+
 **Order summary**:
 The rows that sum an order: the subtotal of its pieces, a discount, delivery, and the total. They always add up to the total, which is what the shopper was charged. An order that was edited since has one row more: "Pieces taken out", what was paid for pieces that are no longer in it, or "Not paid yet", what an added piece still costs (ADR 0194).
 _Avoid_: Cart totals, price breakdown
@@ -294,6 +298,10 @@ _Avoid_: Ban, block, fraud check, rate limit (that counts tries, whoever makes t
 Where an account's own email arrives, which the payment limits take for one shopper: the email in lower case, without the part from the first `+` on, and at Gmail, whose other name is googlemail.com, without its dots. It is worked out each time and stored nowhere. Signing in and every email go by the address as the shopper gave it (ADR 0210).
 _Avoid_: Email address (one mailbox can have several), inbox, duplicate account, linked account
 
+**Waiting refund**:
+An order's refund that didn't go and that only the operator's press sends: one pressed in Admin that never reached Razorpay, or one that Razorpay took and the shopper's bank then failed. Order operations lists it, and Sentry tells of it each day until it has gone or the operator dismisses it. The first kind is over with its order's cancellation too. In code it is a `waiting_refund` row (ADR 0200).
+_Avoid_: Pending refund (Medusa's own, of which nobody knows yet whether it went), refused refund (Razorpay said no, and nothing waits), refund owed
+
 **Cash order on its way**:
 A cash order that is placed and neither delivered, back at the warehouse nor cancelled, whether its parcel has left or not.
 _Avoid_: Open order, pending order, unpaid order
@@ -315,7 +323,7 @@ The store's own job, every two minutes, that finishes what the shopper's browser
 _Avoid_: Cron, payment sync, payment scan
 
 **Follow-up job**:
-The store's own job, every five minutes, that does the follow-ups an order is still owed, for 3 days after each thing that happened to it. It reports a half-made order and repairs none (ADR 0164). It also looks after an order's refunds, for 30 days: it gives back what a cancelled order kept (ADR 0191), and tells the operator once a day of a refund that Razorpay took and then failed, which goes again at their press alone (ADR 0199). It tells the operator once a day of an order whose parcel is back and whose money isn't, for as long as that is so (ADR 0206). The reconciler is another job: it finishes payments, an order that a dead backend was making among them, and this one what comes after them.
+The store's own job, every five minutes, that does the follow-ups an order is still owed, for 3 days after each thing that happened to it. It reports a half-made order and repairs none (ADR 0164). It also looks after an order's refunds, for 30 days, and gives back what a cancelled order kept (ADR 0191). It tells the operator once a day, for as long as it is so, of each waiting refund (ADR 0200), and of an order whose parcel is back and whose money isn't (ADR 0206). The reconciler is another job: it finishes payments, an order that a dead backend was making among them, and this one what comes after them.
 _Avoid_: Cron, email retry, sweeper
 
 **Half-made order**:
