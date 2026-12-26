@@ -244,7 +244,7 @@ test("an answer comes into view in one step for a shopper who asks for less moti
   expect(await places()).toHaveLength(2)
 })
 
-test("a refusal that another PIN code hid and brought back leaves the page where the shopper has it", async ({
+test("a PIN code that closes the last way to pay after a refused press, and one that opens it again, leave the page and the focus where the shopper has them", async ({
   page,
 }) => {
   await installCheckoutFakes(page.context(), "dismiss")
@@ -264,11 +264,16 @@ test("a refusal that another PIN code hid and brought back leaves the page where
 
   await main.getByRole("button", { name: "Change delivery address" }).click()
   const pinCode = main.getByLabel("PIN code")
-  await pinCode.fill(GUWAHATI.postal_code)
-  await expect(placeOrder(page)).toHaveCount(0)
-  await pinCode.scrollIntoViewIfNeeded()
+  await pinCode.focus()
   const places = await notePlaces(page)
+  await pinCode.fill(GUWAHATI.postal_code)
+  await expect(main.getByText(/Cash on delivery isn't available at this PIN code\.$/)).toBeVisible()
+  await expect(placeOrder(page)).toHaveCount(0)
+  expect(await places()).toHaveLength(1)
+  await expect(pinCode).toBeFocused()
+  // The refusal stands under the button again.
   await pinCode.fill(KOLKATA.postal_code)
   await expect(words).toBeVisible()
   expect(await places()).toHaveLength(1)
+  await expect(pinCode).toBeFocused()
 })
