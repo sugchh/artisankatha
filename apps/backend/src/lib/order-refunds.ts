@@ -49,6 +49,7 @@ import { forgetCancelling, isCancelling, noteCancelling, noteGivenUp } from "./c
 import { now } from "./clock"
 import { unfinishedBooking, withdrawBooking } from "./courier-booking"
 import { causeOf } from "./errors"
+import { tellAgain, tellOfFailed } from "./failed-refunds"
 import { assertHeld, isGivenUp, isHeld } from "./lease"
 import { isUnderWay, workUnderLock, type LockedRun } from "./locks"
 import { closeEmptyReceive, openChanges } from "./open-changes"
@@ -60,9 +61,9 @@ import {
   ANSWER_WITHIN_MS,
   OWED_FIELDS,
   creditedTwice,
+  failedRefunds,
   isCancelled,
   isMarkedAsPaid,
-  largerByHand,
   madeByHandSince,
   shortOf,
   heldFor,
@@ -78,6 +79,7 @@ import {
   neverSeen,
   standingOf,
   unsentByHand,
+  type FailedRefund,
   type Offer,
   type RefundOrder,
   type RefundPayment,
@@ -137,8 +139,8 @@ function paymentModule(container: MedusaContainer): PaymentRows {
 const refusal = (words: string) => new MedusaError(MedusaError.Types.NOT_ALLOWED, words)
 const rupees = (amount: number) => formatINR(toPaise(amount))
 
-const UNKNOWN = (amount: number) =>
-  `, so nobody knows yet whether the ${rupees(amount)} went. The order lists it meanwhile. The store finds out by itself, usually within 15 minutes, and Sentry tells you if it didn't go. Pressing Refund again for the same amount is safe, but don't make it in Razorpay's dashboard as well.`
+const UNKNOWN = (amount: number, again = "Pressing Refund again for the same amount") =>
+  `, so nobody knows yet whether the ${rupees(amount)} went. The order lists it meanwhile. The store finds out by itself, usually within 15 minutes, and Sentry tells you if it didn't go. ${again} is safe, but don't make it in Razorpay's dashboard as well.`
 
 const ASKED_FIRST = (amount: number) =>
   `The store asks for a refund reason before it sends another ${rupees(amount)}.`
@@ -150,6 +152,9 @@ const beside = (amounts: readonly number[], yours: number) =>
   )
     ? ASKED_FIRST(yours)
     : "Press Refund again if you still want to send yours."
+
+const WENT_AFTER_ALL = (amount: number) =>
+  `The ${rupees(amount)} refund that hadn't gone through went after all, and the order shows it. Nothing was sent now.`
 
 /** A refund that went, by its amount and by when Razorpay made it, once a look has read that. */
 const wentOf = ({ amount, created_at }: RecordedRefund) => {
@@ -177,17 +182,25 @@ const WORDS = {
     `Nobody knows yet whether the ${rupees(amount)} refund of a moment ago went, so nothing was sent now. Try again in 10 minutes.`,
   found: (amounts: readonly number[], yours: number) =>
     `Nothing was sent now. Razorpay already held a refund of ${amounts.map(rupees).join(" and one of ")} that the store didn't know of, and the order shows it now. ${beside(amounts, yours)}`,
-  untold: (amounts: readonly number[], yours: number) =>
-    `Nothing was sent now. ${amounts.map(rupees).join(" and ")} of this payment went back already, and you may not have read so yet: the order shows it. Reload the order. ${beside(amounts, yours)}`,
+  untold: (amounts: readonly number[], goOn: string) =>
+    `Nothing was sent now. ${amounts.map(rupees).join(" and ")} of this payment went back already, and you may not have read so yet: the order shows it. Reload the order. ${goOn}`,
   sentFailed: (amount: number) =>
     `Razorpay had failed the ${rupees(amount)} refund that the order shows already, so this press sent that one again, and no other.`,
+  failedAtOnce: (amount: number) =>
+    `Razorpay failed the ${rupees(amount)} refund again as soon as it was sent, so nothing went. Its dashboard may say why.`,
   givenUp:
     "The database or a service stopped answering in the middle of this, so it was given up. Reload the order and look at its refunds under Payments before you press again.",
   /** Said after any of the three below. */
   failedBefore: (amounts: readonly number[]) =>
     ` The ${amounts.map(rupees).join(" and the ")} ${amounts.length > 1 ? "are" : "is"} what Razorpay had failed before, and no new refund${amounts.length > 1 ? "s" : ""}.`,
   wentAfterAll: (amount: number) =>
-    `The ${rupees(amount)} refund that hadn't gone through went after all, and the order shows it. Nothing was sent now. Reload the order. ${ASKED_FIRST(amount)}`,
+    `${WENT_AFTER_ALL(amount)} Reload the order. ${ASKED_FIRST(amount)}`,
+  /** The three below are Send it again's. */
+  goneAlready: WENT_AFTER_ALL,
+  stillToGo: (amount: number) =>
+    `Press Send it again once more if the ${rupees(amount)} is still to go.`,
+  unansweredAgain: (amount: number) =>
+    `Razorpay gave no clear answer${UNKNOWN(amount, "Pressing Send it again once more")}`,
   notWritten: (amount: number) =>
     `The ${rupees(amount)} went, but the store couldn't write it on the order. It tries again by itself. Don't press Refund again.`,
   cancelled: (left: number, byHand: Paise) => {
@@ -359,25 +372,81 @@ export async function pressRefund(
     await answer()
     return
   }
-  let answered = false
+  await answered(container, orderId, paymentId, answer, (telling) =>
+    refundUnderLock(container, orderId, paymentId, press, pressedAt, telling)
+  )
+}
+
+/**
+ * Order operations' Send it again, on a refund that Razorpay took and then failed (ADR 0199): it goes
+ * once, whatever part of it is still to go. Nothing else sends one, on an order that stands or a cancelled
+ * one. It is the same refund, so the order's books, its credit note and its email stay as they are, and an
+ * edit or a return that is open doesn't hold it up.
+ *
+ * The answer gets what was sent, in paise, or what the operator reads instead.
+ */
+export async function pressSendAgain(
+  container: MedusaContainer,
+  orderId: string,
+  refundId: string,
+  answer: (error: unknown, sent: Paise) => Promise<boolean>
+): Promise<void> {
+  const order = await readOrder(container, orderId)
+  const payment = order && refundedPayment(order, refundId)
+  if (!payment) {
+    const why = `Order ${orderId} has no refund ${refundId} by Razorpay`
+    throw new MedusaError(MedusaError.Types.NOT_FOUND, why)
+  }
+  let sent = paise(0)
+  await answered(
+    container,
+    orderId,
+    payment.id,
+    (error) => answer(error, sent),
+    async (telling) => {
+      sent = await sendAgainUnderLock(container, orderId, refundId, telling)
+    }
+  )
+}
+
+/** The payment by Razorpay that a refund of an order is on. */
+const refundedPayment = (order: Order, refundId: string): RefundPayment | undefined =>
+  payingPayments(order).find(
+    (payment) =>
+      payment.provider_id === RAZORPAY &&
+      razorpayIdOf(payment) &&
+      payment.refunds?.some((row) => row?.id === refundId)
+  )
+
+/**
+ * Does a press's work under the lock of the order's refunds, and answers it. What the answer says of the
+ * payment's refunds is marked once it has gone out to a browser that was there.
+ */
+async function answered(
+  container: MedusaContainer,
+  orderId: string,
+  paymentId: string,
+  answer: AnswerPress,
+  work: (telling: Telling) => Promise<void>
+): Promise<void> {
+  let isAnswered = false
   await underRefundLock(container, orderId, { wait: PRESS_WAIT_S }, async () => {
     const telling: Telling = { told: [], amounts: [], meant: [] }
-    const work = refundUnderLock(container, orderId, paymentId, press, pressedAt, telling)
-    const failure = await work.then(
+    const failure = await work(telling).then(
       () => null,
       (cause: unknown) => ({ cause })
     )
     // One that was given up has been answered so already.
     assertHeld()
     const read = await (failure ? answer(failure.cause) : answer())
-    answered = true
+    isAnswered = true
     if (read && telling.told.length > 0) {
       await markTold(container, paymentId, telling, failure !== null)
     }
     if (read && failure?.cause instanceof RefundUnmeant) await failure.cause.noted()
   }).catch((error: unknown) => {
     if (isUnderWay(error)) throw refusal(WORDS.busy)
-    if (!answered) throw isGivenUp(error) ? refusal(WORDS.givenUp) : error
+    if (!isAnswered) throw isGivenUp(error) ? refusal(WORDS.givenUp) : error
     // The next press reads of it once more than it had to.
     const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
     logger.warn(`a refund that was told isn't marked so order_id=${orderId}: ${causeOf(error)}`)
@@ -423,10 +492,8 @@ async function refundUnderLock(
   await mendBooks(container, found).catch(orOpenChange(container, orderId))
 
   if (payment.provider_id === RAZORPAY && razorpayIdOf(payment)) {
-    const look = await settle(container, found, payment).catch((error: unknown) => {
-      if (isRazorpayAway(error)) throw refusal(WORDS.away)
-      return orOpenChange(container, orderId)(error)
-    })
+    const look = await lookForPress(container, found, payment)
+    await tellOfEach(container, found, look)
     // A cancelled order's press sends only what is left of it, so it has nothing to be told first.
     const records = isCancelled(found) ? [] : await recordsOf(container, paymentId)
     const untold = records.filter(isUntold)
@@ -450,16 +517,15 @@ async function refundUnderLock(
       const news = foundNow.length > 0 || untold.some(({ receipt }) => isRefundId(receipt))
       if (news) throw refusal(WORDS.found(amounts, amount) + tail)
       const own = untold.length === 1 && isAsked(untold[0]!.amount)
-      throw refusal((own ? WORDS.wentAfterAll(amounts[0]!) : WORDS.untold(amounts, amount)) + tail)
+      const goOn = beside(amounts, amount)
+      throw refusal((own ? WORDS.wentAfterAll(amounts[0]!) : WORDS.untold(amounts, goOn)) + tail)
     }
     // Razorpay failed one that the order has already: this press sends that one again.
     // Admin shows nothing new of it, and the operator may have meant another, so the answer is in words.
     const recorded = look.standing.failed.length > 0 ? await recordsOf(container, paymentId) : []
     const bounced = look.standing.failed.find((row) => same(row) || isAsked(shortOf(row, recorded)))
     if (bounced) {
-      await sendAgain(container, payment, bounced).catch(async (error: unknown) => {
-        // The refund is an old one by now, so the job would look an hour or a day on.
-        if (codeOf(error) === REFUND_UNANSWERED) await redisClient().del(lookedKey(orderId))
+      await sendAgain(container, orderId, payment, bounced).catch((error: unknown) => {
         throw saidOf(error, Number(bounced.amount))
       })
       telling.told.push(...(await untoldIds(container, paymentId)))
@@ -510,6 +576,53 @@ async function refundUnderLock(
     if (counted > 0) await credit(container, orderId, -toRupees(counted))
   })
 }
+
+/** The work of Send it again. Answers what it sent. */
+async function sendAgainUnderLock(
+  container: MedusaContainer,
+  orderId: string,
+  refundId: string,
+  telling: Telling
+): Promise<Paise> {
+  const order = (await readOrder(container, orderId))!
+  const payment = refundedPayment(order, refundId)!
+  const { failed } = await lookForPress(container, order, payment)
+  const untold = await untoldOf(container, payment.id)
+  const tell = (refunds: readonly RecordedRefund[]) =>
+    void telling.told.push(...refunds.map(({ refund_id }) => refund_id))
+  const refund = failed.find(({ row }) => row.id === refundId)
+  if (!refund) {
+    // By an earlier press whose answer was lost, by another tab's, or from the dashboard.
+    const gone = payment.refunds!.find((row) => row?.id === refundId)!
+    tell(untold.filter(({ receipt }) => receipt === receiptOf(gone)))
+    throw refusal(WORDS.goneAlready(Number(gone.amount)))
+  }
+  const left = toRupees(refund.left)
+  // Any of them may have been for this one, and only the operator knows. All of a cancelled order's
+  // money goes back, so there is nothing to ask of it.
+  if (!isCancelled(order) && untold.length > 0) {
+    tell(untold)
+    const amounts = untold.map(({ amount }) => amount / 100)
+    throw refusal(WORDS.untold(amounts, WORDS.stillToGo(left)))
+  }
+  const sent = await sendAgain(container, orderId, payment, refund.row).catch((error: unknown) => {
+    if (codeOf(error) === REFUND_UNANSWERED) throw refusal(WORDS.unansweredAgain(left))
+    throw saidOf(error, left)
+  })
+  tell([sent])
+  return paise(sent.amount)
+}
+
+/** The look before a press sends anything, with what went wrong in the operator's words. */
+const lookForPress = (
+  container: MedusaContainer,
+  order: Order,
+  payment: RefundPayment
+): Promise<Look> =>
+  settle(container, order, payment).catch((error: unknown) => {
+    if (isRazorpayAway(error)) throw refusal(WORDS.away)
+    return orOpenChange(container, order.id)(error)
+  })
 
 /**
  * Asks Medusa for a new refund, and writes it on the order. Medusa's own workflow does the same, but
@@ -850,12 +963,13 @@ type Look = Readonly<{
   /** The receipts of the refunds that the store hadn't recorded. They are written down now. */
   taken: readonly string[]
   standing: Standing
+  /** The refunds that wait for the operator's press, since Razorpay failed them: just now, or before. */
+  failed: readonly (FailedRefund & Readonly<{ isNew: boolean }>)[]
 }>
 
 /**
  * Holds the store's rows of a payment's refunds against Razorpay's list, writes down every refund
- * that Razorpay has and the store didn't know of, and reports each that Razorpay has failed since the
- * last look. It sends nothing.
+ * that Razorpay has and the store didn't know of, and names each that Razorpay has failed. It sends nothing.
  */
 async function settle(
   container: MedusaContainer,
@@ -879,14 +993,26 @@ async function settle(
   for (const refund of standing.unknown) {
     taken.push(await takeOver(container, order, payment, refund))
   }
-  const failed = await noteStatuses(container, payment.id, rows, held, standing.replaced)
+  const noted = await noteStatuses(container, payment.id, rows, held, standing.replaced)
   taken.push(...standing.replaced.map(({ row }) => receiptOf(row)))
-  for (const { amount } of failed) {
-    const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
-    const why = `Razorpay took the ${rupees(amount / 100)} refund and failed it afterwards, so the store has the money again. It sends the refund again by itself`
-    reportFailure(logger, "refund_failed", { order_id: order.id }, why)
+  const failed = failedRefunds(order, rows, noted.records).map((refund) => ({
+    ...refund,
+    isNew: noted.failed.some(({ receipt }) => receipt === receiptOf(refund.row)),
+  }))
+  return { taken, standing, failed }
+}
+
+/** Tells of each refund that a look found failed, once a day. Answers whether it told of any. */
+async function tellOfEach(
+  container: MedusaContainer,
+  order: Order,
+  { failed }: Look
+): Promise<boolean> {
+  let told = false
+  for (const refund of failed) {
+    told = (await tellOfFailed(container, order.id, refund, refund.isNew)) || told
   }
-  return { taken, standing }
+  return told
 }
 
 /**
@@ -1026,41 +1152,55 @@ function neverWent(amount: Paise, byHand: readonly Paise[]): string {
   return `The ${its} refund pressed in Admin never reached Razorpay. ${back} went back from its dashboard since then, which may have been for it too. Press Refund for the ${its} only if it is still to go as well`
 }
 
-/** Keeps in the payment's data where Razorpay has each refund now. Those that it has failed since. */
+/** Keeps in the payment's data where Razorpay has each refund now. What it records, and which failed since. */
 async function noteStatuses(
   container: MedusaContainer,
   paymentId: string,
   rows: readonly RefundRow[],
   held: readonly RazorpayRefund[],
   replaced: Standing["replaced"]
-): Promise<readonly RecordedRefund[]> {
-  let failed: readonly RecordedRefund[] = []
+): Promise<ReturnType<typeof recordsAfter>> {
+  let after: ReturnType<typeof recordsAfter> = { records: [], failed: [] }
   await changeRecords(container, paymentId, (recorded) => {
-    const after = recordsAfter(rows, recorded, held, replaced)
-    failed = after.failed
+    after = recordsAfter(rows, recorded, held, replaced)
     return after.records
   })
-  return failed
+  return after
 }
 
-/** Sends a refund again that Razorpay failed. The order's books have it already, and stay as they are. */
+/**
+ * Sends a refund again that Razorpay failed, at the operator's press. The order's books have it already,
+ * and stay as they are. Answers what the payment's data records of it.
+ */
 async function sendAgain(
   container: MedusaContainer,
+  orderId: string,
   payment: RefundPayment,
   row: RefundRow
-): Promise<void> {
+): Promise<RecordedRefund> {
   const receipt = receiptOf(row)
-  // A part of it can have gone back from the dashboard.
-  const amount = shortOf(row, await recordsOf(container, payment.id))
-  const asked = { amount, receipt, notes: {} }
-  const refund = await refundOnce(api(), razorpayIdOf(payment)!, asked)
-  await changeRecords(container, payment.id, (records) => [...records, recordOf(receipt, refund)])
-  if (refund.status === "failed") {
-    throw new MedusaError(
-      MedusaError.Types.UNEXPECTED_STATE,
-      `Razorpay failed the ${rupees(Number(row.amount))} refund again as soon as it was sent`
-    )
-  }
+  const recorded = await recordsOf(container, payment.id)
+  // A part of it can have gone back from the dashboard, and another by an earlier press.
+  const amount = shortOf(row, recorded)
+  const besides = recorded
+    .filter((entry) => entry.receipt === receipt && entry.status !== "failed")
+    .map(({ refund_id }) => refund_id)
+  const asked = { amount, receipt, notes: {}, besides }
+  const refund = await refundOnce(api(), razorpayIdOf(payment)!, asked).catch(
+    async (error: unknown) => {
+      if (codeOf(error) === REFUND_UNANSWERED) {
+        // The refund is an old one by now, so the job would look an hour or a day on, and say nothing of
+        // one that it told of today.
+        await redisClient().del(lookedKey(orderId))
+        await tellAgain(row.id)
+      }
+      throw error
+    }
+  )
+  const made = recordOf(receipt, refund)
+  await changeRecords(container, payment.id, (records) => [...records, made])
+  if (refund.status === "failed") throw refusal(WORDS.failedAtOnce(amount / 100))
+  return made
 }
 
 /**
@@ -1243,11 +1383,16 @@ async function cancelUnderLock(
     // cancelled whatever comes of it: the job goes on with what isn't settled here, and tells.
     for (const payment of payingPayments(order)) {
       if (payment.provider_id !== RAZORPAY || !razorpayIdOf(payment)) continue
-      await settle(container, order, payment).catch((error: unknown) => {
-        container
-          .resolve(ContainerRegistrationKeys.LOGGER)
-          .warn(`refunds not settled before a cancellation order_id=${orderId}: ${causeOf(error)}`)
-      })
+      const settled = settle(container, order, payment)
+      await settled
+        .then((look) => tellOfEach(container, order, look))
+        .catch((error: unknown) => {
+          container
+            .resolve(ContainerRegistrationKeys.LOGGER)
+            .warn(
+              `refunds not settled before a cancellation order_id=${orderId}: ${causeOf(error)}`
+            )
+        })
     }
   }
   await noteCancelling({ order_id: orderId, by: canceled_by })
@@ -1368,22 +1513,33 @@ async function closeBooks(container: MedusaContainer, orderId: string): Promise<
   return toPaise(total(amounts)) === 0 && (await credit(container, orderId, -given))
 }
 
+/** What a look at an order's refunds came to. */
+export type RefundsLook = Readonly<{
+  /** It changed something, or only told of a refund that waits for the operator, or neither. */
+  outcome: "done" | "reported" | null
+  /** Whether money from Razorpay's dashboard may have been for a refund that Razorpay failed. */
+  inDoubt: boolean
+}>
+
 /**
- * The follow-up job's look at one order's refunds: what Razorpay holds is written down, what a
- * cancelled order has left is given back, and what Razorpay failed is sent again. Each thing that
- * goes wrong is reported with the order, and the first is thrown once the rest has been tried. Answers
- * whether it changed anything: a refund that Razorpay is still working on is only looked at.
+ * The follow-up job's look at one order's refunds: what Razorpay holds is written down, and what a
+ * cancelled order has left is given back. What Razorpay took and failed is told of, and waits for the
+ * operator's press (ADR 0199). It holds back nothing else. Each thing that goes wrong is reported with the
+ * order, and the first is thrown once the rest has been tried. A refund that Razorpay is still working on
+ * is only looked at.
  */
 export async function finishRefunds(
   container: MedusaContainer,
   orderId: string,
   run?: LockedRun
-): Promise<boolean> {
+): Promise<RefundsLook> {
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
   const tell = (cause: unknown) =>
     reportFailure(logger, "refund_failed", { order_id: orderId }, cause)
   const failures: unknown[] = []
   let changed = false
+  let told = false
+  let inDoubt = false
   const trying = (job: () => Promise<boolean>) =>
     job().then(
       (did) => {
@@ -1403,7 +1559,12 @@ export async function finishRefunds(
     await trying(() => mendBooks(container, order))
     for (const payment of payingPayments(order)) {
       if (payment.provider_id === RAZORPAY && razorpayIdOf(payment)) {
-        await trying(() => finishAtRazorpay(container, order, payment))
+        await trying(async () => {
+          const look = await settle(container, order, payment)
+          told = (await tellOfEach(container, order, look)) || told
+          inDoubt ||= look.failed.some(({ beside }) => beside !== undefined)
+          return finishUnanswered(container, order, payment, look)
+        })
       } else {
         await trying(async () => (await finishByHand(container, order, payment)).length > 0)
       }
@@ -1431,29 +1592,17 @@ export async function finishRefunds(
     throw cause
   })
   if (failures.length > 0) throw failures[0]
-  return changed
+  return { outcome: changed ? "done" : told ? "reported" : null, inDoubt }
 }
 
-/** Why the job sends a failed refund no second time: the operator gave more than it back since. */
-const leftToOperator = (failed: number, byHand: number) =>
-  new MedusaError(
-    MedusaError.Types.UNEXPECTED_STATE,
-    `Razorpay failed the ${rupees(failed)} refund. ${rupees(byHand)} went back from its dashboard as well, which may have been for it too, so the store doesn't send the ${rupees(failed)} again by itself. Press Refund for it if it is still to go`
-  )
-
-async function finishAtRazorpay(
+/** Settles the refunds that nobody answered for. Answers whether the look or this changed anything. */
+async function finishUnanswered(
   container: MedusaContainer,
   order: Order,
-  payment: RefundPayment
+  payment: RefundPayment,
+  { taken, standing }: Look
 ): Promise<boolean> {
-  const { taken, standing } = await settle(container, order, payment)
-  let changed = taken.length + standing.failed.length > 0
-  const recorded = standing.failed.length > 0 ? await recordsOf(container, payment.id) : []
-  for (const row of standing.failed) {
-    const byHand = isCancelled(order) ? undefined : largerByHand(row, recorded)
-    if (byHand) throw leftToOperator(Number(row.amount), byHand.amount / 100)
-    await sendAgain(container, payment, row)
-  }
+  let changed = taken.length > 0
   for (const row of standing.unanswered) {
     // Everything that a cancelled order has left goes back, whatever was asked for before: first what
     // waits, under its own receipt, and never the same money under another beside it.

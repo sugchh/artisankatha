@@ -35,7 +35,7 @@ async function validateFacts(req: MedusaRequest, res: MedusaResponse, next: Medu
 // under /admin before these run. The facts route refuses a NUL, which Postgres can't keep, in its
 // address and in a save's body. A save's body is then checked against the shared schema, and a body
 // outside it answers 400 (ADR 0111). The listing values' routes keep the same two rules, and so
-// does the ordering switch, whose body takes no free text to hold a NUL. Order operations' three
+// does the ordering switch, whose body takes no free text to hold a NUL. Order operations' four
 // routes refuse a NUL in their addresses too, a press of Create shipment has its body checked
 // (ADR 0141), and a document's download has its query checked (ADR 0144). A save of About has its
 // body checked against its schema, which refuses a NUL itself and names the place that holds it
@@ -77,6 +77,7 @@ export const adminMiddlewares: MiddlewareRoute[] = [
   { matcher: "/admin/orders/:id/shipments", middlewares: [refuseNul] },
   { matcher: "/admin/orders/:id/documents", middlewares: [refuseNul] },
   { matcher: "/admin/orders/:id/parcel-return", middlewares: [refuseNul] },
+  { matcher: "/admin/orders/:id/refunds", middlewares: [refuseNul] },
   {
     matcher: "/admin/orders/:id/shipments",
     method: ["POST"],

@@ -30,7 +30,7 @@ import {
 } from "../modules/logistics/shipping"
 import { lastStatusOf } from "../modules/logistics/tracking"
 import { razorpayAccount } from "../modules/razorpay/account"
-import { readRecordedPayment } from "../modules/razorpay/payments"
+import { readRecordedPayment, recordedRefunds } from "../modules/razorpay/payments"
 import { iso, isoOrNull } from "./dates"
 import { piecesToReceive } from "./parcel-back"
 import {
@@ -41,11 +41,12 @@ import {
   type PaidOrder,
 } from "./order-view"
 import { PIECES_FIELDS, isHalfSent, type PieceLine, type PieceParcel } from "./parcel-pieces"
+import { failedRefunds, type RefundRow } from "./refund-work"
 
 // What the Order operations widget shows of an order (ADR 0141), shaped once into the shared DTO
 // that GET and POST /admin/orders/:id/shipments answer: when it was cancelled, how it was paid and
-// refunded, each refund as Razorpay holds it now, the delivery promise, the phone confirmation, the
-// invoice and its credit notes, oldest first (ADR 0144), the current shipment's stage while its
+// refunded, each refund as Razorpay holds it now, those that it failed and that wait for the operator's
+// press (ADR 0199), the delivery promise, the phone confirmation, the invoice and its credit notes, oldest first (ADR 0144), the current shipment's stage while its
 // steps are unfinished and then its fulfilment's label, AWB and dates, the courier's last status
 // (ADR 0143), what Create shipment would do, the parcel summed from the variants, and whether the
 // consignment waits for an e-way bill. It belongs to no module, as the order view doesn't: one
@@ -64,11 +65,17 @@ const ORDER_FIELDS = [
   "items.variant.width",
   "items.variant.height",
   ...PAYMENT_METHOD_FIELDS,
+  "payment_collections.payments.refunds.id",
+  "payment_collections.payments.refunds.amount",
+  "payment_collections.payments.refunds.idempotency_key",
+  "payment_collections.payments.refunds.updated_at",
   ...PARCEL_FULFILMENT_FIELDS,
 ] as const
 
 /** The order as ORDER_FIELDS reads it: Query answers it untyped, so the read names what it reads. */
-type OrderRow = PaidOrder<MethodPayment> &
+type OrderRow = PaidOrder<
+  Omit<MethodPayment, "refunds"> & Readonly<{ refunds: readonly (RefundRow | null)[] }>
+> &
   Readonly<{
     display_id: unknown
     status: string
@@ -122,6 +129,16 @@ export async function readOrderOperations(
   const recorded = await Promise.all(
     payments.map((payment) => readRecordedPayment(payment.data, account))
   )
+  // By what Razorpay says now, so that one shows before the store's own next look.
+  const failed = payments.flatMap(({ data, refunds }, at) => {
+    const rows = refunds.flatMap((refund) => refund ?? [])
+    const { refunds: shown } = recorded[at]!
+    const now = recordedRefunds(data).map((entry, index) => ({
+      ...entry,
+      status: shown[index]!.status,
+    }))
+    return failedRefunds(order, rows, now)
+  })
   const fulfilments = (order.fulfillments ?? []).flatMap((fulfilment) =>
     fulfilment ? [fulfilment] : []
   )
@@ -141,6 +158,13 @@ export async function readOrderOperations(
           : null,
       refunds: recorded.flatMap((payment) => payment.refunds),
     },
+    ...(failed.length > 0 && {
+      failed_refunds: failed.map(({ row, left, beside }) => ({
+        id: row.id,
+        amount_paise: left,
+        ...(beside !== undefined && { beside_paise: beside }),
+      })),
+    }),
     promise: meta?.promise ?? null,
     cod_confirmed_at: meta?.cod_confirmed_at ?? null,
     cod_confirmation_required: method === "cod" && !meta?.cod_confirmed_at,

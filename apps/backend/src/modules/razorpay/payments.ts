@@ -168,6 +168,9 @@ const ANOTHER_IS_THERE = /duplicate receipt|invalid request sent/i
  * number of the try. Razorpay takes a receipt once, and nobody could learn whether one that failed
  * frees its receipt: test mode never fails a refund.
  *
+ * `besides` names the refunds under the receipt, by Razorpay's ids, that went for another part of it and
+ * that the caller has counted: none of them is this one.
+ *
  * It goes at normal speed, unless the payment made no order: that one's caller asks for `optimum` (ADR
  * 0199). One that is found under its receipt keeps the speed that it was made with.
  *
@@ -178,26 +181,28 @@ export async function refundOnce(
   paymentId: string,
   {
     speed = "normal",
+    besides = [],
     ...refund
   }: Readonly<{
     amount: number
     receipt: string
     notes: Readonly<Record<string, string>>
     speed?: RefundSpeed
+    besides?: readonly string[]
   }>,
   beforeMaking: (held: readonly RazorpayRefund[]) => Promise<void> = async () => {}
 ): Promise<RazorpayRefund> {
   const under = (one: RazorpayRefund) => isUnder(refund.receipt, one)
   const madeIn = (held: readonly RazorpayRefund[]) =>
-    held.find((one) => under(one) && one.status !== "failed")
+    held.find((one) => under(one) && one.status !== "failed" && !besides.includes(one.id))
 
   const held = await api.paymentRefunds(paymentId)
   const made = madeIn(held)
   if (made) return made
   await beforeMaking(held)
 
-  const failed = held.filter(under).length
-  const receipt = failed > 0 ? `${refund.receipt}_${failed + 1}` : refund.receipt
+  const tries = held.filter(under).length
+  const receipt = tries > 0 ? `${refund.receipt}_${tries + 1}` : refund.receipt
   try {
     return await api.refund(paymentId, { ...refund, receipt, speed })
   } catch (error) {

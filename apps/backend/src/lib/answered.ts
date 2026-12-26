@@ -1,3 +1,5 @@
+import type { ServerResponse } from "node:http"
+
 import type { MedusaResponse } from "@medusajs/framework/http"
 
 // When a request that holds a lock has its answer. A lock is renewed for as long as its work goes on
@@ -7,7 +9,7 @@ import type { MedusaResponse } from "@medusajs/framework/http"
 const LONGEST_MS = 60_000
 
 /** Whether nobody is there any more to read the answer. */
-export const isGone = (res: MedusaResponse): boolean => res.destroyed || res.closed
+export const isGone = (res: ServerResponse): boolean => res.destroyed || res.closed
 
 /**
  * Waits until whatever answers a request has done so, also when the browser went away meanwhile: its
@@ -25,7 +27,7 @@ export function untilAnswered(res: MedusaResponse): Promise<void> {
 }
 
 /** Says whether an answer went out to a browser that was still there. Asked before the answer is given. */
-export function goesOut(res: MedusaResponse): Promise<boolean> {
+export function goesOut(res: ServerResponse): Promise<boolean> {
   if (isGone(res)) return Promise.resolve(false)
   return within(false, (done) => {
     res.once("finish", () => done(true))

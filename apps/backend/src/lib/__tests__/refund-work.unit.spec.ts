@@ -2,6 +2,7 @@ import type { RazorpayRefund } from "../../modules/razorpay/client"
 import type { RecordedRefund } from "../../modules/razorpay/payments"
 import {
   creditedTwice,
+  failedRefunds,
   heldFor,
   largerByHand,
   madeByHandSince,
@@ -389,6 +390,49 @@ describe("neverSeen", () => {
     ]
     expect(neverSeen([last, first, ...others], 500)).toBe(last)
     expect(neverSeen(others, 500)).toBeUndefined()
+  })
+})
+
+describe("failedRefunds", () => {
+  const STANDS = { status: "pending" }
+  const failed = entry("rfnd_1", "ref_A", 500, "failed")
+
+  it("has what is still to go of one that Razorpay failed, until another under its receipt is on its way", () => {
+    const went = row("ref_A", 500)
+    expect(failedRefunds(STANDS, [went], [failed])).toEqual([{ row: went, left: 50_000 }])
+    const byHand = entry("rfnd_9", "ref_A", 300, "processed")
+    expect(failedRefunds(STANDS, [went], [failed, byHand])).toEqual([{ row: went, left: 20_000 }])
+    const again = entry("rfnd_2", "ref_A", 500)
+    expect(failedRefunds(STANDS, [went], [failed, again])).toEqual([])
+    // Razorpay's least refund is ₹1.
+    const nearly = entry("rfnd_9", "ref_A", 499.5, "processed")
+    expect(failedRefunds(STANDS, [went], [failed, nearly])).toEqual([])
+  })
+
+  it("has none that stands, that Razorpay refused, that nobody answered for, or that no record names", () => {
+    const rows = [
+      row("ref_B", 200),
+      row("ref_C", 300, { status: "failed", deleted_at: DAY }),
+      row("ref_D", 400, { status: "pending" }),
+      row("ref_E", 100),
+    ]
+    const recorded = [
+      entry("rfnd_2", "ref_B", 200, "processed"),
+      entry("rfnd_3", "ref_C", 300, "failed"),
+      entry("rfnd_4", "ref_D", 400, "failed"),
+    ]
+    expect(failedRefunds(STANDS, rows, recorded)).toEqual([])
+  })
+
+  it("names more that went back from the dashboard since, but of a cancelled order, whose money all goes back", () => {
+    const went = row("ref_A", 500)
+    const recorded = [failed, entry("rfnd_9", "rfnd_9", 700, "processed")]
+    expect(failedRefunds(STANDS, [went], recorded)).toEqual([
+      { row: went, left: 50_000, beside: 70_000 },
+    ])
+    expect(failedRefunds({ status: "canceled" }, [went], recorded)).toEqual([
+      { row: went, left: 50_000 },
+    ])
   })
 })
 
