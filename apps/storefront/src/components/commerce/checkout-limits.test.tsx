@@ -8,6 +8,7 @@ import { EMPTY_ADDRESS_VALUES } from "@/lib/addresses"
 
 import { CheckoutForm, type CheckoutFormProps } from "./checkout-form"
 import { PaymentSection } from "./checkout-sections"
+import { TurnstileWidget } from "./turnstile-widget"
 
 // The checkout while paying online is closed to the shopper (ADR 0195): its card stays, turned off, and
 // says why, as cash on delivery's does. With cash closed too there is nothing to press, and the words
@@ -36,7 +37,7 @@ vi.mock("@/components/commerce/razorpay-window", () => ({
   openRazorpay: vi.fn(),
   loadRazorpay: vi.fn(),
 }))
-vi.mock("@/components/commerce/turnstile-widget", () => ({ TurnstileWidget: () => null }))
+vi.mock("@/components/commerce/turnstile-widget", () => ({ TurnstileWidget: vi.fn(() => null) }))
 
 const WHY = "We can hold pieces for you 6 times a day while you pay."
 
@@ -125,6 +126,10 @@ function formOf(
   )
 }
 const NO_CASH = "Cash on delivery isn't available at this PIN code. Please pay online."
+/** Another reason, as the answer has it: with a word of paying online, and alone (ADR 0204). */
+const TOO_MUCH = "Cash on delivery is for orders up to ₹5,000, so please pay online for this one."
+const TOO_MUCH_ALONE = "Cash on delivery is for orders up to ₹5,000."
+const tooMuch = { ...answered(TOO_MUCH), codAlone: TOO_MUCH_ALONE } as DeliveryLookupState
 
 describe("CheckoutForm while paying online is closed", () => {
   it("chooses cash on delivery and places the order with it, while cash is offered", () => {
@@ -146,6 +151,14 @@ describe("CheckoutForm while paying online is closed", () => {
     expect(markup).not.toMatch(/pay online\./i)
     // Another PIN code can open cash, so its field stays.
     expect(markup).toContain('name="postal_code"')
+  })
+
+  it("says why cash isn't offered beside it, in words that send nobody to pay online", () => {
+    const markup = formOf(tooMuch, WHY)
+
+    expect(markup).toContain(`${WHY} ${TOO_MUCH_ALONE}</p>`)
+    expect(markup).not.toContain("please pay online")
+    expect(markup).not.toContain(CARDS)
   })
 
   it("turns the button off, with cash's words as its reason, until the PIN code says whether cash is offered", () => {
@@ -180,5 +193,32 @@ describe("CheckoutForm while paying online is closed", () => {
     expect(markup.split(WHY)).toHaveLength(2)
     expect(markup).not.toContain(CARDS)
     expect(markup).not.toContain(SUBMIT)
+  })
+
+  it("says so for each way to pay, when neither takes the bag", () => {
+    const over = { labels: null, noOrder: WHY, noCash: TOO_MUCH_ALONE }
+
+    expect(formOf(null, WHY, over)).toContain(`${WHY} ${TOO_MUCH_ALONE}</p>`)
+  })
+})
+
+describe("CheckoutForm while a payment of the shopper's own is open", () => {
+  it("offers paying online, and says cash's reason in words that don't send the shopper there", () => {
+    const markup = formOf(tooMuch, null, { paymentOpen: true })
+
+    expect(markup).toContain(`>${TOO_MUCH_ALONE}</span>`)
+    expect(onlineRadio(markup)).toContain('checked=""')
+    expect(markup).toContain(SUBMIT)
+    expect(formOf(tooMuch, null)).toContain(`>${TOO_MUCH}</span>`)
+  })
+})
+
+describe("cash on delivery's security check that can't load", () => {
+  it("names paying online only while it is open", () => {
+    const turnstile = { siteKey: "a-key", action: "cod_placement" }
+    const unavailable = () => vi.mocked(TurnstileWidget).mock.lastCall![0].unavailable
+
+    formOf(answered(null), WHY, { turnstile })
+    expect(unavailable()).toBe("The security check couldn't load. Reload the page to try again.")
   })
 })

@@ -1341,4 +1341,29 @@ describe("a bag that can't be ordered", () => {
       "We can&#x27;t take an order for this bag just now."
     )
   })
+
+  // As when the third unpaid hold of the hour runs out on another device, for a bag that cash can't pay for
+  // (ADR 0204): the press takes its own button away.
+  it("gets the focus on why, for each way to pay, after the press that found it out", async () => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true
+    const container = document.createElement("div")
+    document.body.append(container)
+    const root = createRoot(container)
+    const show = async (payment: PaymentState, over: Partial<CheckoutFormProps>) => {
+      hook.mockImplementation(((action: unknown) =>
+        action === startPayment ? [payment, dispatch, false] : [null, dispatch, false]) as never)
+      await act(async () => root.render(<CheckoutForm {...props} {...over} />))
+    }
+    const online = "You can pay online again from 8:05 pm."
+    const noCash = "Cash on delivery is for orders up to ₹5,000."
+
+    await show(null, {})
+    document.querySelector<HTMLButtonElement>('button[type="submit"]')!.focus()
+    const refused = { ok: false, code: "rate_limited", message: online, fields: saved } as const
+    await show(refused, { labels: null, noOrder: online, noCash })
+    expect(document.activeElement?.textContent).toBe(`${online} ${noCash}`)
+
+    await act(async () => root.unmount())
+    container.remove()
+  })
 })

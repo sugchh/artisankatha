@@ -412,6 +412,32 @@ describe("codChoice", () => {
   })
 })
 
+// The store's own (ADR 0204): the reason in words that send nobody to pay online, for the shopper who can't.
+describe("the reason that cash isn't offered, alone", () => {
+  it("comes with a PIN code's answer beside the reason that names paying online", () => {
+    const full = { ...served, cod_available: false, cod_reason: "cash_orders_open" } as const
+    expect(lookupAnswer("700029", full).codAlone).toBe(
+      "Up to 3 cash on delivery orders can be on their way to one account or mobile number."
+    )
+    expect(lookupAnswer("700029", { ...full, cod_reason: null }).codAlone).toBe(
+      "Cash on delivery isn't available at this PIN code."
+    )
+    expect(lookupAnswer("700029", { ...full, serviceable: false, cod_reason: null }).codAlone).toBe(
+      "Cash on delivery needs a PIN code we deliver to."
+    )
+    expect(lookupAnswer("700029", served).codAlone).toBeUndefined()
+  })
+
+  it("stands before any PIN for a bag that cash can't pay for", () => {
+    expect(codBeforePin({ eligible: false, reason: "order_over_limit" }, false)).toBe(
+      "Cash on delivery is for orders up to ₹5,000."
+    )
+    expect(codBeforePin({ eligible: true }, false)).toBe(
+      "Enter your PIN code to see if cash on delivery is available."
+    )
+  })
+})
+
 describe("codBeforePin", () => {
   it("asks for the PIN while the bag itself may have cash on delivery", () => {
     expect(codBeforePin({ eligible: true })).toBe(

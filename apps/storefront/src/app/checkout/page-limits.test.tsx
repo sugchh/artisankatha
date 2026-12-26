@@ -40,6 +40,9 @@ async function waysToPay(count: number, rupees: number) {
   return { button: labels !== null, noOrder, onlineClosed: choices.onlineClosed }
 }
 
+/** What the page handed its form last. */
+const handed = () => vi.mocked(CheckoutForm).mock.lastCall![0]
+
 const TWELVE =
   "An order paid online can have up to 10 pieces. Your bag has 12, so take 2 out and order them once this one is placed."
 const CLOSED =
@@ -76,6 +79,29 @@ describe("the checkout page's ways to pay", () => {
     expect(await waysToPay(1, 6000)).toMatchObject({
       button: false,
       noOrder: expect.stringMatching(CLOSED),
+    })
+  })
+
+  it("say why cash can't pay for the bag either, beside why paying online is closed (ADR 0204)", async () => {
+    const opens_at = new Date(Date.now() + 900_000).toISOString()
+    vi.mocked(readOnlineClosed).mockResolvedValue({ reason: "holds_an_hour", opens_at })
+
+    await waysToPay(1, 6000)
+    expect(handed()).toMatchObject({
+      noOrder: expect.stringMatching(/^We can hold pieces for you 3 times an hour .+ from /),
+      noCash: "Cash on delivery is for orders up to ₹5,000.",
+    })
+    await waysToPay(1, 1200)
+    expect(handed()).toMatchObject({ noOrder: null, noCash: null })
+  })
+
+  it("close nothing while a payment is open, and don't send cash's shopper to pay online", async () => {
+    vi.mocked(readOnlineClosed).mockResolvedValue({ reason: "payment_open" })
+
+    expect(await waysToPay(1, 6000)).toEqual({ button: true, noOrder: null, onlineClosed: null })
+    expect(handed()).toMatchObject({
+      paymentOpen: true,
+      codBeforePin: "Cash on delivery is for orders up to ₹5,000.",
     })
   })
 })

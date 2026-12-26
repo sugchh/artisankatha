@@ -140,7 +140,6 @@ export {
   type RefundStatus,
 } from "./payment-attempt"
 export {
-  CASH_ORDERS_RULE,
   ONLINE_CLOSED_REASONS,
   ONLINE_PIECES_RULE,
   fitsOneOnlineOrder,
@@ -366,6 +365,7 @@ export {
 export { CLIENT_IP_HEADER, UNKNOWN_CLIENT_IP } from "./client-ip"
 export {
   ERROR_CODES,
+  cashRefusedAlone,
   customerMessage,
   errorCodeOf,
   isErrorCode,
