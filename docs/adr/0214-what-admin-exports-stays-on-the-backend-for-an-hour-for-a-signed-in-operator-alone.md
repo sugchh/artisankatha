@@ -15,7 +15,7 @@ Admin exports orders, pieces, customers and stock as a file, and links it in a n
 ## How the operator gets it
 
 - **Admin's notice links `GET /admin/private-files/:key`**, a path with no host, so it leads to the host that Admin is open on, whose cookie holds the operator's session. The browser saves the file under the name in the notice.
-- **Medusa asks for a signed-in Admin user before the route runs.** Anybody else reads 401, a signed-in shopper too. The route gives private files alone, and says 404 for any other key.
+- **Medusa asks for a signed-in Admin user before the route runs.** Anybody else reads 401, a signed-in shopper too. As on each of Medusa's Admin routes, a secret API key counts as one, and the store makes none. The route gives private files alone, and says 404 for any other key.
 - **No cache on the way keeps the answer** (`no-store`), Cloudflare's before Admin included.
 - Medusa's route that gives a browser an address to upload to gives one in the bucket for a public file alone. For any other it names Admin's own upload route, as it does on a store without a bucket.
 
