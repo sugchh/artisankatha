@@ -1,6 +1,7 @@
 import { istDate } from "@artisankatha/shared"
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
+import { capturePaymentWorkflow } from "@medusajs/medusa/core-flows"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 
 import { now, overrideClock } from "../../src/lib/clock"
@@ -413,6 +414,133 @@ medusaIntegrationTestRunner({
           later(DAY)
           expect(await job()).toEqual([])
           expect(await told(id)).toEqual([])
+        })
+      })
+
+      describe("beside what a cancelled order has still to refund", () => {
+        /** What Order operations says of that, in rupees, and whether the store goes on trying. */
+        const still = async (id: string) => {
+          const { still_to_refund } = await panel(id)
+          return still_to_refund && [still_to_refund.amount_paise / 100, still_to_refund.tries_again]
+        }
+        const bank = (id: string, mode: "refused" | "processed" | "failed" | "away") =>
+          razorpay.refundMode(desk.razorpayOrderOf(id), mode)
+
+        it("shows what Razorpay refused at Cancel order, until the job has given it back", async () => {
+          const id = await desk.placedPrepaid()
+          expect(await still(id)).toBeUndefined()
+          bank(id, "refused")
+          await cancelled(id)
+          expect(await still(id)).toEqual([1598, true])
+
+          later(11 * MINUTE)
+          expect(await job()).toEqual(tookUp(id, "failed"))
+          expect(await still(id)).toEqual([1598, true])
+
+          bank(id, "processed")
+          later(HOUR)
+          expect(await job()).toEqual(tookUp(id, "done"))
+          expect(await still(id)).toBeUndefined()
+          expect(givenBack(id)).toEqual([1598])
+        })
+
+        it("leaves out a part that was marked as paid, and cash, which the operator sends by UPI", async () => {
+          const id = await desk.placedPrepaid()
+          await operator.edited(id, { quantity: 2 })
+          expect((await (await operator.markAsPaid(id))()).status).toBe(200)
+          bank(id, "refused")
+          await cancelled(id)
+          expect(await still(id)).toEqual([1598, true])
+          bank(id, "processed")
+          later(11 * MINUTE)
+          await job()
+          expect(await still(id)).toBeUndefined()
+
+          const cash = await desk.placedCod()
+          const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({
+            entity: "order",
+            fields: ["payment_collections.payments.id"],
+            filters: { id: cash },
+          })
+          const payment_id = String(data[0]!.payment_collections![0]!.payments![0]!.id)
+          await capturePaymentWorkflow(container).run({ input: { payment_id } })
+          await cancelled(cash)
+          expect((await desk.pageOf(cash)).refund_owed_paise).toBe(159_800)
+          expect(await still(cash)).toBeUndefined()
+        })
+
+        it("leaves out a refund that the bank failed, whose own line has its button, and names the rest", async () => {
+          const whole = await desk.placedPrepaid()
+          await cancelled(whole)
+          razorpay.refundsOf(desk.razorpayOrderOf(whole))[0]!.status = "failed"
+          expect(await still(whole)).toBeUndefined()
+          expect((await panel(whole)).failed_refunds).toMatchObject([{ amount_paise: 159_800 }])
+
+          const part = await desk.placedPrepaid()
+          await refunded(part, 500)
+          razorpay.refundsOf(desk.razorpayOrderOf(part))[0]!.status = "failed"
+          bank(part, "refused")
+          await cancelled(part)
+          expect(await still(part)).toEqual([1098, true])
+          expect((await panel(part)).failed_refunds).toMatchObject([{ amount_paise: 50_000 }])
+        })
+
+        it("says that the store has stopped once its 30 days are over, and Refund sends it", async () => {
+          const id = await desk.placedPrepaid()
+          bank(id, "refused")
+          await cancelled(id)
+          later(30 * DAY - HOUR)
+          expect(await job()).toEqual(tookUp(id, "failed"))
+          expect(await still(id)).toEqual([1598, true])
+
+          later(2 * HOUR)
+          expect(await still(id)).toEqual([1598, false])
+          later(DAY)
+          bank(id, "processed")
+          expect(await job()).toEqual([])
+          expect(givenBack(id)).toEqual([])
+
+          await refunded(id, 1598)
+          expect(await still(id)).toBeUndefined()
+          expect(givenBack(id)).toEqual([1598])
+        })
+
+        it("says that the store tries again when a press after the 30 days had no answer, and the job then finds out", async () => {
+          const id = await desk.placedPrepaid()
+          bank(id, "refused")
+          await cancelled(id)
+          // A press has the machine's own time in Medusa's row of it, so the cancellation is put back.
+          await container
+            .resolve(ContainerRegistrationKeys.PG_CONNECTION)
+            .raw(`update "order" set canceled_at = ? where id = ?`, [
+              new Date(Date.now() - 40 * DAY),
+              id,
+            ])
+          expect(await still(id)).toEqual([1598, false])
+          await pressedInVain(id, 1598)
+          expect(await still(id)).toEqual([1598, true])
+
+          later(11 * MINUTE)
+          expect(await job()).toEqual(tookUp(id, "done"))
+          expect(await still(id)).toBeUndefined()
+          expect(givenBack(id)).toEqual([1598])
+        })
+
+        it("says that the store tries again for as long as a refund that the bank failed has it look each day", async () => {
+          const id = await desk.placedPrepaid()
+          await refunded(id, 500)
+          razorpay.refundsOf(desk.razorpayOrderOf(id))[0]!.status = "failed"
+          bank(id, "refused")
+          await cancelled(id)
+          later(40 * DAY)
+          expect(await still(id)).toEqual([1098, true])
+          expect(await job()).toEqual(tookUp(id, "failed"))
+
+          const [{ id: refundId }] = (await panel(id)).failed_refunds
+          expect(await dismiss(id, refundId)).toBe(200)
+          expect(await still(id)).toEqual([1098, false])
+          later(DAY)
+          expect(await job()).toEqual([])
         })
       })
     })

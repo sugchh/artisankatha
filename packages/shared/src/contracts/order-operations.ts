@@ -78,6 +78,13 @@ const Refund = z.object({
   utr_or_arn: z.string().nullable(),
 })
 
+/** What a cancelled order has still to give back of a payment by Razorpay (ADR 0200). */
+const StillToRefund = z.object({
+  amount_paise: PaiseAmount,
+  /** Whether the store goes on trying by itself. After 30 days it waits for the operator's Refund. */
+  tries_again: z.boolean(),
+})
+
 /** A refund that Razorpay took and then failed, which waits for the operator's press (ADR 0199). */
 const FailedRefund = z.object({
   /** Medusa's id of it. */
@@ -156,6 +163,8 @@ export const OrderOperationsResponse = z.object({
     razorpay_payment_id: z.string().nullable(),
     refunds: z.array(Refund),
   }),
+  /** Left out when there is nothing. */
+  still_to_refund: StillToRefund.optional(),
   /** Left out when there is none. */
   failed_refunds: z.array(FailedRefund).optional(),
   /** Left out when there is none. */
