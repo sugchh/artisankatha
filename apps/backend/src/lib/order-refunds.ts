@@ -63,7 +63,6 @@ import {
   OWED_FIELDS,
   creditedTwice,
   failedRefunds,
-  failedUnheard,
   isCancelled,
   isMarkedAsPaid,
   madeByHandSince,
@@ -73,6 +72,7 @@ import {
   isSettledReturn,
   offerOf,
   receiptOf,
+  failedUnheard,
   recordOf,
   recordsAfter,
   recordsTold,
@@ -1011,27 +1011,6 @@ async function settle(
   return { taken, standing, failed }
 }
 
-/**
- * Writes down a refund that Razorpay took and failed before the store had heard that it took it. It is on the
- * order's books from now on, as when the answer had come, and waits for the operator's press (ADR 0199).
- * The payment's data has it first: by that the provider sends none, and a run that stops after it is
- * finished by the next look.
- */
-async function takeFailed(
-  container: MedusaContainer,
-  order: Order,
-  payment: RefundPayment,
-  row: RefundRow,
-  held: readonly RazorpayRefund[]
-): Promise<void> {
-  const receipt = receiptOf(row)
-  await changeRecords(container, payment.id, (records) => [
-    ...records.filter((entry) => entry.receipt !== receipt),
-    ...held.filter((one) => isTheRefundOf(receipt, one)).map((one) => recordOf(receipt, one)),
-  ])
-  await askAgain(container, order, payment, row)
-}
-
 /** Tells of each refund that a look found failed, once a day. Answers whether it told of any. */
 async function tellOfEach(
   container: MedusaContainer,
@@ -1089,6 +1068,27 @@ async function askMedusa(
     if (row) await keepAsked(container, row)
     throw error
   }
+}
+
+/**
+ * Writes down a refund that Razorpay took and failed before the store had heard that it took it. It is on the
+ * order's books from now on, as when the answer had come, and waits for the operator's press (ADR 0199).
+ * The payment's data has it first: by that the provider sends none, and a run that stops after it is
+ * finished by the next look.
+ */
+async function takeFailed(
+  container: MedusaContainer,
+  order: Order,
+  payment: RefundPayment,
+  row: RefundRow,
+  held: readonly RazorpayRefund[]
+): Promise<void> {
+  const receipt = receiptOf(row)
+  await changeRecords(container, payment.id, (records) => [
+    ...records.filter((entry) => entry.receipt !== receipt),
+    ...held.filter((one) => isTheRefundOf(receipt, one)).map((one) => recordOf(receipt, one)),
+  ])
+  await askAgain(container, order, payment, row)
 }
 
 /**
