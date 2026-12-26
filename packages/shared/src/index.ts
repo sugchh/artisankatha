@@ -421,6 +421,8 @@ export {
   paymentSentence,
   refundOwedSentence,
   refundPartsSentence,
+  refundSinceLine,
+  refundSinceSentence,
   summaryRows,
   wontArrive,
   type OrderStage,
@@ -428,6 +430,7 @@ export {
   type OrderStepState,
   type StageOfNoArrival,
   type OrderTotals,
+  type RefundSince,
 } from "./order"
 export {
   OrderViewResponse,
