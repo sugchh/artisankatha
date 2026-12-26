@@ -59,6 +59,7 @@ Two kinds of an order's refund don't go, and nothing sends them by itself: one p
 | either of them                     | the operator presses Dismiss                                                                                                                                                                          |
 
 - **One that the dashboard had replaced by the time the store finds out isn't listed.** The operator is told once that it is taken for the one they pressed, as before.
+- **One that was sent again stays on the list until Razorpay has processed it.** Nobody is told of it meanwhile. The bank can fail that one too, days later, and the job's own looks end 30 days after the refund was first asked for.
 - **One that is pressed again and never arrives either** is one refund still: the later press takes the place of the first on the list, and the operator is told at once.
 - **A refund that Razorpay refuses at the press** isn't listed. The operator read in Admin that nothing was sent.
 

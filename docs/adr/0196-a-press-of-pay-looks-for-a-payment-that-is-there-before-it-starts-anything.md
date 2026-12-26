@@ -71,4 +71,4 @@ The checkout's side came after it, the same day:
 
 - This adds to ADR 0137's start and ADR 0190's ways to hear of a payment, and changes one line of ADR 0137: the pause no longer comes before a bag that is an order.
 - `paid` is on the answers of the start and of the checkout's read alone. The confirm and the read of an attempt say `settling` for a payment that is becoming an order.
-- A checkout opened once the bag is an order still goes to the bag, which is empty.
+- A checkout opened once the bag is an order still goes to the bag, which is empty, and which names that order for a day since ADR 0203.

@@ -113,14 +113,15 @@ export type FoundFailed = FailedRefund & Readonly<{ failedId: string }>
 
 /**
  * Brings what the list has of a payment up to what a look at Razorpay found, and tells of each that waits
- * and that the operator wasn't told of in the last day. Whatever else the list has of it has ended: it
- * went, or its order was cancelled. Answers whether it told of any.
+ * and that the operator wasn't told of in the last day. One that was sent again stays, untold, while Razorpay
+ * still works on it: that one can fail as well, long after the job's other looks have ended. Whatever else
+ * the list has of it has ended: it went, or its order was cancelled. Answers whether it told of any.
  */
 export async function tellOfWaiting(
   container: MedusaContainer,
   order: RefundOrder,
   paymentId: string,
-  failed: readonly FoundFailed[]
+  { failed, pending }: Readonly<{ failed: readonly FoundFailed[]; pending: readonly string[] }>
 ): Promise<boolean> {
   const listed = (await readWaiting(container, order.id)).filter(
     ({ payment_id }) => payment_id === paymentId
@@ -135,9 +136,10 @@ export async function tellOfWaiting(
     ),
   }))
   const kept = [...waiting, ...found].map(({ one }) => one)
+  const isSentAgain = (one: WaitingRefundRow) => !neverReached(one) && pending.includes(one.receipt)
   await endAll(
     container,
-    listed.filter((one) => !kept.includes(one))
+    listed.filter((one) => !kept.includes(one) && !isSentAgain(one))
   )
 
   let told = false

@@ -543,7 +543,7 @@ async function refundUnderLock(
 
   if (payment.provider_id === RAZORPAY && razorpayIdOf(payment)) {
     const look = await lookForPress(container, found, payment)
-    await tellOfWaiting(container, found, payment.id, look.failed)
+    await tellOfWaiting(container, found, payment.id, look)
     // A cancelled order's press sends only what is left of it, so it has nothing to be told first.
     const records = isCancelled(found) ? [] : await recordsOf(container, paymentId)
     const untold = records.filter(isUntold)
@@ -1015,6 +1015,8 @@ type Look = Readonly<{
   standing: Standing
   /** The refunds that wait for the operator's press, since Razorpay failed them. */
   failed: readonly FoundFailed[]
+  /** The receipts of those that Razorpay still works on. */
+  pending: readonly string[]
 }>
 
 /**
@@ -1056,7 +1058,8 @@ async function settle(
     ...refund,
     failedId: failureOf(refund.row, records),
   }))
-  return { taken, standing, failed }
+  const pending = records.flatMap(({ status, receipt }) => (status === "pending" ? [receipt] : []))
+  return { taken, standing, failed, pending }
 }
 
 /**
@@ -1446,7 +1449,7 @@ async function cancelUnderLock(
       if (payment.provider_id !== RAZORPAY || !razorpayIdOf(payment)) continue
       const settled = settle(container, order, payment)
       await settled
-        .then(({ failed }) => tellOfWaiting(container, order, payment.id, failed))
+        .then((look) => tellOfWaiting(container, order, payment.id, look))
         .catch((error: unknown) => {
           container
             .resolve(ContainerRegistrationKeys.LOGGER)
@@ -1622,7 +1625,7 @@ export async function finishRefunds(
       if (payment.provider_id === RAZORPAY && razorpayIdOf(payment)) {
         await trying(async () => {
           const look = await settle(container, order, payment)
-          told = (await tellOfWaiting(container, order, payment.id, look.failed)) || told
+          told = (await tellOfWaiting(container, order, payment.id, look)) || told
           inDoubt ||= look.failed.some(({ beside }) => beside !== undefined)
           return finishUnanswered(container, order, payment, look)
         })
